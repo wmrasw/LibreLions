@@ -12,6 +12,11 @@ Item {
     property bool multiSelect: false
     property var selectedIndices: []
     property var perkey: []
+    // 可选的测试页三态可视化：testPressed[idx] === true 时键帽缩小并高亮；
+    // testTested[idx] === true 表示已释放（浅主色填充）。默认空 map，
+    // 不传这两个属性时现有页面的外观与交互完全不变。
+    property var testPressed: ({})
+    property var testTested: ({})
     property bool calActive: false
     property bool calDetail: false
     property var calDepths: []
@@ -51,6 +56,16 @@ Item {
         var c = perkey[idx];
         if (!c || c.length < 3) return null;
         return c;
+    }
+
+    function isTestPressed(idx) {
+        if (!testPressed || idx < 0) return false;
+        return testPressed[idx] === true;
+    }
+
+    function isTestTested(idx) {
+        if (!testTested || idx < 0) return false;
+        return testTested[idx] === true;
     }
 
     function perkeyContrast(idx) {
@@ -117,6 +132,14 @@ Item {
             y: root.oy + modelData.y * root.unit
             width: modelData.w * root.unit - root.unit * 0.05
             height: root.unit - root.unit * 0.05
+            transformOrigin: Item.Center
+            scale: root.isTestPressed(modelData.idx) ? 0.93 : 1.0
+            Behavior on scale {
+                NumberAnimation {
+                    duration: HusTheme.animationEnabled ? 70 : 0
+                    easing.type: Easing.OutCubic
+                }
+            }
 
             Rectangle {
                 id: face
@@ -148,9 +171,11 @@ Item {
                     return HusTheme.Primary.colorBgContainer;
                 }
                 border.width: (modelData.idx === root.selectedIdx || modelData.idx === root.partnerIdx
-                               || (root.multiSelect && root.isMultiSelected(modelData.idx))) ? 2 : 1
+                               || (root.multiSelect && root.isMultiSelected(modelData.idx))
+                               || root.isTestPressed(modelData.idx)) ? 2 : 1
                 border.color: (modelData.idx === root.selectedIdx
-                               || (root.multiSelect && root.isMultiSelected(modelData.idx)))
+                               || (root.multiSelect && root.isMultiSelected(modelData.idx))
+                               || root.isTestPressed(modelData.idx))
                               ? HusTheme.Primary.colorPrimary
                               : (modelData.idx === root.partnerIdx
                                  ? (HusTheme.isDark ? HusTheme.Primary.colorWarning
@@ -167,6 +192,20 @@ Item {
                     opacity: (!root.calActive && (keyHover.hovered || modelData.idx === root.selectedIdx
                                                   || (root.multiSelect && root.isMultiSelected(modelData.idx)))) ? 1 : 0
                     Behavior on opacity { NumberAnimation { duration: HusTheme.Primary.durationFast } }
+                }
+
+                // 测试页三态填充：按下为主色浅填充，已释放为更浅的主色；
+                // 未传 testPressed/testTested 时 opacity 恒为 0，不影响其他页面。
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: 1
+                    radius: Math.max(0, face.radius - 1)
+                    color: HusTheme.Primary.colorPrimary
+                    opacity: root.isTestPressed(modelData.idx) ? 0.22
+                             : (root.isTestTested(modelData.idx) ? 0.10 : 0)
+                    Behavior on opacity {
+                        NumberAnimation { duration: HusTheme.animationEnabled ? 70 : 0 }
+                    }
                 }
 
                 Rectangle {

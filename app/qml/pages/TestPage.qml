@@ -4,159 +4,443 @@ import QtQuick.Controls.Basic
 import HuskarUI.Basic
 import "../components"
 
+// v1.84 键盘测试页：只捕获本机窗口的按键事件，不使用设备实时按键/监测数据，
+// 仅使用设备布局信息（dev.layout / boardW / boardH），也不向键盘发送任何命令。
+// 按键按 dev.layout 的 match 字段映射到矩阵 idx。
 Item {
     id: root
     objectName: "testPage"
     signal closeRequested()
 
     property var dev: ({})
-    property bool monitorOn: false
-    property var depths: []
-    property var perkey: []
-    property var pressedFlags: []
-    property int pressedCount: 0
-    property real maxDepth: 0
+
+    // 本地按键测试状态：map 的 key 为矩阵 idx
+    property var testPressed: ({})   // idx -> true，当前按住
+    property var testTested: ({})    // idx -> true，至少按下过一次（已释放状态）
+    property int totalPresses: 0
+    property int maxSimultaneous: 0
     property string lastKeyName: "—"
+    property var apmTimes: []        // 最近按键的时间戳（毫秒），APM 直接由它计算
+    property int apm: 0
 
     readonly property bool devOk: !!(root.dev && root.dev.ok === true)
-    readonly property int keyCount: 128
-    readonly property real heatMaxMm: 4.0
-    readonly property real pressThresholdMm: 0.05
+    readonly property int pressedCount: root.countKeys(root.testPressed)
+    readonly property int testedCount: root.countKeys(root.testTested)
+    // 无设备时无法映射键位，可测键数必须显示 0
+    readonly property int testableCount: root.devOk ? root.countMapKeys(root.vkMap) : 0
+    readonly property bool isWindows: Qt.platform.os === "windows"
 
-    Component.onCompleted: root.resetStats()
+    // 窗口切到后台时 activeFocus 可能丢失，这里同时监听窗口激活状态，
+    // 保证“按住键切走”不会在键帽上留下卡键。
+    readonly property bool windowActive: root.Window.window ? root.Window.window.active : true
 
-    function emptyNumbers() {
-        var a = [];
-        for (var i = 0; i < root.keyCount; i++)
-            a.push(0);
-        return a;
+    // 依据 dev.layout 的 match 字段生成的 VK -> 矩阵 idx 映射。
+    readonly property var vkMap: root.buildVkMap(root.devOk ? root.dev.layout : [])
+
+    // 特殊键 VK 表（dev.layout 项的 match 字段 -> Windows 虚拟键码）。
+    // 字母/数字由 matchToVk() 按 ASCII 范围生成（A-Z: 0x41-0x5A，0-9: 0x30-0x39）。
+    readonly property var specialVk: ({
+        "ESCAPE": 0x1B, "TAB": 0x09, "CAPSLOCK": 0x14, "ENTER": 0x0D,
+        "BSPACE": 0x08, "DELETE": 0x2E, "INSERT": 0x2D, "HOME": 0x24,
+        "END": 0x23, "PGUP": 0x21, "PGDOWN": 0x22, "LEFT": 0x25,
+        "UP": 0x26, "RIGHT": 0x27, "DOWN": 0x28, "SPACE": 0x20,
+        "SCOLON": 0xBA, "EQUAL": 0xBB, "COMMA": 0xBC, "MINUS": 0xBD,
+        "DOT": 0xBE, "SLASH": 0xBF, "GRAVE": 0xC0, "LBRACKET": 0xDB,
+        "BSLASH": 0xDC, "RBRACKET": 0xDD, "QUOTE": 0xDE,
+        "LShift": 0xA0, "RShift": 0xA1, "LCtrl": 0xA2, "RCtrl": 0xA3,
+        "LAlt": 0xA4, "RAlt": 0xA5, "LWin": 0x5B, "RWin": 0x5C
+    })
+
+    // ---- 小工具 ----
+    function emptyMap() {
+        return ({});
     }
 
-    function emptyHeat() {
-        var a = [];
-        for (var i = 0; i < root.keyCount; i++)
-            a.push([0, 0, 0]);
-        return a;
+    function copyMap(src) {
+        var out = ({});
+        if (src) {
+            for (var k in src)
+                out[k] = src[k];
+        }
+        return out;
     }
 
-    function emptyFlags() {
-        var a = [];
-        for (var i = 0; i < root.keyCount; i++)
-            a.push(false);
-        return a;
+    // 统计 true 值的数量（testPressed / testTested 用）
+    function countKeys(map) {
+        var n = 0;
+        if (map) {
+            for (var k in map) {
+                if (map[k] === true)
+                    n += 1;
+            }
+        }
+        return n;
     }
 
-    function resetStats() {
-        root.depths = root.emptyNumbers();
-        root.pressedFlags = root.emptyFlags();
-        root.perkey = [];
-        root.pressedCount = 0;
-        root.maxDepth = 0;
-        root.lastKeyName = "—";
+    // 统计条目数量（vkMap 的 value 是 idx，不是 true）
+    function countMapKeys(map) {
+        var n = 0;
+        if (map) {
+            for (var k in map) {
+                if (map[k] !== undefined)
+                    n += 1;
+            }
+        }
+        return n;
+    }
+
+    // ---- dev.layout match -> VK ----
+    function matchToVk(match) {
+        if (!match || match.length === 0)
+            return -1;
+        if (match.length === 1) {
+            var c = match.charCodeAt(0);
+            if ((c >= 0x41 && c <= 0x5A) || (c >= 0x30 && c <= 0x39))
+                return c;
+            return -1;
+        }
+        var vk = root.specialVk[match];
+        return (typeof vk === "number") ? vk : -1;
+    }
+
+    // ---- VK -> dev.layout 矩阵 idx ----
+    function buildVkMap(layout) {
+        var map = root.emptyMap();
+        if (!layout || !layout.length)
+            return map;
+        for (var i = 0; i < layout.length; i++) {
+            var entry = layout[i];
+            if (!entry || entry.idx === undefined || entry.idx < 0)
+                continue;
+            var vk = root.matchToVk(entry.match);
+            if (vk <= 0)
+                continue;
+            if (typeof map[vk] !== "number")
+                map[vk] = entry.idx;
+        }
+        return map;
+    }
+
+    function idxForVk(vk) {
+        if (!vk || vk <= 0)
+            return -1;
+        var idx = root.vkMap[vk];
+        return (typeof idx === "number") ? idx : -1;
+    }
+
+    // 事件 -> VK。QML 的 KeyEvent 在不同 Qt/PySide6 版本暴露的原生字段不同：
+    // 优先 nativeVirtualKey；当前 PySide6 构建只暴露 nativeScanCode（Windows 扫描码），
+    // 因此按 VK -> 扫描码 -> Qt 键码 的优先级解析，最终都归一到 VK 空间再查 vkMap。
+    function vkOfEvent(event) {
+        if (!event)
+            return -1;
+        var vk = event.nativeVirtualKey;
+        if (typeof vk === "number" && vk > 0)
+            return vk;
+        if (root.isWindows) {
+            var sc = event.nativeScanCode;
+            if (typeof sc === "number" && sc > 0) {
+                vk = root.scanToVk(sc);
+                if (vk > 0)
+                    return vk;
+            }
+        }
+        var qtKey = event.key;
+        if (typeof qtKey === "number")
+            return root.qtKeyToVk(qtKey);
+        return -1;
+    }
+
+    // Windows 扫描码 -> VK。Qt 6.6+ 的扩展键扫描码带 0xE000 前缀，
+    // 旧版 Qt 把扩展标志并入扫描码（0x100），两种编码都兼容。
+    function scanToVk(sc) {
+        if (sc <= 0)
+            return -1;
+        var ext = sc > 0xFF;
+        var code = ext ? (sc & 0xFF) : sc;
+        if (ext) {
+            switch (code) {
+            case 0x1C: return 0x0D;   // 小键盘 Enter
+            case 0x1D: return 0xA3;   // 右 Ctrl
+            case 0x35: return 0xBF;   // 小键盘 /
+            case 0x38: return 0xA5;   // 右 Alt
+            case 0x47: return 0x24;   // Home
+            case 0x48: return 0x26;   // ↑
+            case 0x49: return 0x21;   // PgUp
+            case 0x4B: return 0x25;   // ←
+            case 0x4D: return 0x27;   // →
+            case 0x4F: return 0x23;   // End
+            case 0x50: return 0x28;   // ↓
+            case 0x51: return 0x22;   // PgDn
+            case 0x52: return 0x2D;   // Insert
+            case 0x53: return 0x2E;   // Delete
+            case 0x5B: return 0x5B;   // 左 Win
+            case 0x5C: return 0x5C;   // 右 Win
+            }
+            return -1;
+        }
+        switch (code) {
+        case 0x01: return 0x1B;       // Esc
+        case 0x02: return 0x31;       // 1
+        case 0x03: return 0x32;       // 2
+        case 0x04: return 0x33;       // 3
+        case 0x05: return 0x34;       // 4
+        case 0x06: return 0x35;       // 5
+        case 0x07: return 0x36;       // 6
+        case 0x08: return 0x37;       // 7
+        case 0x09: return 0x38;       // 8
+        case 0x0A: return 0x39;       // 9
+        case 0x0B: return 0x30;       // 0
+        case 0x0C: return 0xBD;       // -
+        case 0x0D: return 0xBB;       // =
+        case 0x0E: return 0x08;       // Backspace
+        case 0x0F: return 0x09;       // Tab
+        case 0x10: return 0x51;       // Q
+        case 0x11: return 0x57;       // W
+        case 0x12: return 0x45;       // E
+        case 0x13: return 0x52;       // R
+        case 0x14: return 0x54;       // T
+        case 0x15: return 0x59;       // Y
+        case 0x16: return 0x55;       // U
+        case 0x17: return 0x49;       // I
+        case 0x18: return 0x4F;       // O
+        case 0x19: return 0x50;       // P
+        case 0x1A: return 0xDB;       // [
+        case 0x1B: return 0xDD;       // ]
+        case 0x1C: return 0x0D;       // Enter
+        case 0x1D: return 0xA2;       // 左 Ctrl
+        case 0x1E: return 0x41;       // A
+        case 0x1F: return 0x53;       // S
+        case 0x20: return 0x44;       // D
+        case 0x21: return 0x46;       // F
+        case 0x22: return 0x47;       // G
+        case 0x23: return 0x48;       // H
+        case 0x24: return 0x4A;       // J
+        case 0x25: return 0x4B;       // K
+        case 0x26: return 0x4C;       // L
+        case 0x27: return 0xBA;       // ;
+        case 0x28: return 0xDE;       // '
+        case 0x29: return 0xC0;       // `
+        case 0x2A: return 0xA0;       // 左 Shift
+        case 0x2B: return 0xDC;       // \
+        case 0x2C: return 0x5A;       // Z
+        case 0x2D: return 0x58;       // X
+        case 0x2E: return 0x43;       // C
+        case 0x2F: return 0x56;       // V
+        case 0x30: return 0x42;       // B
+        case 0x31: return 0x4E;       // N
+        case 0x32: return 0x4D;       // M
+        case 0x33: return 0xBC;       // ,
+        case 0x34: return 0xBE;       // .
+        case 0x35: return 0xBF;       // /
+        case 0x36: return 0xA1;       // 右 Shift
+        case 0x38: return 0xA4;       // 左 Alt
+        case 0x39: return 0x20;       // Space
+        case 0x3A: return 0x14;       // CapsLock
+        }
+        return -1;
+    }
+
+    // Qt 键码 -> VK 兜底表（扫描码不可用时使用，例如非 Windows 平台或合成事件）。
+    function qtKeyToVk(qtKey) {
+        if (qtKey >= 0x41 && qtKey <= 0x5A)
+            return qtKey;                       // A-Z
+        if (qtKey >= 0x30 && qtKey <= 0x39)
+            return qtKey;                       // 0-9
+        switch (qtKey) {
+        case 0x01000000: return 0x1B;           // Esc
+        case 0x01000001: return 0x09;           // Tab
+        case 0x01000003: return 0x08;           // Backspace
+        case 0x01000004: return 0x0D;           // Return
+        case 0x01000005: return 0x0D;           // Enter（小键盘）
+        case 0x01000006: return 0x2D;           // Insert
+        case 0x01000007: return 0x2E;           // Delete
+        case 0x01000010: return 0x24;           // Home
+        case 0x01000011: return 0x23;           // End
+        case 0x01000012: return 0x25;           // ←
+        case 0x01000013: return 0x26;           // ↑
+        case 0x01000014: return 0x27;           // →
+        case 0x01000015: return 0x28;           // ↓
+        case 0x01000016: return 0x21;           // PgUp
+        case 0x01000017: return 0x22;           // PgDn
+        case 0x01000020: return 0xA0;           // Shift（无左右信息时记为左 Shift）
+        case 0x01000021: return 0xA2;           // Ctrl
+        case 0x01000022: return 0x5B;           // Meta / Win
+        case 0x01000023: return 0xA4;           // Alt
+        case 0x01000024: return 0x14;           // CapsLock
+        case 0x20: return 0x20;                 // Space
+        // 标点：带 Shift 时 Qt 给出符号键码，统一归到同一物理键的 VK
+        case 0x3B: case 0x3A: return 0xBA;      // ; :
+        case 0x3D: case 0x2B: return 0xBB;      // = +
+        case 0x2C: case 0x3C: return 0xBC;      // , <
+        case 0x2D: case 0x5F: return 0xBD;      // - _
+        case 0x2E: case 0x3E: return 0xBE;      // . >
+        case 0x2F: case 0x3F: return 0xBF;      // / ?
+        case 0x60: case 0x7E: return 0xC0;      // ` ~
+        case 0x5B: case 0x7B: return 0xDB;      // [ {
+        case 0x5C: case 0x7C: return 0xDC;      // \ |
+        case 0x5D: case 0x7D: return 0xDD;      // ] }
+        case 0x27: case 0x22: return 0xDE;      // ' "
+        // Shift + 数字在 Qt 里是符号键码，映射回对应数字 VK
+        case 0x21: return 0x31;                 // ! 1
+        case 0x40: return 0x32;                 // @ 2
+        case 0x23: return 0x33;                 // # 3
+        case 0x24: return 0x34;                 // $ 4
+        case 0x25: return 0x35;                 // % 5
+        case 0x5E: return 0x36;                 // ^ 6
+        case 0x26: return 0x37;                 // & 7
+        case 0x2A: return 0x38;                 // * 8
+        case 0x28: return 0x39;                 // ( 9
+        case 0x29: return 0x30;                 // ) 0
+        }
+        return -1;
     }
 
     function keyName(idx) {
-        if (!root.dev || !root.dev.layout)
-            return "#" + idx;
-        var layout = root.dev.layout;
+        var layout = (root.dev && root.dev.layout) ? root.dev.layout : [];
         for (var i = 0; i < layout.length; i++) {
-            var e = layout[i];
-            if (e && e.idx === idx) {
-                var n = e.display ? e.display
-                                  : ((e.labels && e.labels.length) ? e.labels[0] : "");
-                return (n && n !== "-") ? n : ("#" + idx);
-            }
+            var entry = layout[i];
+            if (!entry || entry.idx !== idx)
+                continue;
+            // 缺失只按空串/undefined 判断：MINUS 的 display 是 "-"，属于正常按键名
+            var name = entry.display;
+            if (name === undefined || name === null || name === "")
+                name = (entry.labels && entry.labels.length) ? entry.labels[0] : "";
+            if (name === undefined || name === null || name === "")
+                return "#" + idx;
+            return String(name);
         }
         return "#" + idx;
     }
 
-    function mixRgb(a, b, t) {
-        return [Math.round((a.r + (b.r - a.r) * t) * 255),
-                Math.round((a.g + (b.g - a.g) * t) * 255),
-                Math.round((a.b + (b.b - a.b) * t) * 255)];
-    }
-
-    // 0（含小于按下阈值）深度返回纯黑（KeyboardView 视为“未设置”，回退默认键面），
-    // 深度越大越偏警告色/错误色，明暗主题下都保持可辨识。
-    // 与 pressedCount 使用同一阈值，热力着色/按下统计不会出现“着色但未计入”的不一致。
-    function heatColor(mm) {
-        if (!(mm > root.pressThresholdMm))
-            return [0, 0, 0];
-        var t = mm / root.heatMaxMm;
-        if (t > 1)
-            t = 1;
-        var lo = HusTheme.Primary.colorPrimary;
-        var mid = HusTheme.isDark ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorWarningText;
-        var hi = HusTheme.isDark ? HusTheme.Primary.colorError : HusTheme.Primary.colorErrorText;
-        if (t < 0.5)
-            return root.mixRgb(lo, mid, t * 2.0);
-        return root.mixRgb(mid, hi, (t - 0.5) * 2.0);
-    }
-
-    function handleLive(idx, mm, cnt) {
-        if (!root.monitorOn)
+    // ---- 本地按键状态 ----
+    function pressKey(idx) {
+        if (idx < 0)
             return;
-        if (idx < 0 || idx >= root.keyCount)
+        var pressed = root.copyMap(root.testPressed);
+        if (pressed[idx] === true)
             return;
-        if (!isFinite(mm))
-            return;
-        if (mm < 0)
-            mm = 0;
-        if (!root.depths || root.depths.length !== root.keyCount)
-            root.depths = root.emptyNumbers();
-        if (!root.pressedFlags || root.pressedFlags.length !== root.keyCount)
-            root.pressedFlags = root.emptyFlags();
+        pressed[idx] = true;
+        root.testPressed = pressed;
 
-        var changed = Math.abs(root.depths[idx] - mm) >= 0.005;
-        var was = root.pressedFlags[idx] === true;
-        var now = mm > root.pressThresholdMm;
-
-        if (changed) {
-            var d = root.depths.slice();
-            d[idx] = mm;
-            root.depths = d;
-
-            var h = (root.perkey && root.perkey.length === root.keyCount)
-                    ? root.perkey.slice() : root.emptyHeat();
-            h[idx] = root.heatColor(mm);
-            root.perkey = h;
-
-            var mx = 0;
-            for (var i = 0; i < d.length; i++) {
-                if (d[i] > mx)
-                    mx = d[i];
-            }
-            root.maxDepth = mx;
+        var tested = root.copyMap(root.testTested);
+        if (tested[idx] !== true) {
+            tested[idx] = true;
+            root.testTested = tested;
         }
 
-        if (was === now)
-            return;
-        var f = root.pressedFlags.slice();
-        f[idx] = now;
-        root.pressedFlags = f;
-        if (now) {
-            root.pressedCount = root.pressedCount + 1;
-            root.lastKeyName = root.keyName(idx);
-        } else {
-            root.pressedCount = Math.max(0, root.pressedCount - 1);
-        }
+        root.totalPresses = root.totalPresses + 1;
+        root.maxSimultaneous = Math.max(root.maxSimultaneous, root.countKeys(pressed));
+        root.lastKeyName = root.keyName(idx);
+
+        var times = root.apmTimes ? root.apmTimes.slice() : [];
+        times.push(Date.now());
+        root.apmTimes = times;
+        root.refreshApm();
     }
 
-    function handleMonitorChanged(on) {
-        root.monitorOn = on;
-        if (liveSwitch.checked !== on)
-            liveSwitch.checked = on;
-        root.resetStats();
+    function unpressKey(idx) {
+        if (root.testPressed[idx] !== true)
+            return;
+        var pressed = root.copyMap(root.testPressed);
+        delete pressed[idx];
+        root.testPressed = pressed;
     }
+
+    function clearPressed() {
+        if (root.countKeys(root.testPressed) > 0)
+            root.testPressed = root.emptyMap();
+    }
+
+    function clearAll() {
+        root.testPressed = root.emptyMap();
+        root.testTested = root.emptyMap();
+        root.totalPresses = 0;
+        root.maxSimultaneous = 0;
+        root.lastKeyName = "—";
+        root.apmTimes = [];
+        root.apm = 0;
+        root.takeFocus();
+    }
+
+    // APM = 最近 10 秒内的按下次数 × 6；按键/焦点变化时按时间戳数组重算，
+    // 另由页面可见时运行的 1s 低频 Timer 兜底刷新（空闲超 10s 归 0），不做逐帧刷新。
+    function refreshApm() {
+        var now = Date.now();
+        var cutoff = now - 10000;
+        var src = root.apmTimes ? root.apmTimes : [];
+        var kept = [];
+        for (var i = 0; i < src.length; i++) {
+            if (src[i] > cutoff)
+                kept.push(src[i]);
+        }
+        if (kept.length !== src.length)
+            root.apmTimes = kept;
+        root.apm = kept.length * 6;
+    }
+
+    function takeFocus() {
+        if (root.visible)
+            root.forceActiveFocus();
+    }
+
+    // ---- 生命周期 / 焦点 ----
+    Component.onCompleted: root.refreshApm()
 
     onVisibleChanged: {
-        if (!visible) {
-            if (root.monitorOn)
-                backend.stopCalMonitor();
-            root.monitorOn = false;
-            root.resetStats();
+        if (visible) {
+            root.refreshApm();
+            root.forceActiveFocus();
+            // Main.qml 的 openTest() 在本页显示后还会 resetFocus() 把焦点还给 content，
+            // 这里延迟两个事件循环再抢回焦点，保证按键事件稳定落到本页。
+            Qt.callLater(function() {
+                Qt.callLater(root.takeFocus);
+            });
+        } else {
+            root.clearPressed();
         }
     }
+
+    onActiveFocusChanged: {
+        if (!activeFocus)
+            root.clearPressed();
+        else
+            root.refreshApm();
+    }
+
+    onWindowActiveChanged: {
+        if (!root.windowActive)
+            root.clearPressed();
+    }
+
+    onDevChanged: root.clearPressed()
+
+    // APM 兜底刷新：只在页面可见时每秒重算一次时间戳窗口，
+    // 保证空闲超过 10 秒后显示 0；不是逐帧/高频定时器。
+    Timer {
+        objectName: "testApmTimer"
+        interval: 1000
+        repeat: true
+        running: root.visible
+        onTriggered: root.refreshApm()
+    }
+
+    // ---- 本地按键事件捕获（不做任何设备通信） ----
+    Keys.onPressed: (event) => {
+        // 忽略系统自动重复：只有真正的按下才计入统计/触发按下态
+        if (!event.isAutoRepeat)
+            root.pressKey(root.idxForVk(root.vkOfEvent(event)));
+        event.accepted = true;
+    }
+
+    Keys.onReleased: (event) => {
+        if (!event.isAutoRepeat)
+            root.unpressKey(root.idxForVk(root.vkOfEvent(event)));
+        event.accepted = true;
+    }
+
+    // 注意：本页不再注册 Esc Shortcut。Esc 也属于可测键位（layout 中 ESCAPE），
+    // 必须作为普通按键事件计入统计；退出请用左上角「首页」/ 标题栏首页按钮 / 「返回首页」。
 
     Rectangle {
         anchors.fill: parent
@@ -165,25 +449,14 @@ Item {
 
     // 覆盖层点击拦截：TestPage 是 content 之上的全屏覆盖层，若空白区域的鼠标事件
     // 不在此消费，事件会穿透到下层 DeviceLanding（例如设置齿轮），可能导致测试页
-    // 与设置页同时打开（两个 z:100 覆盖层、两个 Esc Shortcut）。放在本页最底层，
-    // 键盘图 / 按钮 / 开关等上层交互不受影响；滚轮一并消费，避免滚动下层内容。
+    // 与设置页同时打开。放在本页最底层，键盘图 / 按钮等上层交互不受影响；
+    // 点击空白区域时顺便把焦点还给本页，保证按键捕获不中断。
     MouseArea {
         objectName: "testOverlayGuard"
         anchors.fill: parent
         acceptedButtons: Qt.AllButtons
+        onClicked: root.takeFocus()
         onWheel: (wheel) => { wheel.accepted = true; }
-    }
-
-    Shortcut {
-        sequence: "Escape"
-        enabled: root.visible
-        onActivated: root.closeRequested()
-    }
-
-    Connections {
-        target: backend
-        function onCalLive(idx, mm, cnt) { root.handleLive(idx, mm, cnt); }
-        function onCalMonitorChanged(on) { root.handleMonitorChanged(on); }
     }
 
     ColumnLayout {
@@ -229,11 +502,24 @@ Item {
             Item { Layout.fillWidth: true }
 
             HusText {
-                visible: root.monitorOn
-                text: "● 实时上报中"
-                color: HusTheme.isDark ? HusTheme.Primary.colorSuccess : HusTheme.Primary.colorSuccessText
+                objectName: "testFocusState"
+                text: root.activeFocus ? "● 本地按键已就绪" : "○ 等待窗口焦点"
+                color: root.activeFocus
+                       ? (HusTheme.isDark ? HusTheme.Primary.colorSuccess
+                                          : HusTheme.Primary.colorSuccessText)
+                       : (HusTheme.isDark ? HusTheme.Primary.colorWarning
+                                          : HusTheme.Primary.colorWarningText)
                 font.pixelSize: 12
                 Layout.alignment: Qt.AlignVCenter
+            }
+
+            HusButton {
+                objectName: "testBackButton"
+                focusPolicy: Qt.NoFocus
+                text: "返回首页"
+                sizeHint: "small"
+                Layout.alignment: Qt.AlignVCenter
+                onClicked: root.closeRequested()
             }
         }
 
@@ -252,7 +538,8 @@ Item {
                 }
                 HusText {
                     Layout.fillWidth: true
-                    text: "按下键盘上的按键，查看实时热力图、最大行程与最近按键。"
+                    text: "按下键盘上的按键测试（Esc 也计入统计）；本页不使用设备实时按键/监测数据，仅使用设备布局信息。"
+                          + " 退出请点左上角「首页」、标题栏首页按钮或右上角「返回首页」。"
                     font.pixelSize: 13
                     color: HusTheme.Primary.colorTextTertiary
                 }
@@ -285,7 +572,7 @@ Item {
                         spacing: 10
 
                         HusText {
-                            text: "键盘热力图"
+                            text: "键位状态"
                             font.bold: true
                             font.pixelSize: 15
                             color: HusTheme.Primary.colorTextPrimary
@@ -294,35 +581,8 @@ Item {
                         Item { Layout.fillWidth: true }
 
                         HusText {
-                            text: "轻按"
-                            font.pixelSize: 11
-                            color: HusTheme.Primary.colorTextTertiary
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Rectangle {
-                            Layout.alignment: Qt.AlignVCenter
-                            width: 64
-                            height: 6
-                            radius: 3
-                            gradient: Gradient {
-                                GradientStop {
-                                    position: 0.0
-                                    color: HusTheme.Primary.colorPrimary
-                                }
-                                GradientStop {
-                                    position: 0.55
-                                    color: HusTheme.isDark ? HusTheme.Primary.colorWarning
-                                                           : HusTheme.Primary.colorWarningText
-                                }
-                                GradientStop {
-                                    position: 1.0
-                                    color: HusTheme.isDark ? HusTheme.Primary.colorError
-                                                           : HusTheme.Primary.colorErrorText
-                                }
-                            }
-                        }
-                        HusText {
-                            text: "重按"
+                            objectName: "testTestedValue"
+                            text: "已测试 " + root.testedCount + " / " + root.testableCount
                             font.pixelSize: 11
                             color: HusTheme.Primary.colorTextTertiary
                             Layout.alignment: Qt.AlignVCenter
@@ -332,8 +592,8 @@ Item {
                     HusText {
                         Layout.fillWidth: true
                         text: root.devOk
-                              ? "热力颜色随按压力度变化；未按压的键帽保持默认配色。"
-                              : "未检测到设备：连接 NANO68 后即可开始测试。"
+                              ? "三态：按下（主色高亮 + 轻微缩小）、已释放（浅主色）、未测试（默认键帽）。"
+                              : "未连接设备，无法映射键位，请连接后使用。"
                         color: root.devOk
                                ? HusTheme.Primary.colorTextTertiary
                                : (HusTheme.isDark ? HusTheme.Primary.colorWarning
@@ -356,13 +616,14 @@ Item {
                             boardH: root.devOk ? root.dev.boardH : 5
                             currentLayer: 0
                             selectedIdx: -1
-                            perkey: root.perkey
+                            testPressed: root.testPressed
+                            testTested: root.testTested
                         }
 
                         HusText {
                             anchors.centerIn: parent
                             visible: !root.devOk
-                            text: "未连接设备"
+                            text: "未连接设备，无法映射键位"
                             color: HusTheme.Primary.colorTextTertiary
                             font.pixelSize: 15
                         }
@@ -390,105 +651,30 @@ Item {
                         spacing: 8
 
                         HusText {
-                            text: "实时上报"
+                            text: "本地统计"
                             font.bold: true
                             font.pixelSize: 16
                             color: HusTheme.Primary.colorTextPrimary
+                            Layout.alignment: Qt.AlignVCenter
                         }
 
                         Item { Layout.fillWidth: true }
 
-                        HusText {
-                            visible: root.monitorOn
-                            text: "运行中"
-                            font.pixelSize: 11
-                            color: HusTheme.isDark ? HusTheme.Primary.colorSuccess
-                                                   : HusTheme.Primary.colorSuccessText
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                    }
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 12
-
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 3
-
-                            HusText {
-                                Layout.fillWidth: true
-                                text: "实时按键上报"
-                                font.pixelSize: 13
-                                color: HusTheme.Primary.colorTextPrimary
-                            }
-                            HusText {
-                                Layout.fillWidth: true
-                                text: root.devOk
-                                      ? "开启后读取 0xA0 实时调试帧，用于按键测试。"
-                                      : "无设备时不可用，请先连接 NANO68。"
-                                font.pixelSize: 11
-                                color: HusTheme.Primary.colorTextTertiary
-                                wrapMode: Text.WordWrap
-                            }
-                        }
-
-                        HusSwitch {
-                            id: liveSwitch
-                            objectName: "testLiveSwitch"
+                        HusButton {
+                            objectName: "testClearButton"
                             focusPolicy: Qt.NoFocus
-                            enabled: root.devOk
-                            checked: root.monitorOn
-                            Layout.alignment: Qt.AlignVCenter
-                            onCheckedChanged: {
-                                if (checked === root.monitorOn)
-                                    return;
-                                if (checked) {
-                                    var r = backend.startCalMonitor();
-                                    root.monitorOn = !!(r && r.ok === true);
-                                    if (!root.monitorOn)
-                                        checked = false;
-                                } else {
-                                    backend.stopCalMonitor();
-                                    root.monitorOn = false;
-                                    root.resetStats();
-                                }
-                            }
+                            text: "清空"
+                            sizeHint: "small"
+                            onClicked: root.clearAll()
                         }
-                    }
-
-                    HusRectangle {
-                        Layout.fillWidth: true
-                        visible: root.monitorOn
-                        implicitHeight: liveTip.implicitHeight + 20
-                        radius: 8
-                        color: HusTheme.isDark ? "#3b2a12" : HusTheme.Primary.colorWarningBg
-
-                        HusText {
-                            id: liveTip
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            text: "开启后会临时关闭背光，并可能影响按键性能；离开本页或关闭开关会自动恢复。"
-                            color: HusTheme.isDark ? "#ffd8a8" : HusTheme.Primary.colorWarningText
-                            font.pixelSize: 12
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 1
-                        color: HusTheme.Primary.colorBorderSecondary
                     }
 
                     HusText {
-                        text: "实时统计"
-                        font.bold: true
-                        font.pixelSize: 13
-                        color: HusTheme.Primary.colorTextPrimary
+                        Layout.fillWidth: true
+                        text: "数据全部来自本机按键事件，不使用设备实时按键/监测数据（仅使用设备布局信息），也不向键盘发送任何内容。"
+                        font.pixelSize: 11
+                        color: HusTheme.Primary.colorTextTertiary
+                        wrapMode: Text.WordWrap
                     }
 
                     HusRectangle {
@@ -506,7 +692,7 @@ Item {
                             rowSpacing: 10
 
                             HusText {
-                                text: "已按下按键"
+                                text: "当前按下"
                                 font.pixelSize: 12
                                 color: HusTheme.Primary.colorTextSecondary
                                 Layout.alignment: Qt.AlignVCenter
@@ -518,20 +704,54 @@ Item {
                                 text: root.pressedCount + " 键"
                                 font.bold: true
                                 font.pixelSize: 15
-                                color: HusTheme.Primary.colorTextPrimary
+                                color: root.pressedCount > 0
+                                       ? HusTheme.Primary.colorPrimary
+                                       : HusTheme.Primary.colorTextPrimary
                             }
 
                             HusText {
-                                text: "当前最大行程"
+                                text: "最大同时按下"
                                 font.pixelSize: 12
                                 color: HusTheme.Primary.colorTextSecondary
                                 Layout.alignment: Qt.AlignVCenter
                             }
                             HusText {
-                                objectName: "testMaxDepthValue"
+                                objectName: "testMaxValue"
                                 Layout.fillWidth: true
                                 horizontalAlignment: Text.AlignRight
-                                text: root.maxDepth.toFixed(2) + " mm"
+                                text: root.maxSimultaneous + " 键"
+                                font.bold: true
+                                font.pixelSize: 15
+                                color: HusTheme.Primary.colorTextPrimary
+                            }
+
+                            HusText {
+                                text: "累计按键次数"
+                                font.pixelSize: 12
+                                color: HusTheme.Primary.colorTextSecondary
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            HusText {
+                                objectName: "testTotalValue"
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignRight
+                                text: root.totalPresses + " 次"
+                                font.bold: true
+                                font.pixelSize: 15
+                                color: HusTheme.Primary.colorTextPrimary
+                            }
+
+                            HusText {
+                                text: "已测试键数"
+                                font.pixelSize: 12
+                                color: HusTheme.Primary.colorTextSecondary
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            HusText {
+                                objectName: "testTestedCountValue"
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignRight
+                                text: root.testedCount + " / " + root.testableCount + " 键"
                                 font.bold: true
                                 font.pixelSize: 15
                                 color: HusTheme.Primary.colorTextPrimary
@@ -552,15 +772,125 @@ Item {
                                 font.pixelSize: 15
                                 color: HusTheme.Primary.colorTextPrimary
                             }
+
+                            HusText {
+                                text: "APM（10 秒）"
+                                font.pixelSize: 12
+                                color: HusTheme.Primary.colorTextSecondary
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            HusText {
+                                objectName: "testApmValue"
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignRight
+                                text: root.apm + " 次/分"
+                                font.bold: true
+                                font.pixelSize: 15
+                                color: HusTheme.Primary.colorTextPrimary
+                            }
                         }
                     }
 
-                    HusText {
+                    RowLayout {
                         Layout.fillWidth: true
-                        text: "测试只读取 0xA0 实时调试帧，不会写入任何键盘配置；关闭上报后自动恢复背光与调试模式。"
-                        font.pixelSize: 11
-                        color: HusTheme.Primary.colorTextTertiary
-                        wrapMode: Text.WordWrap
+                        spacing: 16
+
+                        RowLayout {
+                            spacing: 6
+                            Rectangle {
+                                Layout.alignment: Qt.AlignVCenter
+                                width: 14
+                                height: 14
+                                radius: 3
+                                color: HusTheme.Primary.colorPrimary
+                                border.width: 2
+                                border.color: HusTheme.Primary.colorPrimary
+                            }
+                            HusText {
+                                text: "按下"
+                                font.pixelSize: 12
+                                color: HusTheme.Primary.colorTextSecondary
+                            }
+                        }
+
+                        RowLayout {
+                            spacing: 6
+                            Rectangle {
+                                Layout.alignment: Qt.AlignVCenter
+                                width: 14
+                                height: 14
+                                radius: 3
+                                color: HusTheme.Primary.colorPrimary
+                                opacity: 0.12
+                                border.width: 1
+                                border.color: HusTheme.Primary.colorBorderSecondary
+                            }
+                            HusText {
+                                text: "已释放"
+                                font.pixelSize: 12
+                                color: HusTheme.Primary.colorTextSecondary
+                            }
+                        }
+
+                        RowLayout {
+                            spacing: 6
+                            Rectangle {
+                                Layout.alignment: Qt.AlignVCenter
+                                width: 14
+                                height: 14
+                                radius: 3
+                                color: HusTheme.Primary.colorBgContainer
+                                border.width: 1
+                                border.color: HusTheme.Primary.colorBorderSecondary
+                            }
+                            HusText {
+                                text: "未测试"
+                                font.pixelSize: 12
+                                color: HusTheme.Primary.colorTextSecondary
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+                    }
+
+                    // 成对 warning 色：Fn 不可捕获 + 需要窗口在前台
+                    HusRectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: tipsColumn.implicitHeight + 20
+                        radius: 8
+                        color: HusTheme.isDark ? "#3b2a12" : HusTheme.Primary.colorWarningBg
+
+                        ColumnLayout {
+                            id: tipsColumn
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            spacing: 4
+
+                            HusText {
+                                Layout.fillWidth: true
+                                text: "Fn 键由硬件处理，无法被软件捕获。"
+                                color: HusTheme.isDark ? "#ffd8a8" : HusTheme.Primary.colorWarningText
+                                font.pixelSize: 12
+                                wrapMode: Text.WordWrap
+                            }
+                            HusText {
+                                Layout.fillWidth: true
+                                text: "需窗口在前台，本页只读本地按键，不与键盘通信。"
+                                color: HusTheme.isDark ? "#ffd8a8" : HusTheme.Primary.colorWarningText
+                                font.pixelSize: 12
+                                wrapMode: Text.WordWrap
+                            }
+                            HusText {
+                                Layout.fillWidth: true
+                                text: "按 Esc 不会退出本页（Esc 同时用于按键测试），请点左上角「首页」或标题栏首页按钮退出。"
+                                color: HusTheme.isDark ? "#ffd8a8" : HusTheme.Primary.colorWarningText
+                                font.pixelSize: 12
+                                wrapMode: Text.WordWrap
+                            }
+                        }
                     }
 
                     Item {
