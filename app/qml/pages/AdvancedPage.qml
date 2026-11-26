@@ -104,6 +104,15 @@ Item {
     property var liveBinding: null
     property int macroNumber: 1
 
+    property int orphanMtCount: 0
+    property int orphanTglCount: 0
+    property int orphanDskCount: 0
+    property int orphanTotal: 0
+    property bool orphanChecking: false
+    property bool orphanCleaning: false
+    property string orphanCheckedSlotKey: ""
+    readonly property bool orphanVisible: root.dev.ok === true && root.orphanTotal > 0
+
     readonly property var layerNames: ["普通层", "FN1", "FN2(Mac)", "FN3"]
 
     function findLayoutEntry(idx) {
@@ -445,15 +454,123 @@ Item {
         }
     }
 
-    onDevChanged: { liveBinding = null; refreshSelected(); }
+    function notifyOrphanResult(r) {
+        if (!r || !r.message) return;
+        var text = String(r.message);
+        if (backend.message !== text && backend.message.indexOf(text) < 0)
+            backend.showToast(text);
+    }
+
+    function clearOrphanState() {
+        orphanMtCount = 0;
+        orphanTglCount = 0;
+        orphanDskCount = 0;
+        orphanTotal = 0;
+    }
+
+    // 直接读 root.dev 而不是派生绑定：onDevChanged 里依赖绑定可能尚未刷新，读到上一次的状态。
+    function orphanSlotsInUseNow() {
+        if (root.dev.ok !== true || root.dev.slots === undefined) return false;
+        var slots = root.dev.slots;
+        return slots.mt.used > 0 || slots.dks.used > 0 || slots.tgl.used > 0;
+    }
+
+    function orphanSlotKeyNow() {
+        if (root.dev.ok !== true || root.dev.slots === undefined) return "";
+        var slots = root.dev.slots;
+        return slots.mt.used + "/" + slots.dks.used + "/" + slots.tgl.used;
+    }
+
+    // 只有「页面可见 + 设备在线 + 确有槽位被占用 + 占用情况和上次检测不同」时
+    // 才值得新开 HID 会话读整机；其余情况直接跳过，避免主线程无谓卡顿。
+    function scheduleOrphanCheck() {
+        if (!visible) {
+            orphanCheckTimer.stop();
+            return;
+        }
+        if (root.dev.ok !== true) {
+            orphanCheckTimer.stop();
+            clearOrphanState();
+            orphanCheckedSlotKey = "";
+            return;
+        }
+        if (!orphanSlotsInUseNow()) {
+            // used 全为 0：不打开设备读取，直接判定无孤儿
+            orphanCheckTimer.stop();
+            clearOrphanState();
+            orphanCheckedSlotKey = orphanSlotKeyNow();
+            return;
+        }
+        if (orphanSlotKeyNow() === root.orphanCheckedSlotKey) {
+            // 槽位占用没变化，复用上次结论，不做设备读取
+            orphanCheckTimer.stop();
+            return;
+        }
+        orphanCheckTimer.restart();
+    }
+
+    function refreshOrphanReport() {
+        if (orphanChecking) return;
+        if (!visible || root.dev.ok !== true) {
+            clearOrphanState();
+            orphanCheckedSlotKey = "";
+            return;
+        }
+        if (!orphanSlotsInUseNow()) {
+            clearOrphanState();
+            orphanCheckedSlotKey = orphanSlotKeyNow();
+            return;
+        }
+        var key = orphanSlotKeyNow();
+        orphanChecking = true;
+        var r = backend.orphanReport();
+        orphanChecking = false;
+        if (!r || r.ok !== true) {
+            clearOrphanState();
+            orphanCheckedSlotKey = "";
+            return;
+        }
+        orphanCheckedSlotKey = key;
+        orphanMtCount = r.mt ? r.mt.length : 0;
+        orphanTglCount = r.tgl ? r.tgl.length : 0;
+        orphanDskCount = r.dsk ? r.dsk.length : 0;
+        orphanTotal = orphanMtCount + orphanTglCount + orphanDskCount;
+    }
+
+    function dismissForWork(dialog) {
+        var was = dialog.animationEnabled;
+        dialog.animationEnabled = false;
+        dialog.close();
+        dialog.animationEnabled = was;
+    }
+
+    function performOrphanClean() {
+        if (orphanCleaning) return;
+        orphanCleaning = true;
+        var r = backend.cleanOrphanSlots();
+        orphanCleaning = false;
+        if (r && r.ok === true) {
+            // cleanOrphanSlots 内部已 _refresh_after_write() 触发 updated（backend.py:1377），
+            // Main 会据此刷新 dev；这里只立即重读一次孤儿报告并取消待执行的防抖检测。
+            orphanCheckTimer.stop();
+            refreshOrphanReport();
+        } else {
+            notifyOrphanResult(r);
+        }
+    }
+
+    onDevChanged: { liveBinding = null; refreshSelected(); scheduleOrphanCheck(); }
     onSelectedIdxChanged: refreshSelected()
     onVisibleChanged: {
         if (!visible) {
             selectedIdx = -1;
             liveBinding = null;
             refreshSelected();
-        } else if (advancedPanelFlick) {
-            advancedPanelFlick.contentY = 0;
+            orphanCheckTimer.stop();
+        } else {
+            if (advancedPanelFlick)
+                advancedPanelFlick.contentY = 0;
+            scheduleOrphanCheck();
         }
     }
 
@@ -468,6 +585,7 @@ Item {
         generalOptions = out;
         dksActionOptions = out;
         refreshSelected();
+        scheduleOrphanCheck();
     }
 
 
@@ -513,6 +631,28 @@ Item {
                                 root.reloadSelectedBinding();
                             }
                         }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    visible: root.orphanVisible
+
+                    HusText {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: "⚠ 检测到 " + root.orphanTotal + " 个未被键位引用的高级键槽位"
+                        color: HusTheme.isDark ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorWarningText
+                        font.pixelSize: 11
+                        wrapMode: Text.WordWrap
+                    }
+                    HusButton {
+                        objectName: "orphanCleanButton"
+                        focusPolicy: Qt.NoFocus
+                        text: "清理"
+                        sizeHint: "small"
+                        onClicked: orphanCleanConfirm.open()
                     }
                 }
 
@@ -997,6 +1137,30 @@ Item {
         confirmText: "解除并应用"
         cancelText: "取消"
         onConfirm: { root.doApplyBinding(); close(); }
+        onCancel: close()
+    }
+
+    Timer {
+        id: orphanCheckTimer
+        interval: 350
+        repeat: false
+        onTriggered: root.refreshOrphanReport()
+    }
+
+    HusModal {
+        id: orphanCleanConfirm
+        objectName: "orphanCleanDialog"
+        modal: true
+        title: "清理孤儿槽位"
+        description: "将把 " + root.orphanTotal + " 个未被键位引用的高级键槽位（MT " + root.orphanMtCount
+                     + " / TGL " + root.orphanTglCount + " / DKS " + root.orphanDskCount
+                     + "）清零，不影响任何按键。继续？"
+        confirmText: "清理"
+        cancelText: "取消"
+        onConfirm: {
+            root.dismissForWork(orphanCleanConfirm);
+            Qt.callLater(function() { root.performOrphanClean(); });
+        }
         onCancel: close()
     }
 }

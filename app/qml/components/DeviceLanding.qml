@@ -8,6 +8,7 @@ Item {
 
     signal enterRequested()
     signal settingsRequested()
+    signal testRequested()
 
     readonly property string officialImageSource: backend.officialImageUrl()
     readonly property bool emptyState: !root.dev.ok && !backend.deviceSeenThisSession
@@ -411,6 +412,53 @@ Item {
                 type: HusButton.Type_Primary
                 onClicked: backend.refresh()
             }
+        }
+    }
+
+    Rectangle {
+        id: homeTestButton
+        objectName: "homeTestButton"
+        height: 40
+        radius: 10
+        width: testButtonRow.implicitWidth + 28
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.margins: 24
+        color: "transparent"
+        border.color: homeTestHover.hovered ? HusTheme.Primary.colorPrimaryBorderHover
+                                            : HusTheme.Primary.colorBorder
+        border.width: 1
+        Behavior on border.color { ColorAnimation { duration: 100 } }
+
+        HoverHandler {
+            id: homeTestHover
+            cursorShape: Qt.PointingHandCursor
+        }
+
+        RowLayout {
+            id: testButtonRow
+            anchors.centerIn: parent
+            spacing: 6
+
+            HusIconText {
+                iconSource: HusIcon.ExperimentOutlined
+                iconSize: 16
+                color: HusTheme.Primary.colorTextSecondary
+                Layout.alignment: Qt.AlignVCenter
+            }
+
+            HusText {
+                text: "键盘测试"
+                font.pixelSize: 13
+                color: HusTheme.Primary.colorTextSecondary
+                Layout.alignment: Qt.AlignVCenter
+            }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.testRequested()
         }
     }
 

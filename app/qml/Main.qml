@@ -16,6 +16,7 @@ HusWindow {
     color: HusTheme.Primary.colorBgBase
     property bool suppressPageTransition: false
     property bool settingsOpen: false
+    property bool testOpen: false
 
     captionBar.visible: Qt.platform.os === "windows" || Qt.platform.os === "linux"
     captionBar.height: captionBar.visible ? 40 : 0
@@ -55,7 +56,7 @@ HusWindow {
             Rectangle {
                 id: homeButton
                 objectName: "captionHomeButton"
-                visible: window.viewMode === "config" || window.settingsOpen
+                visible: window.viewMode === "config" || window.settingsOpen || window.testOpen
                 width: 58
                 height: 30
                 radius: 6
@@ -88,7 +89,9 @@ HusWindow {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
-                        if (window.settingsOpen)
+                        if (window.testOpen)
+                            window.closeTest();
+                        else if (window.settingsOpen)
                             window.closeSettings();
                         else
                             window.leaveDevice();
@@ -164,6 +167,8 @@ HusWindow {
     }
 
     function openSettings() {
+        if (testOpen)
+            closeTest();
         if (settingsOpen)
             return;
         settingsPage.section = 0;
@@ -177,6 +182,26 @@ HusWindow {
         if (!settingsOpen)
             return;
         settingsOpen = false;
+        content.opacity = 0;
+        contentFadeIn.restart();
+        resetFocus();
+    }
+
+    function openTest() {
+        if (settingsOpen)
+            closeSettings();
+        if (testOpen)
+            return;
+        testOpen = true;
+        content.opacity = 0;
+        contentFadeIn.restart();
+        resetFocus();
+    }
+
+    function closeTest() {
+        if (!testOpen)
+            return;
+        testOpen = false;
         content.opacity = 0;
         contentFadeIn.restart();
         resetFocus();
@@ -300,6 +325,7 @@ HusWindow {
             dev: window.dev
             onEnterRequested: window.enterDevice()
             onSettingsRequested: window.openSettings()
+            onTestRequested: window.openTest()
         }
 
         RowLayout {
@@ -573,6 +599,15 @@ HusWindow {
             z: 100
             onCloseRequested: window.closeSettings()
             onSectionEntered: window.resetFocus()
+        }
+
+        TestPage {
+            id: testPage
+            anchors.fill: parent
+            visible: window.testOpen
+            z: 100
+            dev: window.dev
+            onCloseRequested: window.closeTest()
         }
     }
 

@@ -2307,6 +2307,33 @@ class Backend(QObject):
             raise RuntimeError("校准背光关闭回读校验不一致")
         return snapshot
 
+    def _restore_mon_func_snapshot(self) -> bool:
+        """Best-effort restore of debugMode bit + brightness after a monitor abort.
+
+        Takes and clears the snapshot first so an abnormal path can never restore
+        twice; normal stopCalMonitor/calSave keep their own restore flow.
+        """
+        snap = self._mon_func_snapshot
+        self._mon_func_snapshot = None
+        if snap is None:
+            return True
+        try:
+            with n68.Nano68() as kb:
+                kb.start()
+                func = bytearray(kb.get_func())
+                func[7] = (func[7] & ~0x08) | (snap[7] & 0x08)
+                func[9] = snap[9]
+                kb.set_func(bytes(func))
+                time.sleep(0.15)
+                back = kb.get_func()
+                kb.stop()
+            if (back[7] & 0x08) != (snap[7] & 0x08) or back[9] != snap[9]:
+                raise RuntimeError("调试模式/亮度恢复校验不一致")
+            return True
+        except Exception:  # noqa: BLE001
+            logger.exception("实时上报中断后恢复调试模式/亮度失败")
+            return False
+
     @Slot(result="QVariantMap")
     def startCalMonitor(self) -> dict:
         try:
@@ -2341,20 +2368,8 @@ class Backend(QObject):
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
             self._stop_monitor_internal()
-            snap = self._mon_func_snapshot
-            self._mon_func_snapshot = None
-            if snap is not None:
-                try:
-                    with n68.Nano68() as kb:
-                        kb.start()
-                        func = bytearray(kb.get_func())
-                        func[7] = (func[7] & ~0x08) | (snap[7] & 0x08)
-                        func[9] = snap[9]
-                        kb.set_func(bytes(func))
-                        time.sleep(0.15)
-                        kb.stop()
-                except Exception as restore_exc:  # noqa: BLE001
-                    self._say("开启失败且恢复调试状态失败：%s" % restore_exc)
+            if not self._restore_mon_func_snapshot():
+                self._say("开启失败且恢复调试状态失败，请检查设备亮度/调试模式")
             self._say("开启实时上报失败：%s" % exc)
             return {"ok": False, "message": str(exc)}
 
@@ -2384,8 +2399,12 @@ class Backend(QObject):
             # 保底：只有“卡在近零且长时间没新数据”才清掉；按得深就保持
             self._expire_shallow_bars()
         except Exception as exc:  # noqa: BLE001
+            logger.warning("实时行程读取中断：{}", exc)
             self._stop_monitor_internal()
-            self._say("实时行程读取中断：%s" % exc)
+            if self._restore_mon_func_snapshot():
+                self._say("实时行程读取中断：%s" % exc)
+            else:
+                self._say("实时行程读取中断：%s；调试模式/亮度恢复失败，请检查设备" % exc)
 
     def _stop_monitor_internal(self) -> None:
         self._mon_active = False

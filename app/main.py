@@ -22,7 +22,7 @@ from .theme_bridge import ThemeBridge  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ACCENT = "#722ed1"
-PAGE_KEYS = ["devices", "lighting", "perkey", "remap", "keys", "performance", "advanced", "macro", "calibration", "config"]
+PAGE_KEYS = ["devices", "lighting", "perkey", "remap", "keys", "performance", "advanced", "macro", "calibration", "config", "test"]
 
 
 def setup_logging() -> str:
@@ -63,7 +63,7 @@ def run(selftest: bool = False, shots: bool = False) -> int:
     app.setApplicationName("LibreLions")
     app.setApplicationDisplayName("LibreLions")
     app.setOrganizationName("LibreLions")
-    app.setApplicationVersion("1.82.0")
+    app.setApplicationVersion("1.83.0")
     log_path = setup_logging()
     logger.info("version {}, log {}", app.applicationVersion(), log_path)
     app.setFont(QFont("Microsoft YaHei UI", 10))
@@ -105,6 +105,9 @@ def run(selftest: bool = False, shots: bool = False) -> int:
                 key = PAGE_KEYS[state["i"]]
                 if key == "devices":
                     win.setProperty("viewMode", "devices")
+                elif key == "test":
+                    win.setProperty("viewMode", "devices")
+                    win.setProperty("testOpen", True)
                 else:
                     win.setProperty("viewMode", "config")
                     if key == "perkey":
@@ -126,6 +129,9 @@ def run(selftest: bool = False, shots: bool = False) -> int:
                     os.makedirs(os.path.dirname(path), exist_ok=True)
                     img.save(path)
                     print("page", key, "->", path)
+                    if key == "test":
+                        # 覆盖层状态用完即复位，避免以后新增页面时继承 testOpen
+                        win.setProperty("testOpen", False)
                     state["i"] += 1
                     if state["i"] < len(PAGE_KEYS):
                         QTimer.singleShot(450, grab_one)

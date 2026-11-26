@@ -8,3 +8,4 @@ MacroPage 1.0 MacroPage.qml
 CalibrationPage 1.0 CalibrationPage.qml
 ConfigPage 1.0 ConfigPage.qml
 SettingsPage 1.0 SettingsPage.qml
+TestPage 1.0 TestPage.qml
