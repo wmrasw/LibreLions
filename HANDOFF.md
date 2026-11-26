@@ -1,14 +1,14 @@
 # LibreLions 交接说明（HANDOFF）
 
-> 当前版本：**v1.86**（2026-11-26）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.86，审计/路线见 AUDIT.md / ROADMAP.md。
+> 当前版本：**v1.87**（2026-11-26）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.87，审计/路线见 AUDIT.md / ROADMAP.md。
 
 ## 1. 项目与运行
 
 - 项目：Madlions NANO68（USB `373B:1064`，固件 1.10）的第三方离线本地驱动。
 - 代码：Python 3.10+ / PySide6 / PyHuskarUI QML / `n68.py` HID 核心。
 - 启动：`python run_app.py` 或 `start.bat`。
-- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.86.0")`；离线测试 55 项。
-- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.86（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.86 的修复状态）。
+- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.87.0")`；离线测试 59 项。
+- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.87（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.87 的修复状态）。
 
 ### v1.81 改动（2026-11-26，历史）
 
@@ -64,7 +64,7 @@
 - TestPage.qml 918 行（v1.86 为 923 行）；app/backend.py 2912 行（新增 testLayout 只读 Slot，共 69 个 @Slot）；`--shots` 仍 11 页并重新生成 docs/ui-test.png 等截图；版本入口 1.85.0；55 项离线测试保持全通过。
 - 注：v1.86 又调整测试页入口位置、重进清空、提示文案与标题排版，见下。
 
-### 本轮 v1.86 改动（2026-11-26）
+### v1.86 改动（2026-11-26，历史）
 
 - 测试页主标题「键盘测试」+ 副标题「按下键盘上的按键进行测试。」整体右移 14px（与面包屑视觉对齐），仅排版变化。
 - 每次重新进入测试页会清空上次测试内容：当前按下、最大同时、累计次数、已测试键、最近按键、APM 全部归零（复用 clearAll）；隐藏时仍只清按下防卡键；页面内焦点变化不会误清空。
@@ -72,6 +72,15 @@
 - 黄色提示文案改为三行：「部分按键可能由硬件处理，这些按键无法被捕获。」「如果您更改过某个按键的绑定，该按键可能无法被正常捕获。」「测试时需窗口在前台，本页只读本地按键，不与键盘通信。」（删除旧的 Fn / Esc 退出长说明）。
 - 其余（固定布局 / 无设备可用、本地按键事件、按下缩小/回弹、三态、统计、清空、关闭方式、主题等）不变。
 - TestPage.qml 923 行；`--shots` 仍 11 页并重新生成 docs/ui-test.png 等截图；版本入口 1.86.0；55 项离线测试保持全通过。
+
+### 本轮 v1.87 改动（2026-11-26）
+
+- 修复数字键改键被写成字母：用户反馈在改键页把 O 改成 4，实际写成了 A。
+- 根因：n68.py 的 `resolve_key()` 先判断 `t.isdigit()` 并返回十进制整数，再做 KC_* 名字匹配；GUI 键值网格「数字」组 token 是裸数字 "0".."9"，因此 "4" 被当作十进制键码 4（= KC_A），写入 0x04 → 键变成 A。同类影响：0→KC_NO（禁用）、1→KC_ROLL_OVER、2→KC_POST_FAIL、3→KC_UNDEFINED、5→B、6→C、7→D、8→E、9→F；CLI 的 remap / bind-* 等裸数字参数同样受影响。
+- 修复：`resolve_key()` 改为「KC 名字优先、十进制回退在后」；裸数字 "4" 正确解析为 KC_4（0x21）、"0"→KC_0（0x27）；原始键码仍可用 0x04 这类 0x 前缀写法。GUI 数字键 / CLI 数字键参数均已修复。
+- 回归测试：新增 4 项（digit token 4→0x21、digit token 0→0x27、0-9 与 KC_ 名字一致、0x 原始键码不受影响），离线测试 55→59 项全通过。
+- 本轮仅代码与测试，未写入/改动设备配置；设备键位仍与 FULL-BACKUP6 一致。
+- n68.py 2519 行；tests/run_tests.py 311 行、59 项 check；版本入口 1.87.0。
 
 ## 2. 当前 UI 结构/约定
 
@@ -128,13 +137,13 @@
 - `app/ui_settings.py`：`ui-settings.json` 读写（themeMode/accentMode/customAccent）。
 - `app/main.py`：版本、启动、主题初始化、`themeBridge` context property。
 - `app/backend.py`：QML ↔ n68.py；`appVersion()`、`openLogFolder()`、主题设置槽；v1.82 起高级键绑定事务化回滚（`_adv_undo_*` / `_adv_failure_message`）、孤儿槽位 `orphanReport()` / `cleanOrphanSlots()`、restore/applyPerf 连续遮罩与阶段文案；v1.85 新增只读静态布局槽 `testLayout()`（69 个 @Slot）。
-- `n68.py`：驱动核心 + CLI；v1.82 新增纯函数 `orphan_slots()` 与子命令 `clean-orphans`（默认 dry-run），dump 增加 `schema=1`。
+- `n68.py`：驱动核心 + CLI；v1.82 新增纯函数 `orphan_slots()` 与子命令 `clean-orphans`（默认 dry-run），dump 增加 `schema=1`；v1.87 修复 `resolve_key()` 裸数字解析（KC 名字优先，0-9 → KC_0..KC_9，原始键码用 0x 前缀）。
 - `app/qml/pages/SettingsPage.qml` 的 `githubUrl` 目前硬编码为 `https://github.com/wmrasw/LibreLions`，发布前请和用户确认。
 
 ## 4. 验证命令
 
 ```bash
-python tests/run_tests.py     # 55 项离线测试，无需设备
+python tests/run_tests.py     # 59 项离线测试，无需设备
 python -m app --shots         # 11 个页面截图（含键盘测试页），需要设备连接
 ```
 
@@ -153,7 +162,7 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
   - 清理前的完整备份：`backups/pre-orphan-clean-20261126-202850.json`（本地材料，不入库）。
 - **残余风险（v1.83 更新）**：高级键绑定已事务化——失败自动回滚旧 keymap/槽位/travel，回滚失败还会自动清理无引用孤儿槽位；同时提供 `orphan_slots()` / `clean-orphans` / `orphanReport()` / `cleanOrphanSlots()` 供检测与清理。仍可能的残余：回滚本身也失败时只能尽力清理 + 提示重试；GUI 入口已在 v1.83 完成（高级键页检测 warning +「清理」按钮），遇到异常也可先用 `python n68.py clean-orphans` 只读检查。
 - **不要为了“校验基线”直接 restore-all / 覆盖用户设备配置**。当前设备已与 FULL-BACKUP6 一致，无还原必要；只有用户明确要求恢复时才写。
-- 本轮（v1.84）未写设备功能配置，设备状态仍如上（与 FULL-BACKUP6 完全一致）。
+- 本轮（v1.87）仅改代码与测试（数字键解析修复 + 回归测试），未写入/改动设备配置；设备键位仍与 FULL-BACKUP6 一致。
 - 设备读写仍可能被官方网页驱动/HID 工具抢占；同一时间只允许一个程序操作键盘。
 - 主题/强调色/设置页相关代码不要重新引入已撤回的“设置页自身进场动画/额外 stop 逻辑”。
 
@@ -166,8 +175,8 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
 5. 设置页截图可纳入 `--shots` 或单独生成脚本（键盘测试页已纳入 --shots）。
 6. 键盘测试页可扩展：记录按键历史、测试结果导出（当前只有实时统计，关闭页面即清空）。
 7. 语言目前只有简体中文；若要英文需补 i18n。
-8. 发布前检查：版本已统一 v1.84；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全。
+8. 发布前检查：版本已统一 v1.87；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全。
 
 ## 7. 新对话开场建议
 
-> 先读 HANDOFF.md、README.md 和要改的 QML/Python 文件；不要覆盖设备配置，尤其不要直接 restore FULL-BACKUP6（当前设备已与基线一致，见 §5）；UI 改动后跑 tests/run_tests.py（55 项）和 app --shots，需要时生成设置页截图。
+> 先读 HANDOFF.md、README.md 和要改的 QML/Python 文件；不要覆盖设备配置，尤其不要直接 restore FULL-BACKUP6（当前设备已与基线一致，见 §5）；UI 改动后跑 tests/run_tests.py（59 项）和 app --shots，需要时生成设置页截图。

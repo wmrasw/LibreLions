@@ -2,7 +2,7 @@
 
 美加狮 MADLIONS NANO68（USB 373B:1064）的原生离线配置工具，包含命令行 n68.py 与图形界面 app/（PySide6 + HuskarUI/QML，Ant Design 风格）。不依赖官方网页驱动、不需要联网、不需要管理员权限。协议由官方 WebHID 驱动的 bundle 逆向，并用实体键盘逐项验证，完整逆向记录见 [REPORT.md](REPORT.md)。
 
-- 文档版本：v1.86（2026-11-26，键盘测试页布局与入口细节）
+- 文档版本：v1.87（2026-11-26，修复数字键改键被写成字母）
 - 审计与路线：[AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)
 - 当前状态与交接：[HANDOFF.md](HANDOFF.md)
 - 项目名：LibreLions（代码 Apache-2.0，文档 CC BY 4.0）
@@ -62,7 +62,7 @@ python n68.py restore-all backup.json --apply --yes  # 全量还原（含自动�
 
 ## 4. 命令一览
 
-以下命令均通过 **python n68.py <子命令>** 调用。IDX 是矩阵序号（用 keys 或 map 查看）；KEY 支持 A、SPACE、LCTRL、0x04 等写法（官方 KC_* 枚举，不区分大小写）；层号为 0-3。
+以下命令均通过 **python n68.py <子命令>** 调用。IDX 是矩阵序号（用 keys 或 map 查看）；KEY 支持 A、SPACE、LCTRL、0x04 等写法（官方 KC_* 枚举，不区分大小写）；KEY 里的裸数字表示数字键（0-9 → KC_0..KC_9），原始键码请用 0x 前缀（如 0x04）；层号为 0-3。
 
 | 命令 | 作用 |
 |---|---|
@@ -1906,3 +1906,13 @@ payload:
 - 黄色提示文案改为三行：「部分按键可能由硬件处理，这些按键无法被捕获。」「如果您更改过某个按键的绑定，该按键可能无法被正常捕获。」「测试时需窗口在前台，本页只读本地按键，不与键盘通信。」（删除旧的 Fn / Esc 退出长说明）。
 - 其余（固定布局 / 无设备可用、本地按键事件、按下缩小/回弹、三态、统计、清空、关闭方式、主题等）不变；`--shots` 仍 11 页并重新生成 docs/ui-test.png 等截图。
 - TestPage.qml 923 行；55 项离线测试保持全通过；版本入口 app/main.py 的 setApplicationVersion 设为 1.86.0。
+
+### v1.87 修复数字键改键被写成字母（2026-11-26）
+
+- 用户反馈：改键页把 O 改成 4，实际键却变成 A。
+- 根因：n68.py 的 `resolve_key()` 先判断 `t.isdigit()` 并返回十进制整数，再做 KC_* 名字匹配；而 GUI 键值网格「数字」组的 token 是裸数字 "0".."9"，于是 "4" 被当作十进制键码 4（= KC_A），写入 0x04 → 键变成 A。
+- 影响范围：裸数字 0→KC_NO（禁用）、1→KC_ROLL_OVER、2→KC_POST_FAIL、3→KC_UNDEFINED、5→B、6→C、7→D、8→E、9→F；CLI 的 remap / bind-* 等裸数字参数同样受影响。
+- 修复：`resolve_key()` 改为「KC 名字优先、十进制回退在后」；裸数字 "4" 现在正确解析为 KC_4（0x21）、"0"→KC_0（0x27）；原始键码仍可用 `0x04` 这类 0x 前缀写法。GUI 数字键/CLI 数字键参数均已修复。
+- 回归测试：新增 4 项（digit token 4→0x21、digit token 0→0x27、全部 0-9 与 KC_ 名字一致、0x 原始键码不受影响），离线测试 55→59 项全通过。
+- 本轮仅代码与测试，未写入/改动用户设备配置（修复前设备键位已恢复、与 FULL-BACKUP6 一致）。
+- n68.py 2519 行；tests/run_tests.py 311 行；版本入口 app/main.py 的 setApplicationVersion 设为 1.87.0。

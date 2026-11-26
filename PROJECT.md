@@ -1,6 +1,6 @@
 # LibreLions — NANO68 控制中心
 
-> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.86（2026-11-26）** 的架构与现状。
+> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.87（2026-11-26）** 的架构与现状。
 
 Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软件，包含命令行 `n68.py` 与 PySide6 + QML 图形界面 `app/`。协议由官方网页驱动逆向并实机验证，完全离线运行、不需要管理员权限。本项目为非官方工具，与 Madlions（美加狮）无关联。
 
@@ -10,8 +10,8 @@ Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软
 - **GUI**：PySide6 6.11+（Qt for Python，LGPLv3；本机实测 6.12）+ QML
 - **组件库**：PyHuskarUI 0.7（Ant Design for QML，Apache-2.0）/ HuskarUI（MIT）
 - **键盘图**：68 键 65% 物理布局（16×5 单位），自绘 QML 键帽，支持 4 层切换、多选、参数小字与悬浮提示
-- **驱动核心**：`n68.py`，2517 行，仅 Python 标准库（ctypes Win32 HID）；CLI 28 个子命令、CMD 表 27 项、改键选项 149 个
-- **测试**：`tests/run_tests.py` 305 行、55 项离线 check，不需要连接键盘
+- **驱动核心**：`n68.py`，2519 行，仅 Python 标准库（ctypes Win32 HID）；CLI 28 个子命令、CMD 表 27 项、改键选项 149 个
+- **测试**：`tests/run_tests.py` 311 行、59 项离线 check，不需要连接键盘
 
 ## 目录结构
 
@@ -27,11 +27,11 @@ nano68/
 │     ├─ Main.qml           # HusWindow（无边框标题栏）+ HusMenu 侧边栏 + 页面栈 + 设置层/键盘测试覆盖层（696 行）
 │     ├─ pages/             # 11 个页面文件，共 5981 行（7 主导航页 + 2 子页 + 设置页 + 键盘测试页）
 │     └─ components/        # 8 个组件文件，共 1783 行（键盘图、设备页、胶囊/折线图、取色器等）
-├─ n68.py                   # 驱动核心 + CLI（2517 行，仅标准库；含 clean-orphans 等维护子命令）
+├─ n68.py                   # 驱动核心 + CLI（2519 行，仅标准库；含 clean-orphans 等维护子命令）
 ├─ run_app.py / start.bat   # 图形界面启动
 ├─ install.bat              # 一次性安装依赖
 ├─ requirements.txt         # PySide6-Essentials / PyHuskarUI / loguru
-├─ tests/run_tests.py       # 离线协议与 GUI 后端测试（55 项）
+├─ tests/run_tests.py       # 离线协议与 GUI 后端测试（59 项）
 ├─ README.md                # 使用 + 协议文档（CC BY 4.0）
 ├─ REPORT.md                # 逆向记录（CC BY 4.0）
 ├─ AUDIT.md / ROADMAP.md / HANDOFF.md / REVIEW.md   # 审计、路线、交接、回顾
@@ -89,7 +89,7 @@ start.bat                         :: 启动 LibreLions（或 python run_app.py�
 python n68.py -h                  :: CLI 帮助（28 个子命令，默认 dry-run）
 python -m app --selftest          :: 启动并截图到 docs/ui-main.png 后退出
 python -m app --shots             :: 依次切换 11 个页面（设备选择 + 9 个配置页面 + 键盘测试）截图到 docs/ui-<page>.png，需设备
-python tests/run_tests.py         :: 55 项离线测试（无需设备），当前全通过
+python tests/run_tests.py         :: 59 项离线测试（无需设备），当前全通过
 ```
 
 命令行（无第三方依赖）：
@@ -129,7 +129,7 @@ python n68.py clean-orphans --apply  # 写 0 清理并回读校验
 
 - git 已初始化（基线提交 `5e9e50a`）；`git status` 不应包含本地材料：`archive/`（官方 bundle、探针脚本）、`backups/`（设备备份）、`captures/`（抓包）、`__pycache__/`、`*.bin`、`pre-cal-*.json`、`.cal-session.json`、可选官方产品图等（`.gitignore` 已覆盖）。
 - 确认 LICENSE / NOTICE / THIRD_PARTY_NOTICES.md / licenses/ 齐全。
-- 运行 `python tests/run_tests.py`（55 项）与 `python -m app --selftest`。
+- 运行 `python tests/run_tests.py`（59 项）与 `python -m app --selftest`。
 - （发布暂缓）若将来二进制分发，使用 PyInstaller `--onedir`，保留可替换的 Qt/PySide6 库文件（LGPLv3 要求），不要单文件隐藏 Qt。
 
 ## 许可证与合规
