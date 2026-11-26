@@ -415,15 +415,16 @@ Item {
         }
     }
 
+    // 键盘测试入口：与右下角设置齿轮同一行，位于齿轮左侧
     Rectangle {
         id: homeTestButton
         objectName: "homeTestButton"
         height: 40
         radius: 10
         width: testButtonRow.implicitWidth + 28
-        anchors.left: parent.left
-        anchors.bottom: parent.bottom
-        anchors.margins: 24
+        anchors.right: homeSettingsButton.left
+        anchors.rightMargin: 12
+        anchors.verticalCenter: homeSettingsButton.verticalCenter
         color: "transparent"
         border.color: homeTestHover.hovered ? HusTheme.Primary.colorPrimaryBorderHover
                                             : HusTheme.Primary.colorBorder

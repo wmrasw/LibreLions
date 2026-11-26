@@ -435,7 +435,9 @@ Item {
 
     onVisibleChanged: {
         if (visible) {
-            root.refreshApm();
+            // 每次重新进入测试页都清空上一次的测试内容（按下/已测试/统计/APM），
+            // 复用 clearAll()，只改本页属性、不触发任何 toast；页面内部焦点变化不会走到这里。
+            root.clearAll();
             root.forceActiveFocus();
             // Main.qml 的 openTest() 在本页显示后还会 resetFocus() 把焦点还给 content，
             // 这里延迟两个事件循环再抢回焦点，保证按键事件稳定落到本页。
@@ -443,6 +445,7 @@ Item {
                 Qt.callLater(root.takeFocus);
             });
         } else {
+            // 隐藏时只清 pressed，避免按住键切走留下卡键；统计内容保留到下次进入时再清空。
             root.clearPressed();
         }
     }
@@ -561,6 +564,8 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
+            // 标题块相对页面内容右移，与面包屑/卡片内边距视觉对齐
+            Layout.leftMargin: 14
             spacing: 16
 
             ColumnLayout {
@@ -867,7 +872,7 @@ Item {
                         Item { Layout.fillWidth: true }
                     }
 
-                    // 成对 warning 色：Fn 不可捕获 + 需要窗口在前台
+                    // 成对 warning 色：硬件处理的按键 / 改键后可能无法捕获 / 需窗口在前台
                     HusRectangle {
                         Layout.fillWidth: true
                         implicitHeight: tipsColumn.implicitHeight + 20
@@ -885,21 +890,21 @@ Item {
 
                             HusText {
                                 Layout.fillWidth: true
-                                text: "Fn 键由硬件处理，无法被软件捕获。"
+                                text: "部分按键可能由硬件处理，这些按键无法被捕获。"
                                 color: HusTheme.isDark ? "#ffd8a8" : HusTheme.Primary.colorWarningText
                                 font.pixelSize: 12
                                 wrapMode: Text.WordWrap
                             }
                             HusText {
                                 Layout.fillWidth: true
-                                text: "需窗口在前台，本页只读本地按键，不与键盘通信。"
+                                text: "如果您更改过某个按键的绑定，该按键可能无法被正常捕获。"
                                 color: HusTheme.isDark ? "#ffd8a8" : HusTheme.Primary.colorWarningText
                                 font.pixelSize: 12
                                 wrapMode: Text.WordWrap
                             }
                             HusText {
                                 Layout.fillWidth: true
-                                text: "按 Esc 不会退出本页（Esc 同时用于按键测试），请点左上角「首页」或标题栏首页按钮退出。"
+                                text: "测试时需窗口在前台，本页只读本地按键，不与键盘通信。"
                                 color: HusTheme.isDark ? "#ffd8a8" : HusTheme.Primary.colorWarningText
                                 font.pixelSize: 12
                                 wrapMode: Text.WordWrap
