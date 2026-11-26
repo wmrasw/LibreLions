@@ -412,7 +412,7 @@ Item {
                             Rectangle {
                                 Layout.alignment: Qt.AlignVCenter
                                 width: 8; height: 8; radius: 2
-                                color: "#2dd4bf"; opacity: 0.75
+                                color: HusTheme.isDark ? "#2dd4bf" : "#0f766e"; opacity: 0.75
                             }
                             HusText {
                                 Layout.alignment: Qt.AlignVCenter
@@ -424,7 +424,7 @@ Item {
                             Rectangle {
                                 Layout.alignment: Qt.AlignVCenter
                                 width: 8; height: 8; radius: 2
-                                color: "#722ed1"; opacity: 0.75
+                                color: HusTheme.isDark ? "#722ed1" : "#6d28d9"; opacity: 0.75
                             }
                             HusText {
                                 Layout.alignment: Qt.AlignVCenter
@@ -607,7 +607,8 @@ Item {
                         Layout.fillWidth: true
                         visible: root.fPdz === 0 || root.fRdz === 0
                         text: "死区为0时，会出现手指轻微抖动就判定为按键按下/释放的情况，请谨慎设置"
-                        color: HusTheme.Primary.colorWarning
+                        color: HusTheme.isDark ? HusTheme.Primary.colorWarning
+                                               : HusTheme.Primary.colorWarningText
                         font.pixelSize: 11
                         wrapMode: Text.WordWrap
                     }

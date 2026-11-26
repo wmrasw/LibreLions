@@ -162,7 +162,9 @@ Item {
                     Item { Layout.fillWidth: true }
                     HusText {
                         text: root.dev.ok ? ("当前灯效模式：" + root.dev.modeName) : ""
-                        color: root.customMode ? HusTheme.Primary.colorSuccess : HusTheme.Primary.colorWarning
+                        color: root.customMode
+                               ? HusTheme.Primary.colorSuccess
+                               : (HusTheme.isDark ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorWarningText)
                         font.pixelSize: 12
                     }
                 }
@@ -295,7 +297,9 @@ Item {
                 HusText {
                     Layout.fillWidth: true
                     text: root.dev.ok ? ("当前灯效模式：" + root.dev.modeName) : "灯效模式：—"
-                    color: root.customMode ? HusTheme.Primary.colorTextSecondary : HusTheme.Primary.colorWarning
+                    color: root.customMode
+                           ? HusTheme.Primary.colorTextSecondary
+                           : (HusTheme.isDark ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorWarningText)
                     wrapMode: Text.WordWrap
                 }
 

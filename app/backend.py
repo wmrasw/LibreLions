@@ -9,8 +9,10 @@ import shutil
 import sys
 import time
 import uuid
+from contextlib import contextmanager
 
 from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, Property, QTimer, QUrl, Signal, Slot
+from loguru import logger
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
@@ -362,6 +364,201 @@ def _slot_usage(blob, size, total=32):
     return sum(1 for i in range(total) if any(blob[i * size:(i + 1) * size]))
 
 
+# ---------------- advanced-binding write transaction (rollback on failure) ----------------
+
+_ADV_SLOT_SIZE = {"dsk": 0x18, "mt": 6, "tgl": 3}
+_ADV_SLOT_GET = {"dsk": "get_dsk", "mt": "get_mt", "tgl": "get_tgl"}
+_ADV_SLOT_SET = {"dsk": "set_dsk_slot", "mt": "set_mt_slot", "tgl": "set_tgl_slot"}
+_ADV_SLOT_LABEL = {"dsk": "DKS", "mt": "MT", "tgl": "TGL"}
+
+
+def _adv_undo_start(layer) -> dict:
+    return {"layer": layer, "keymap": {}, "slots": {}, "travel": {},
+            "written": False, "rolled": None}
+
+
+def _adv_undo_capture_old(kb, undo, km, entries, blocks=None):
+    """Capture old keymap entries and the artifacts _release_advanced will clear."""
+    blocks = blocks if blocks is not None else {}
+
+    def block(kind):
+        if kind not in blocks:
+            blocks[kind] = getattr(kb, _ADV_SLOT_GET[kind])()
+        return blocks[kind]
+
+    for index, entry in entries.items():
+        entry = bytes(entry or b"")
+        if len(entry) != 3:
+            continue
+        undo["keymap"].setdefault(index, entry)
+        t = entry[0]
+        if t in (0x90, 0x91, 0x92):
+            kind = {0x90: "dsk", 0x91: "tgl", 0x92: "mt"}[t]
+            size = _ADV_SLOT_SIZE[kind]
+            slot = entry[1]
+            undo["slots"].setdefault((kind, slot), bytes(block(kind)[slot * size:(slot + 1) * size]))
+        elif t in (0x93, 0x94, 0x95):
+            mt = block("mt")
+            slots = {entry[1]}
+            partner = entry[2]
+            pentry = bytes(km[3 * partner:3 * partner + 3]) if 0 <= partner < 128 else b""
+            if len(pentry) == 3 and pentry[0] == t:
+                slots.add(pentry[1])
+                if pentry[2] == index:
+                    undo["keymap"].setdefault(partner, pentry)
+            for slot in slots:
+                undo["slots"].setdefault(("mt", slot), bytes(mt[slot * 6:slot * 6 + 6]))
+            if t == 0x94:
+                _adv_undo_capture_travel(kb, undo, (index, partner))
+
+
+def _adv_undo_capture_slots(kb, undo, kind, slots, blocks=None):
+    if not slots:
+        return
+    blocks = blocks if blocks is not None else {}
+    if kind not in blocks:
+        blocks[kind] = getattr(kb, _ADV_SLOT_GET[kind])()
+    block = blocks[kind]
+    size = _ADV_SLOT_SIZE[kind]
+    for slot in slots:
+        undo["slots"].setdefault((kind, slot), bytes(block[slot * size:(slot + 1) * size]))
+
+
+def _adv_undo_capture_travel(kb, undo, indices, travel=None):
+    for index in indices:
+        if not (0 <= index < 128):
+            continue
+        if travel is None:
+            travel = kb.get_travel_raw()
+        undo["travel"].setdefault(index, bytes(travel[index * 8:index * 8 + 8]))
+
+
+def _adv_undo_apply(kb, undo):
+    """Write the captured state back, then read it back and verify it stuck."""
+    for (kind, slot), data in undo["slots"].items():
+        getattr(kb, _ADV_SLOT_SET[kind])(slot, data)
+    for index, entry in undo["keymap"].items():
+        kb.set_key_entry(undo["layer"], index, entry)
+    for index, data in undo["travel"].items():
+        kb.set_travel_entry(index, data)
+    time.sleep(0.2)
+    slots_by_kind = {}
+    for (kind, slot), data in undo["slots"].items():
+        slots_by_kind.setdefault(kind, []).append((slot, data))
+    for kind, items in slots_by_kind.items():
+        size = _ADV_SLOT_SIZE[kind]
+        block = getattr(kb, _ADV_SLOT_GET[kind])()
+        for slot, data in items:
+            if bytes(block[slot * size:(slot + 1) * size]) != data:
+                raise RuntimeError("回滚校验不一致（%s 槽位 %d）" % (_ADV_SLOT_LABEL[kind], slot))
+    if undo["keymap"]:
+        layer_raw = kb.get_keymap_raw(undo["layer"])
+        for index, entry in undo["keymap"].items():
+            if bytes(layer_raw[3 * index:3 * index + 3]) != entry:
+                raise RuntimeError("回滚校验不一致（键 %d）" % index)
+    if undo["travel"]:
+        travel_raw = kb.get_travel_raw()
+        for index, data in undo["travel"].items():
+            if bytes(travel_raw[index * 8:index * 8 + 8]) != data:
+                raise RuntimeError("回滚校验不一致（travel 键 %d）" % index)
+
+
+def _adv_rollback(kb, undo) -> bool:
+    """Write back a captured transaction; retry once with a fresh session."""
+    if not undo:
+        return False
+    attempts = [kb, None] if kb is not None else [None, None]
+    for attempt, session in enumerate(attempts):
+        try:
+            if session is not None:
+                _adv_undo_apply(session, undo)
+            else:
+                with n68.Nano68() as kb2:
+                    kb2.start()
+                    try:
+                        _adv_undo_apply(kb2, undo)
+                        time.sleep(0.2)
+                    finally:
+                        try:
+                            kb2.stop()
+                        except Exception:  # noqa: BLE001
+                            pass
+            return True
+        except Exception as exc:  # noqa: BLE001
+            if attempt == 0:
+                logger.warning("高级键回滚未通过，重试一次：{}", exc)
+            else:
+                logger.opt(exception=exc).error("高级键写入回滚失败")
+    return False
+
+
+def _clean_orphan_slots_best_effort() -> int:
+    """Zero advanced slots no keymap entry references; returns how many were cleaned."""
+    cleaned = 0
+    try:
+        with n68.Nano68() as kb:
+            try:
+                kb.start()
+                layers = [kb.get_keymap_raw(li) for li in range(4)]
+                mt, tgl, dsk = kb.get_mt(), kb.get_tgl(), kb.get_dsk()
+                orphans = n68.orphan_slots(layers, mt, tgl, dsk)
+                for slot in orphans["mt"]:
+                    kb.set_mt_slot(slot, bytes(6))
+                    cleaned += 1
+                for slot in orphans["tgl"]:
+                    kb.set_tgl_slot(slot, bytes(3))
+                    cleaned += 1
+                for slot in orphans["dsk"]:
+                    kb.set_dsk_slot(slot, bytes(0x18))
+                    cleaned += 1
+                if cleaned:
+                    time.sleep(0.2)
+            finally:
+                try:
+                    kb.stop()
+                except Exception:  # noqa: BLE001
+                    pass
+        if cleaned:
+            logger.warning("绑定失败后清理了 {} 个无引用高级键槽位", cleaned)
+        return cleaned
+    except Exception:  # noqa: BLE001
+        logger.exception("绑定失败后的孤儿槽位清理失败（已处理 {} 个）", cleaned)
+        return cleaned
+
+
+def _adv_failure_message(exc, undo) -> str:
+    """Roll back a failed bind if it wrote anything, log it, explain to QML."""
+    text = str(exc)
+    if not undo or not undo.get("written"):
+        return text
+    rolled = undo.get("rolled")
+    if rolled is None:
+        rolled = _adv_rollback(None, undo)
+    if rolled:
+        logger.warning("高级键写入失败，已回滚并通过回读校验：{}", exc)
+        return text + "；已回滚（已校验）"
+    logger.warning("高级键写入失败且回滚未完成：{}", exc)
+    cleaned = _clean_orphan_slots_best_effort()
+    if cleaned:
+        return text + "；回滚失败，已清理 %d 个无引用槽位" % cleaned
+    return text + "；回滚失败，请检查连接后重试"
+
+
+def _write_json_atomic(path: str, payload) -> None:
+    """Write JSON through a temp file + os.replace so profiles survive crashes."""
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=1)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def _depth_raw(mm) -> int:
     raw = int(round(float(mm) * 10))
     if not (0 <= raw <= 255):
@@ -429,8 +626,7 @@ def _read_active_profile(dirpath: str) -> str:
 
 def _write_active_profile(dirpath: str, profile_id: str) -> None:
     os.makedirs(dirpath, exist_ok=True)
-    with open(os.path.join(dirpath, "_active.json"), "w", encoding="utf-8") as fh:
-        json.dump({"active": profile_id}, fh)
+    _write_json_atomic(os.path.join(dirpath, "_active.json"), {"active": profile_id})
 
 
 def _profile_meta(raw: dict, filename: str) -> dict:
@@ -503,6 +699,7 @@ class Backend(QObject):
             pass
         self._busy_depth = 0
         self._busy_since = 0.0
+        self._long_op_active = False
         self._busy_hide_timer = QTimer(self)
         self._busy_hide_timer.setSingleShot(True)
         self._busy_hide_timer.timeout.connect(self._hide_busy)
@@ -682,9 +879,9 @@ class Backend(QObject):
         return False
 
     def _on_io(self, active: bool) -> None:
+        if self._quick_read():
+            return
         if active:
-            if self._quick_read():
-                return
             self._busy_depth += 1
             if self._busy_depth == 1:
                 self._busy_text = self._action_label()
@@ -709,6 +906,46 @@ class Backend(QObject):
                 return
             self._busy = False
             self.busyChanged.emit()
+
+    def _pump_events(self) -> None:
+        if QCoreApplication.instance() is not None:
+            QCoreApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+
+    def _set_busy_stage(self, text: str) -> None:
+        self._busy_text = text
+        if self._busy:
+            self.busyTextChanged.emit()
+        self._pump_events()
+
+    def _sleep_pumping(self, seconds: float) -> None:
+        """Sleep in slices while pumping events so the busy mask keeps animating."""
+        end = time.monotonic() + max(0.0, float(seconds))
+        while True:
+            remain = end - time.monotonic()
+            if remain <= 0:
+                return
+            self._pump_events()
+            time.sleep(min(0.05, remain))
+
+    @contextmanager
+    def _busy_guard(self, text: str):
+        """Hold the busy mask on for a multi-session operation (restore/applyPerf)."""
+        self._busy_depth += 1
+        if self._busy_depth == 1:
+            self._busy_text = text
+            self._busy = True
+            self._busy_since = time.monotonic()
+            self.busyChanged.emit()
+            self.busyTextChanged.emit()
+        self._busy_hide_timer.stop()
+        self._pump_events()
+        try:
+            yield
+        finally:
+            if self._busy_depth > 0:
+                self._busy_depth -= 1
+            if self._busy_depth == 0:
+                self._busy_hide_timer.start(260)
 
     def _say(self, text: str) -> None:
         self._message = text
@@ -941,12 +1178,12 @@ class Backend(QObject):
             dirpath = _profiles_dir(self._device_uid)
             os.makedirs(dirpath, exist_ok=True)
             path = os.path.join(dirpath, pid + ".json")
-            with open(path, "w", encoding="utf-8") as fh:
-                json.dump(out, fh, indent=1)
+            _write_json_atomic(path, out)
             self.profilesChanged.emit()
             self._say("已保存配置：%s" % text)
             return {"ok": True, "id": pid, "name": text}
         except Exception as exc:  # noqa: BLE001
+            logger.warning("保存配置失败：{}", exc)
             msg = "保存配置失败：%s" % exc
             self._say(msg)
             return {"ok": False, "message": msg}
@@ -985,11 +1222,11 @@ class Backend(QObject):
             meta = raw.setdefault("_profile", {})
             meta["name"] = text
             meta["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-            with open(path, "w", encoding="utf-8") as fh:
-                json.dump(raw, fh, indent=1)
+            _write_json_atomic(path, raw)
             self.profilesChanged.emit()
             return {"ok": True, "name": text}
         except (OSError, ValueError) as exc:
+            logger.warning("重命名配置失败：{}", exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(str, result="QVariantMap")
@@ -1044,12 +1281,12 @@ class Backend(QObject):
                          "device_uid": self._device_uid})
             dirpath = _profiles_dir(self._device_uid)
             os.makedirs(dirpath, exist_ok=True)
-            with open(os.path.join(dirpath, pid + ".json"), "w", encoding="utf-8") as fh:
-                json.dump(raw, fh, indent=1)
+            _write_json_atomic(os.path.join(dirpath, pid + ".json"), raw)
             self.profilesChanged.emit()
             self._say("已导入配置：%s" % name)
             return {"ok": True, "id": pid, "name": name}
         except (OSError, ValueError, SystemExit) as exc:
+            logger.warning("导入配置失败：{}", exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(int, int, result="QVariantMap")
@@ -1081,6 +1318,72 @@ class Backend(QObject):
             binding = _adv_binding(entry, layer_entries, identity, dsk, mt, tgl, travel, index)
             return {"ok": True, "index": index, "layer": layer, "binding": binding}
         except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(result="QVariantMap")
+    def orphanReport(self) -> dict:
+        """Read-only report of advanced slots that no keymap entry references."""
+        try:
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                layers = [kb.get_keymap_raw(li) for li in range(4)]
+                mt = kb.get_mt()
+                tgl = kb.get_tgl()
+                dsk = kb.get_dsk()
+                kb.stop()
+            orphans = n68.orphan_slots(layers, mt, tgl, dsk)
+            return {"ok": True, "mt": orphans["mt"], "tgl": orphans["tgl"],
+                    "dsk": orphans["dsk"]}
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("孤儿槽位检测失败：{}", exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(result="QVariantMap")
+    def cleanOrphanSlots(self) -> dict:
+        """Zero advanced slots that no keymap entry references (with readback)."""
+        try:
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                layers = [kb.get_keymap_raw(li) for li in range(4)]
+                mt = kb.get_mt()
+                tgl = kb.get_tgl()
+                dsk = kb.get_dsk()
+                orphans = n68.orphan_slots(layers, mt, tgl, dsk)
+                cleaned = {"mt": len(orphans["mt"]), "tgl": len(orphans["tgl"]),
+                           "dsk": len(orphans["dsk"])}
+                if sum(cleaned.values()):
+                    for slot in orphans["mt"]:
+                        kb.set_mt_slot(slot, bytes(6))
+                    for slot in orphans["tgl"]:
+                        kb.set_tgl_slot(slot, bytes(3))
+                    for slot in orphans["dsk"]:
+                        kb.set_dsk_slot(slot, bytes(0x18))
+                    time.sleep(0.2)
+                mt2 = kb.get_mt()
+                tgl2 = kb.get_tgl()
+                dsk2 = kb.get_dsk()
+                kb.stop()
+            blocks = {"mt": (mt2, 6), "tgl": (tgl2, 3), "dsk": (dsk2, 0x18)}
+            dirty = []
+            for kind, slots in orphans.items():
+                blob, size = blocks[kind]
+                for slot in slots:
+                    if any(blob[slot * size:(slot + 1) * size]):
+                        dirty.append("%s %d" % (_ADV_SLOT_LABEL[kind], slot))
+            if dirty:
+                raise RuntimeError("清理回读不一致：%s" % ", ".join(dirty))
+            self._refresh_after_write()
+            if sum(cleaned.values()):
+                self._say("已清理孤儿槽位：MT %d / TGL %d / DKS %d" % (
+                    cleaned["mt"], cleaned["tgl"], cleaned["dsk"]))
+            else:
+                self._say("没有需要清理的孤儿槽位")
+            return {"ok": True, "cleaned": cleaned}
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("孤儿槽位清理失败：{}", exc)
+            self._say("清理孤儿槽位失败：%s" % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(result="QVariantMap")
@@ -1165,46 +1468,57 @@ class Backend(QObject):
 
     @Slot(int, int, result="QVariantMap")
     def applyPerf(self, rate, debounce) -> dict:
+        if self._long_op_active:
+            return {"ok": False, "message": "已有设备操作进行中，请稍候"}
+        self._long_op_active = True
         try:
-            if rate not in (1, 2, 3, 4):
-                raise ValueError("无效轮询率")
-            if debounce not in (0, 1, 2):
-                raise ValueError("无效防抖等级")
-            with n68.Nano68() as kb:
-                kb.start()
-                func = bytearray(kb.get_func())
-                func[4] = (func[4] & 0xF0) | rate
-                func[7] = (func[7] & 0x1F) | ((debounce & 7) << 5)
-                target = bytes(func)
+            with self._busy_guard("正在应用性能设置…"):
                 try:
-                    kb.set_func(target)
-                except (RuntimeError, TimeoutError, OSError):
-                    pass  # polling-rate change re-enumerates USB
-                try:
-                    kb.stop()
-                except Exception:
-                    pass
-            time.sleep(1.5)
-            ok = False
-            for _ in range(6):
-                try:
-                    with n68.Nano68() as kb2:
-                        kb2.start()
-                        back = kb2.get_func()
-                        kb2.stop()
-                    ok = bytes(back) == target
-                    break
-                except Exception:
-                    time.sleep(1.0)
-            if not ok:
-                raise RuntimeError("设备重连后校验失败，请点刷新")
-            self._info = self._read_state()
-            self.updated.emit()
-            self._say("性能设置已应用（轮询率 %s）" % n68.RATE_NAMES.get(rate, "?"))
-            return {"ok": True}
-        except Exception as exc:  # noqa: BLE001
-            self._say("性能设置失败：%s" % exc)
-            return {"ok": False, "message": str(exc)}
+                    if rate not in (1, 2, 3, 4):
+                        raise ValueError("无效轮询率")
+                    if debounce not in (0, 1, 2):
+                        raise ValueError("无效防抖等级")
+                    self._set_busy_stage("正在写入轮询率与防抖…")
+                    with n68.Nano68() as kb:
+                        kb.start()
+                        func = bytearray(kb.get_func())
+                        func[4] = (func[4] & 0xF0) | rate
+                        func[7] = (func[7] & 0x1F) | ((debounce & 7) << 5)
+                        target = bytes(func)
+                        try:
+                            kb.set_func(target)
+                        except (RuntimeError, TimeoutError, OSError):
+                            pass  # polling-rate change re-enumerates USB
+                        try:
+                            kb.stop()
+                        except Exception:
+                            pass
+                    self._set_busy_stage("等待 USB 重新枚举…")
+                    self._sleep_pumping(1.5)
+                    self._set_busy_stage("正在回读校验…")
+                    ok = False
+                    for _ in range(6):
+                        try:
+                            with n68.Nano68() as kb2:
+                                kb2.start()
+                                back = kb2.get_func()
+                                kb2.stop()
+                            ok = bytes(back) == target
+                            break
+                        except Exception:
+                            self._sleep_pumping(1.0)
+                    if not ok:
+                        raise RuntimeError("设备重连后校验失败，请点刷新")
+                    self._info = self._read_state()
+                    self.updated.emit()
+                    self._say("性能设置已应用（轮询率 %s）" % n68.RATE_NAMES.get(rate, "?"))
+                    return {"ok": True}
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("性能设置失败：{}", exc)
+                    self._say("性能设置失败：%s" % exc)
+                    return {"ok": False, "message": str(exc)}
+        finally:
+            self._long_op_active = False
 
     @Slot(int, int, str, bool, result="QVariantMap")
     def setKey(self, layer, index, token, allow_factory_fn=False) -> dict:
@@ -1336,6 +1650,7 @@ class Backend(QObject):
 
     @Slot(int, int, str, str, int, result="QVariantMap")
     def bindMT(self, layer, index, tap, hold, delay) -> dict:
+        undo = None
         try:
             if not (10 <= delay <= 1000):
                 raise ValueError("MT 判定延迟必须在 10..1000ms")
@@ -1347,32 +1662,45 @@ class Backend(QObject):
                 kb.get_info()
                 km = kb.get_keymap_raw(layer)
                 old = bytes(km[3 * index:3 * index + 3])
-                if old and old[0] not in (0x10, 0xFF, 0x00):
-                    n68._release_advanced(kb, layer, index, old)
-                mt = kb.get_mt()
-                free = _free_slots(mt, 6)
-                if not free:
-                    raise RuntimeError("没有空闲 MT 槽位")
-                slot = free[0]
-                payload = tap_b + hold_b
-                kb.set_mt_slot(slot, payload)
-                entry = bytes([0x92, slot & 0xFF, delay_raw])
-                kb.set_key_entry(layer, index, entry)
-                time.sleep(0.2)
-                mt2 = kb.get_mt()
-                km2 = kb.get_keymap_raw(layer)
-                kb.stop()
+                undo = _adv_undo_start(layer)
+                _adv_undo_capture_old(kb, undo, km, {index: old})
+                try:
+                    if old and old[0] not in (0x10, 0xFF, 0x00):
+                        undo["written"] = True
+                        n68._release_advanced(kb, layer, index, old)
+                    mt = kb.get_mt()
+                    free = _free_slots(mt, 6)
+                    if not free:
+                        raise RuntimeError("没有空闲 MT 槽位")
+                    slot = free[0]
+                    _adv_undo_capture_slots(kb, undo, "mt", [slot], {"mt": mt})
+                    payload = tap_b + hold_b
+                    undo["written"] = True
+                    kb.set_mt_slot(slot, payload)
+                    entry = bytes([0x92, slot & 0xFF, delay_raw])
+                    kb.set_key_entry(layer, index, entry)
+                    time.sleep(0.2)
+                    mt2 = kb.get_mt()
+                    km2 = kb.get_keymap_raw(layer)
+                    kb.stop()
+                except Exception:
+                    if undo["written"]:
+                        undo["rolled"] = _adv_rollback(kb, undo)
+                    raise
             if bytes(mt2[slot * 6:slot * 6 + 6]) != payload or bytes(km2[3 * index:3 * index + 3]) != entry:
                 raise RuntimeError("回读校验不一致")
+            undo = None
             self._refresh_after_write()
             self._say("已绑定 MT：单击 %s / 按住 %s（%dms）" % (tap, hold, delay_raw * 10))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            self._say("绑定 MT 失败：%s" % exc)
-            return {"ok": False, "message": str(exc)}
+            msg = _adv_failure_message(exc, undo)
+            self._say("绑定 MT 失败：%s" % msg)
+            return {"ok": False, "message": msg}
 
     @Slot(int, int, str, str, str, str, float, float, float, float, int, int, int, int, result="QVariantMap")
     def bindDKS(self, layer, index, a1, a2, a3, a4, d1, d2, d3, d4, m1, m2, m3, m4) -> dict:
+        undo = None
         try:
             tokens = [a1, a2, a3, a4]
             masks = [int(x) for x in (m1, m2, m3, m4)]
@@ -1398,40 +1726,53 @@ class Backend(QObject):
                 km = kb.get_keymap_raw(layer)
                 old = bytes(km[3 * index:3 * index + 3])
                 dsk = kb.get_dsk()
-                if old and old[0] == 0x90:
-                    slot = old[1]
-                    block = bytearray(dsk[slot * 24:slot * 24 + 24])
-                else:
-                    if old and old[0] not in (0x10, 0xFF, 0x00):
-                        n68._release_advanced(kb, layer, index, old)
-                    free = _free_slots(dsk, 24)
-                    if not free:
-                        raise RuntimeError("没有空闲 DKS 槽位")
-                    slot = free[0]
-                    block = bytearray(n68.DKS_TEMPLATE)
-                block[0:4] = bytes(depths)
-                for i, act in enumerate(actions):
-                    block[4 + 5 * i:7 + 5 * i] = act
-                    block[7 + 5 * i] = masks[i] & 0xFF
-                    block[8 + 5 * i] = (masks[i] >> 8) & 0xFF
-                kb.set_dsk_slot(slot, bytes(block))
-                entry = bytes([0x90, slot & 0xFF, 0x00])
-                kb.set_key_entry(layer, index, entry)
-                time.sleep(0.2)
-                dsk2 = kb.get_dsk()
-                km2 = kb.get_keymap_raw(layer)
-                kb.stop()
+                undo = _adv_undo_start(layer)
+                _adv_undo_capture_old(kb, undo, km, {index: old}, {"dsk": dsk})
+                try:
+                    if old and old[0] == 0x90:
+                        slot = old[1]
+                        block = bytearray(dsk[slot * 24:slot * 24 + 24])
+                    else:
+                        if old and old[0] not in (0x10, 0xFF, 0x00):
+                            undo["written"] = True
+                            n68._release_advanced(kb, layer, index, old)
+                        free = _free_slots(dsk, 24)
+                        if not free:
+                            raise RuntimeError("没有空闲 DKS 槽位")
+                        slot = free[0]
+                        block = bytearray(n68.DKS_TEMPLATE)
+                    _adv_undo_capture_slots(kb, undo, "dsk", [slot], {"dsk": dsk})
+                    block[0:4] = bytes(depths)
+                    for i, act in enumerate(actions):
+                        block[4 + 5 * i:7 + 5 * i] = act
+                        block[7 + 5 * i] = masks[i] & 0xFF
+                        block[8 + 5 * i] = (masks[i] >> 8) & 0xFF
+                    undo["written"] = True
+                    kb.set_dsk_slot(slot, bytes(block))
+                    entry = bytes([0x90, slot & 0xFF, 0x00])
+                    kb.set_key_entry(layer, index, entry)
+                    time.sleep(0.2)
+                    dsk2 = kb.get_dsk()
+                    km2 = kb.get_keymap_raw(layer)
+                    kb.stop()
+                except Exception:
+                    if undo["written"]:
+                        undo["rolled"] = _adv_rollback(kb, undo)
+                    raise
             if bytes(dsk2[slot * 24:slot * 24 + 24]) != bytes(block) or bytes(km2[3 * index:3 * index + 3]) != entry:
                 raise RuntimeError("回读校验不一致")
+            undo = None
             self._refresh_after_write()
             self._say("已绑定 DKS（4 段深度 + 4 个动作 + 区间掩码）")
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            self._say("绑定 DKS 失败：%s" % exc)
-            return {"ok": False, "message": str(exc)}
+            msg = _adv_failure_message(exc, undo)
+            self._say("绑定 DKS 失败：%s" % msg)
+            return {"ok": False, "message": msg}
 
     @Slot(int, int, str, result="QVariantMap")
     def bindTGL(self, layer, index, target) -> dict:
+        undo = None
         try:
             act = n68.action_bytes(target)
             with n68.Nano68() as kb:
@@ -1439,31 +1780,44 @@ class Backend(QObject):
                 kb.get_info()
                 km = kb.get_keymap_raw(layer)
                 old = bytes(km[3 * index:3 * index + 3])
-                if old and old[0] not in (0x10, 0xFF, 0x00):
-                    n68._release_advanced(kb, layer, index, old)
-                tgl = kb.get_tgl()
-                free = _free_slots(tgl, 3)
-                if not free:
-                    raise RuntimeError("没有空闲 TGL 槽位")
-                slot = free[0]
-                kb.set_tgl_slot(slot, act)
-                entry = bytes([0x91, slot & 0xFF, 0x00])
-                kb.set_key_entry(layer, index, entry)
-                time.sleep(0.2)
-                tgl2 = kb.get_tgl()
-                km2 = kb.get_keymap_raw(layer)
-                kb.stop()
+                undo = _adv_undo_start(layer)
+                _adv_undo_capture_old(kb, undo, km, {index: old})
+                try:
+                    if old and old[0] not in (0x10, 0xFF, 0x00):
+                        undo["written"] = True
+                        n68._release_advanced(kb, layer, index, old)
+                    tgl = kb.get_tgl()
+                    free = _free_slots(tgl, 3)
+                    if not free:
+                        raise RuntimeError("没有空闲 TGL 槽位")
+                    slot = free[0]
+                    _adv_undo_capture_slots(kb, undo, "tgl", [slot], {"tgl": tgl})
+                    undo["written"] = True
+                    kb.set_tgl_slot(slot, act)
+                    entry = bytes([0x91, slot & 0xFF, 0x00])
+                    kb.set_key_entry(layer, index, entry)
+                    time.sleep(0.2)
+                    tgl2 = kb.get_tgl()
+                    km2 = kb.get_keymap_raw(layer)
+                    kb.stop()
+                except Exception:
+                    if undo["written"]:
+                        undo["rolled"] = _adv_rollback(kb, undo)
+                    raise
             if bytes(tgl2[slot * 3:slot * 3 + 3]) != act or bytes(km2[3 * index:3 * index + 3]) != entry:
                 raise RuntimeError("回读校验不一致")
+            undo = None
             self._refresh_after_write()
             self._say("已绑定 TGL：切换 %s" % target)
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            self._say("绑定 TGL 失败：%s" % exc)
-            return {"ok": False, "message": str(exc)}
+            msg = _adv_failure_message(exc, undo)
+            self._say("绑定 TGL 失败：%s" % msg)
+            return {"ok": False, "message": msg}
 
     @Slot(int, int, int, str, str, result="QVariantMap")
     def bindPair(self, layer, index, partner, kind, mode) -> dict:
+        undo = None
         try:
             if partner == index:
                 raise ValueError("搭档键不能是自己")
@@ -1472,6 +1826,7 @@ class Backend(QObject):
             tbyte = {"socd": 0x94, "rs": 0x93, "oks": 0x95}.get(kind)
             if tbyte is None:
                 raise ValueError("未知配对类型：" + str(kind))
+            nibble = {"last": (0, 0), "key1": (1, 2), "key2": (2, 1), "neutral": (3, 3)}
             with n68.Nano68() as kb:
                 kb.start()
                 kb.get_info()
@@ -1484,22 +1839,30 @@ class Backend(QObject):
                     if kind != "socd":
                         kb.stop()
                         return {"ok": True, "message": "该配对已存在"}
-                    nib = {"last": (0, 0), "key1": (1, 2), "key2": (2, 1), "neutral": (3, 3)}
-                    if mode not in nib:
+                    if mode not in nibble:
                         raise ValueError("未知 SOCD 模式：" + str(mode))
-                    n1, n2 = nib[mode]
+                    n1, n2 = nibble[mode]
                     travel = bytearray(kb.get_travel_raw())
+                    undo = _adv_undo_start(layer)
+                    _adv_undo_capture_travel(kb, undo, (index, partner), travel=travel)
                     travel[index * 8 + 1] = (travel[index * 8 + 1] & 0x0F) | (n1 << 4)
                     travel[partner * 8 + 1] = (travel[partner * 8 + 1] & 0x0F) | (n2 << 4)
-                    kb.set_travel_entry(index, bytes(travel[index * 8:index * 8 + 8]))
-                    kb.set_travel_entry(partner, bytes(travel[partner * 8:partner * 8 + 8]))
-                    time.sleep(0.2)
-                    travel2 = kb.get_travel_raw()
+                    try:
+                        undo["written"] = True
+                        kb.set_travel_entry(index, bytes(travel[index * 8:index * 8 + 8]))
+                        kb.set_travel_entry(partner, bytes(travel[partner * 8:partner * 8 + 8]))
+                        time.sleep(0.2)
+                        travel2 = kb.get_travel_raw()
+                        if bytes(travel2[index * 8:index * 8 + 8]) != bytes(travel[index * 8:index * 8 + 8]):
+                            raise RuntimeError("SOCD 优先级回读不一致")
+                        if bytes(travel2[partner * 8:partner * 8 + 8]) != bytes(travel[partner * 8:partner * 8 + 8]):
+                            raise RuntimeError("SOCD 搭档优先级回读不一致")
+                    except Exception:
+                        if undo["written"]:
+                            undo["rolled"] = _adv_rollback(kb, undo)
+                        raise
+                    undo = None
                     kb.stop()
-                    if bytes(travel2[index * 8:index * 8 + 8]) != bytes(travel[index * 8:index * 8 + 8]):
-                        raise RuntimeError("SOCD 优先级回读不一致")
-                    if bytes(travel2[partner * 8:partner * 8 + 8]) != bytes(travel[partner * 8:partner * 8 + 8]):
-                        raise RuntimeError("SOCD 搭档优先级回读不一致")
                     self._refresh_after_write()
                     self._say("已更新 SOCD 优先模式：" + mode)
                     return {"ok": True, "message": "SOCD 优先模式已更新"}
@@ -1518,25 +1881,38 @@ class Backend(QObject):
                     slot2 = bytes(e2) + bytes(e1)
                 ke1 = bytes([tbyte, s1 & 0xFF, partner & 0xFF])
                 ke2 = bytes([tbyte, s2 & 0xFF, index & 0xFF])
-                kb.set_mt_slot(s1, slot1)
-                kb.set_mt_slot(s2, slot2)
-                kb.set_key_entry(layer, index, ke1)
-                kb.set_key_entry(layer, partner, ke2)
+                travel = None
+                n1 = n2 = 0
                 if kind == "socd":
-                    nib = {"last": (0, 0), "key1": (1, 2), "key2": (2, 1), "neutral": (3, 3)}
-                    if mode not in nib:
+                    if mode not in nibble:
                         raise ValueError("未知 SOCD 模式：" + str(mode))
-                    n1, n2 = nib[mode]
+                    n1, n2 = nibble[mode]
                     travel = bytearray(kb.get_travel_raw())
+                undo = _adv_undo_start(layer)
+                _adv_undo_capture_old(kb, undo, km, {index: e1, partner: e2})
+                _adv_undo_capture_slots(kb, undo, "mt", [s1, s2], {"mt": mt})
+                if travel is not None:
+                    _adv_undo_capture_travel(kb, undo, (index, partner), travel=travel)
                     travel[index * 8 + 1] = (travel[index * 8 + 1] & 0x0F) | (n1 << 4)
                     travel[partner * 8 + 1] = (travel[partner * 8 + 1] & 0x0F) | (n2 << 4)
-                    kb.set_travel_entry(index, bytes(travel[index * 8:index * 8 + 8]))
-                    kb.set_travel_entry(partner, bytes(travel[partner * 8:partner * 8 + 8]))
-                time.sleep(0.2)
-                mt2 = kb.get_mt()
-                km2 = kb.get_keymap_raw(layer)
-                travel2 = kb.get_travel_raw()
-                kb.stop()
+                try:
+                    undo["written"] = True
+                    kb.set_mt_slot(s1, slot1)
+                    kb.set_mt_slot(s2, slot2)
+                    kb.set_key_entry(layer, index, ke1)
+                    kb.set_key_entry(layer, partner, ke2)
+                    if travel is not None:
+                        kb.set_travel_entry(index, bytes(travel[index * 8:index * 8 + 8]))
+                        kb.set_travel_entry(partner, bytes(travel[partner * 8:partner * 8 + 8]))
+                    time.sleep(0.2)
+                    mt2 = kb.get_mt()
+                    km2 = kb.get_keymap_raw(layer)
+                    travel2 = kb.get_travel_raw()
+                    kb.stop()
+                except Exception:
+                    if undo["written"]:
+                        undo["rolled"] = _adv_rollback(kb, undo)
+                    raise
             ok = (bytes(mt2[s1 * 6:s1 * 6 + 6]) == slot1 and bytes(mt2[s2 * 6:s2 * 6 + 6]) == slot2
                   and bytes(km2[3 * index:3 * index + 3]) == ke1 and bytes(km2[3 * partner:3 * partner + 3]) == ke2)
             if kind == "socd":
@@ -1544,12 +1920,14 @@ class Backend(QObject):
                 ok = ok and bytes(travel2[partner * 8:partner * 8 + 8]) == bytes(travel[partner * 8:partner * 8 + 8])
             if not ok:
                 raise RuntimeError("回读校验不一致")
+            undo = None
             self._refresh_after_write()
             self._say("已绑定 %s 配对（搭档键 #%d）" % (kind.upper(), partner))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            self._say("绑定配对失败：%s" % exc)
-            return {"ok": False, "message": str(exc)}
+            msg = _adv_failure_message(exc, undo)
+            self._say("绑定配对失败：%s" % msg)
+            return {"ok": False, "message": msg}
 
     @Slot(int, int, int, result="QVariantMap")
     def bindMacro(self, layer, index, number) -> dict:
@@ -1733,8 +2111,7 @@ class Backend(QObject):
                 data = n68.collect_all(kb)
                 kb.stop()
             out = n68.dump_to_dict(data, info)
-            with open(path, "w", encoding="utf-8") as fh:
-                json.dump(out, fh, indent=1)
+            _write_json_atomic(path, out)
             self._say("已备份到 %s" % path)
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
@@ -1743,57 +2120,73 @@ class Backend(QObject):
 
     @Slot(str, result="QVariantMap")
     def restore(self, path) -> dict:
+        if self._long_op_active:
+            return {"ok": False, "message": "已有设备操作进行中，请稍候"}
+        self._long_op_active = True
         cur = None
         saved = None
         try:
-            data, raw = n68.load_dump(path)
-            dev = (raw or {}).get("device") or {}
-            if dev:
-                vid = str(dev.get("vid", "")).lower()
-                pid = str(dev.get("pid", "")).lower()
-                if vid != hex(n68.VID).lower() or pid != hex(n68.PID).lower():
-                    raise ValueError("备份来自其他设备（%s:%s），拒绝写入" % (vid, pid))
-            with n68.Nano68() as kb:
-                kb.start()
-                info = kb.get_info() or {}
-                cur = n68.collect_all(kb)
-                kb.stop()
-            saved = n68.save_pre_restore(n68.dump_to_dict(cur, info))
-            with n68.Nano68() as kb:
-                kb.start()
-                n68.write_all(kb, data)
-                time.sleep(0.5)
-                kb.stop()
-            time.sleep(1.5)
-            back = n68.read_all_with_retry()
-            if back is None or any(back[k] != data[k] for k in data):
-                raise RuntimeError("还原后校验不一致")
-            self._info = self._read_state()
-            self.updated.emit()
-            self._say("已从 %s 还原（原状态存 %s）" % (path, saved))
-            return {"ok": True, "saved": saved}
-        except (Exception, SystemExit) as exc:  # noqa: BLE001
-            rolled = False
-            rollback_err = ""
-            if cur is not None:
+            with self._busy_guard("正在还原配置…"):
                 try:
+                    self._set_busy_stage("正在读取当前配置…")
+                    data, raw = n68.load_dump(path)
+                    dev = (raw or {}).get("device") or {}
+                    if dev:
+                        vid = str(dev.get("vid", "")).lower()
+                        pid = str(dev.get("pid", "")).lower()
+                        if vid != hex(n68.VID).lower() or pid != hex(n68.PID).lower():
+                            raise ValueError("备份来自其他设备（%s:%s），拒绝写入" % (vid, pid))
                     with n68.Nano68() as kb:
                         kb.start()
-                        n68.write_all(kb, cur)
+                        info = kb.get_info() or {}
+                        cur = n68.collect_all(kb)
+                        kb.stop()
+                    self._set_busy_stage("正在保存 pre-restore 快照…")
+                    saved = n68.save_pre_restore(n68.dump_to_dict(cur, info))
+                    self._set_busy_stage("正在写入设备…")
+                    with n68.Nano68() as kb:
+                        kb.start()
+                        n68.write_all(kb, data)
                         time.sleep(0.5)
                         kb.stop()
-                    time.sleep(1.5)
-                    rb = n68.read_all_with_retry()
-                    rolled = rb is not None and all(rb[k] == cur[k] for k in cur)
-                except Exception as rexc:  # noqa: BLE001
-                    rollback_err = str(rexc)
-            msg = "还原失败：%s" % exc
-            if cur is not None:
-                msg += "；已自动回滚" if rolled else "；自动回滚失败，请用 %s 手动还原" % saved
-                if rollback_err:
-                    msg += "（回滚错误：%s）" % rollback_err
-            self._say(msg)
-            return {"ok": False, "message": msg, "rolled_back": rolled, "saved": saved}
+                    self._set_busy_stage("等待设备重连…")
+                    self._sleep_pumping(1.5)
+                    self._set_busy_stage("正在回读校验…")
+                    back = n68.read_all_with_retry()
+                    if back is None or any(back[k] != data[k] for k in data):
+                        raise RuntimeError("还原后校验不一致")
+                    self._info = self._read_state()
+                    self.updated.emit()
+                    self._say("已从 %s 还原（原状态存 %s）" % (path, saved))
+                    return {"ok": True, "saved": saved}
+                except (Exception, SystemExit) as exc:  # noqa: BLE001
+                    rolled = False
+                    rollback_err = ""
+                    if cur is not None:
+                        self._set_busy_stage("正在回滚…")
+                        try:
+                            with n68.Nano68() as kb:
+                                kb.start()
+                                n68.write_all(kb, cur)
+                                time.sleep(0.5)
+                                kb.stop()
+                            self._sleep_pumping(1.5)
+                            rb = n68.read_all_with_retry()
+                            rolled = rb is not None and all(rb[k] == cur[k] for k in cur)
+                        except Exception as rexc:  # noqa: BLE001
+                            rollback_err = str(rexc)
+                    logger.warning("还原失败：{}", exc)
+                    if cur is not None and not rolled:
+                        logger.warning("还原自动回滚未完成：{}", rollback_err or "回读校验不一致")
+                    msg = "还原失败：%s" % exc
+                    if cur is not None:
+                        msg += "；已自动回滚" if rolled else "；自动回滚失败，请用 %s 手动还原" % saved
+                        if rollback_err:
+                            msg += "（回滚错误：%s）" % rollback_err
+                    self._say(msg)
+                    return {"ok": False, "message": msg, "rolled_back": rolled, "saved": saved}
+        finally:
+            self._long_op_active = False
 
     @Slot(result="QVariantMap")
     def calStart(self) -> dict:

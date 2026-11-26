@@ -867,6 +867,34 @@ def decode_keymap(stream: bytes):
                     "raw": stream[i:i + 3].hex()})
     return out
 
+ADV_SLOT_KIND = {0x90: "dsk", 0x91: "tgl", 0x92: "mt",
+                 0x93: "mt", 0x94: "mt", 0x95: "mt"}
+ADV_SLOT_LABEL = {"dsk": "DKS", "mt": "MT", "tgl": "TGL"}
+
+def orphan_slots(keymap_layers, mt, tgl, dsk, total=32):
+    """Advanced-block slots that hold data but no keymap entry references them.
+
+    keymap_layers: four 0x180-byte layers (3 bytes per matrix slot).
+    Returns {"mt": [...], "tgl": [...], "dsk": [...]} with ascending slot indexes.
+    """
+    used = {"mt": set(), "tgl": set(), "dsk": set()}
+    for layer in keymap_layers:
+        for i in range(0, len(layer) - 2, 3):
+            kind = ADV_SLOT_KIND.get(layer[i])
+            if kind is not None:
+                used[kind].add(layer[i + 1])
+    sizes = {"mt": (mt, 6), "tgl": (tgl, 3), "dsk": (dsk, 0x18)}
+    result = {}
+    for kind, (blob, size) in sizes.items():
+        slots = []
+        for slot in range(min(total, len(blob) // size)):
+            if slot in used[kind]:
+                continue
+            if any(blob[slot * size:(slot + 1) * size]):
+                slots.append(slot)
+        result[kind] = slots
+    return result
+
 def entry_hex(entry: bytes):
     return entry.hex()
 
@@ -1049,8 +1077,11 @@ def collect_all(kb):
         data[name] = kb.read_block(cmd, size)
     return data
 
+DUMP_SCHEMA = 1
+
 def dump_to_dict(data, info=None):
-    out = {"func": {"raw": data["func"].hex()}, "app": data["app"].hex(),
+    out = {"schema": DUMP_SCHEMA,
+           "func": {"raw": data["func"].hex()}, "app": data["app"].hex(),
            "travel": {"raw": data["travel"].hex()},
            "keymap_layers": [{"raw": b.hex()} for b in data["keymap_layers"]],
            "macro": data["macro"].hex(),
@@ -1064,6 +1095,11 @@ def dump_to_dict(data, info=None):
 
 def load_dump(path):
     raw = json.load(open(path, encoding="utf-8"))
+    schema = raw.get("schema", 1) if isinstance(raw, dict) else 1
+    if not isinstance(schema, int) or isinstance(schema, bool):
+        raise SystemExit("dump schema invalid")
+    if schema > DUMP_SCHEMA:
+        raise SystemExit("dump schema too new")
 
     def get_hex(value, size=None, name="?"):
         b = bytes.fromhex(value)
@@ -1157,8 +1193,17 @@ def save_pre_restore(out) -> str:
     while os.path.exists(path):
         path = os.path.join(target, "pre-restore-%s-%d.json" % (stamp, counter))
         counter += 1
-    with open(path, "w", encoding="utf-8") as fh:
-        json.dump(out, fh, indent=1)
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(out, fh, indent=1)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
     prune_pre_restore()
     return path
 
@@ -1799,6 +1844,56 @@ def cmd_adv(a):
     for i, k in bound:
         print("  key %d: %s -> %s" % (i, k["raw"], _entry_label(k)))
 
+def cmd_clean_orphans(a):
+    """Detect (and with --apply zero) advanced slots no keymap entry references."""
+    with Nano68() as kb:
+        kb.start()
+        kb.get_info()
+        layers = [kb.get_keymap_raw(li) for li in range(4)]
+        mt = kb.get_mt()
+        tgl = kb.get_tgl()
+        dsk = kb.get_dsk()
+        kb.stop()
+    orphans = orphan_slots(layers, mt, tgl, dsk)
+    blocks = {"mt": (mt, 6), "tgl": (tgl, 3), "dsk": (dsk, 0x18)}
+    for kind in ("mt", "tgl", "dsk"):
+        blob, size = blocks[kind]
+        for slot in orphans[kind]:
+            print("  orphan %s slot %d: %s" % (
+                ADV_SLOT_LABEL[kind], slot, blob[slot * size:(slot + 1) * size].hex()))
+    total = sum(len(slots) for slots in orphans.values())
+    print("orphan slots: MT %d / TGL %d / DKS %d" % (
+        len(orphans["mt"]), len(orphans["tgl"]), len(orphans["dsk"])))
+    if not total:
+        print("  RESULT: OK (nothing to clean)")
+        return
+    if not a.apply:
+        print("dry-run only (add --apply to write)")
+        return
+    with Nano68() as kb:
+        kb.start()
+        kb.get_info()
+        for slot in orphans["mt"]:
+            kb.set_mt_slot(slot, bytes(6))
+        for slot in orphans["tgl"]:
+            kb.set_tgl_slot(slot, bytes(3))
+        for slot in orphans["dsk"]:
+            kb.set_dsk_slot(slot, bytes(0x18))
+        time.sleep(0.2)
+        mt2 = kb.get_mt()
+        tgl2 = kb.get_tgl()
+        dsk2 = kb.get_dsk()
+        kb.stop()
+    after = {"mt": (mt2, 6), "tgl": (tgl2, 3), "dsk": (dsk2, 0x18)}
+    bad = []
+    for kind, slots in orphans.items():
+        blob, size = after[kind]
+        for slot in slots:
+            if any(blob[slot * size:(slot + 1) * size]):
+                bad.append("%s slot %d" % (ADV_SLOT_LABEL[kind], slot))
+    print("cleaned slots readback:", "OK" if not bad else "MISMATCH (%s)" % ", ".join(bad))
+    print("  RESULT:", "OK" if not bad else "MISMATCH")
+
 def cmd_map(a):
     with Nano68() as kb:
         kb.start()
@@ -2349,6 +2444,8 @@ def main():
     p.add_argument("--rate", "--rates", dest="rates"); p.add_argument("--tick", type=int)
     p.add_argument("--debounce"); p.add_argument("--apply", action="store_true"); p.set_defaults(fn=cmd_perf)
     p = sub.add_parser("adv", help="read advanced key blocks (DKS/MT/TGL)"); p.set_defaults(fn=cmd_adv)
+    p = sub.add_parser("clean-orphans", help="clean advanced slots no keymap references (dry-run unless --apply)")
+    p.add_argument("--apply", action="store_true"); p.set_defaults(fn=cmd_clean_orphans)
     p = sub.add_parser("map", help="show keymap for a layer"); p.add_argument("--layer", type=int, default=0); p.set_defaults(fn=cmd_map)
     p = sub.add_parser("remap", help="remap one key (dry-run unless --apply)")
     p.add_argument("index", type=int); p.add_argument("key")

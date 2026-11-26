@@ -521,7 +521,9 @@ Item {
                     text: root.pickingPartner
                           ? "请点击键盘图选择搭档键（ESC 取消）"
                           : "点击键盘图选择按键 → 右侧设置高级键；黄色边框为当前配对搭档键。"
-                    color: root.pickingPartner ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorTextTertiary
+                    color: root.pickingPartner
+                           ? (HusTheme.isDark ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorWarningText)
+                           : HusTheme.Primary.colorTextTertiary
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
                 }
@@ -836,7 +838,8 @@ Item {
                             Layout.fillWidth: true
                             visible: !root.hasAction
                             text: "⚠ 至少选择一个动作（最多 4 个，未用的动作留空即可）。"
-                            color: HusTheme.Primary.colorWarningText
+                            color: HusTheme.isDark ? HusTheme.Primary.colorWarning
+                                                   : HusTheme.Primary.colorWarningText
                             font.pixelSize: 11
                             wrapMode: Text.WordWrap
                         }
@@ -845,7 +848,8 @@ Item {
                             Layout.fillWidth: true
                             visible: root.hasAction && !root.hasDksMask
                             text: "⚠ 至少拖选一个区间，否则这个键不会触发。"
-                            color: HusTheme.Primary.colorWarningText
+                            color: HusTheme.isDark ? HusTheme.Primary.colorWarning
+                                                   : HusTheme.Primary.colorWarningText
                             font.pixelSize: 11
                             wrapMode: Text.WordWrap
                         }
@@ -854,7 +858,8 @@ Item {
                             Layout.fillWidth: true
                             visible: root.nonCanonicalMaskBits !== 0 && !root.dksMasksDirty
                             text: "当前掩码含非标准位 0x" + root.nonCanonicalMaskBits.toString(16).toUpperCase() + "，不拖区间时原样保留。"
-                            color: HusTheme.Primary.colorWarningText
+                            color: HusTheme.isDark ? HusTheme.Primary.colorWarning
+                                                   : HusTheme.Primary.colorWarningText
                             font.pixelSize: 11
                             wrapMode: Text.WordWrap
                         }
@@ -892,7 +897,9 @@ Item {
                         HusText {
                             Layout.fillWidth: true
                             text: root.partnerIdx >= 0 ? ("搭档键：#" + root.partnerIdx + "（黄色边框）") : "搭档键：未选择"
-                            color: root.partnerIdx >= 0 ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorTextSecondary
+                            color: root.partnerIdx >= 0
+                                   ? (HusTheme.isDark ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorWarningText)
+                                   : HusTheme.Primary.colorTextSecondary
                         }
                         RowLayout {
                             spacing: 8
@@ -942,7 +949,8 @@ Item {
                         Layout.fillWidth: true
                         visible: root.conflictText() !== ""
                         text: root.conflictText()
-                        color: HusTheme.Primary.colorWarning
+                        color: HusTheme.isDark ? HusTheme.Primary.colorWarning
+                                               : HusTheme.Primary.colorWarningText
                         font.pixelSize: 11
                         wrapMode: Text.WordWrap
                     }

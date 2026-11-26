@@ -176,7 +176,8 @@ Item {
                         Layout.fillWidth: true
                         visible: root.brightness > 60 && !root.mainOff
                         text: "背光灯亮度高于 60%，可能出现断触等不稳定现象，请谨慎设置"
-                        color: HusTheme.Primary.colorWarning
+                        color: HusTheme.isDark ? HusTheme.Primary.colorWarning
+                                               : HusTheme.Primary.colorWarningText
                         font.pixelSize: 11
                         wrapMode: Text.WordWrap
                     }
@@ -342,7 +343,8 @@ Item {
                         Layout.fillWidth: true
                         visible: root.sideBrightness > 60 && !root.sideOff
                         text: "箱灯亮度高于 60%，可能出现不稳定现象，请谨慎设置"
-                        color: HusTheme.Primary.colorWarning
+                        color: HusTheme.isDark ? HusTheme.Primary.colorWarning
+                                               : HusTheme.Primary.colorWarningText
                         font.pixelSize: 11
                         wrapMode: Text.WordWrap
                     }

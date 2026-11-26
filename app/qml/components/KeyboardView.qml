@@ -153,7 +153,8 @@ Item {
                                || (root.multiSelect && root.isMultiSelected(modelData.idx)))
                               ? HusTheme.Primary.colorPrimary
                               : (modelData.idx === root.partnerIdx
-                                 ? HusTheme.Primary.colorWarning
+                                 ? (HusTheme.isDark ? HusTheme.Primary.colorWarning
+                                                    : HusTheme.Primary.colorWarningText)
                                  : HusTheme.Primary.colorBorderSecondary)
 
                 // hover / selected fill is an overlay so the fade animates opacity,
@@ -209,7 +210,7 @@ Item {
                     var d = root.detailFor(modelData.idx);
                     return d ? Number(d.act).toFixed(2) : "";
                 }
-                color: "#4ba3ff"
+                color: HusTheme.isDark ? "#4ba3ff" : "#1d4ed8"
                 font.pixelSize: Math.max(5, root.unit * 0.13)
                 font.bold: true
             }
@@ -222,7 +223,7 @@ Item {
                 anchors.rightMargin: (root.multiSelect && root.isMultiSelected(modelData.idx))
                                      ? Math.max(3, root.unit * 0.26) : 3
                 text: "RT"
-                color: "#2dd4bf"
+                color: HusTheme.isDark ? "#2dd4bf" : "#0f766e"
                 font.pixelSize: Math.max(5, root.unit * 0.12)
                 font.bold: true
             }
@@ -238,7 +239,7 @@ Item {
                     var d = root.detailFor(modelData.idx);
                     return d ? Number(d.prt).toFixed(2) : "";
                 }
-                color: "#2dd4bf"
+                color: HusTheme.isDark ? "#2dd4bf" : "#0f766e"
                 font.pixelSize: Math.max(5, root.unit * 0.13)
                 font.bold: true
             }
@@ -253,7 +254,7 @@ Item {
                     var d = root.detailFor(modelData.idx);
                     return d ? Number(d.rrt).toFixed(2) : "";
                 }
-                color: "#f59e0b"
+                color: HusTheme.isDark ? "#f59e0b" : "#b45309"
                 font.pixelSize: Math.max(5, root.unit * 0.13)
                 font.bold: true
             }
@@ -350,17 +351,17 @@ Item {
             spacing: 2
             HusText {
                 text: hoverTip.detail ? ("触发行程：" + Number(hoverTip.detail.act).toFixed(2) + " mm") : ""
-                color: "#4ba3ff"
+                color: HusTheme.isDark ? "#4ba3ff" : "#1d4ed8"
                 font.pixelSize: 11
             }
             HusText {
                 text: hoverTip.detail ? ("按下 RT：" + Number(hoverTip.detail.prt).toFixed(2) + " mm") : ""
-                color: "#2dd4bf"
+                color: HusTheme.isDark ? "#2dd4bf" : "#0f766e"
                 font.pixelSize: 11
             }
             HusText {
                 text: hoverTip.detail ? ("抬起 RT：" + Number(hoverTip.detail.rrt).toFixed(2) + " mm") : ""
-                color: "#f59e0b"
+                color: HusTheme.isDark ? "#f59e0b" : "#b45309"
                 font.pixelSize: 11
             }
             HusText {

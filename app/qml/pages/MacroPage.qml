@@ -393,7 +393,8 @@ Item {
                     HusText {
                         visible: root.recording
                         text: "● 录制中…按键盘录入，停止前请松开所有按键"
-                        color: HusTheme.Primary.colorWarningText
+                        color: HusTheme.isDark ? HusTheme.Primary.colorWarning
+                                               : HusTheme.Primary.colorWarningText
                         font.pixelSize: 12
                     }
                 }
@@ -435,7 +436,9 @@ Item {
                         wrapMode: Text.WordWrap
                         text: root.recording ? "录制中：按键会按实际顺序/间隔追加步骤"
                                             : "步骤按顺序执行；delay 为执行到该步前等待的毫秒数。"
-                        color: root.recording ? HusTheme.Primary.colorWarningText : HusTheme.Primary.colorTextTertiary
+                        color: root.recording
+                               ? (HusTheme.isDark ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorWarningText)
+                               : HusTheme.Primary.colorTextTertiary
                         font.pixelSize: 11
                     }
                 }

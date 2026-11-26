@@ -2,6 +2,7 @@
 
 Run:  python tests/run_tests.py
 """
+import json
 import os
 import sys
 import tempfile
@@ -230,6 +231,72 @@ for _node in _tree.body:
         _names = [_n.name for _n in _node.body if isinstance(_n, _ast.FunctionDef)]
         _dups = {k: v for k, v in _collections.Counter(_names).items() if v > 1}
 check("backend has no duplicate slots", not _dups)
+
+# ---- orphan advanced-slot detection (DKS / MT / TGL references) ----
+_layers = [bytearray(0x180) for _ in range(4)]
+_layers[0][0:3] = bytes([0x92, 0, 0])          # MT slot 0
+_layers[0][3:6] = bytes([0x91, 0, 0])          # TGL slot 0
+_layers[1][6:9] = bytes([0x90, 0, 0])          # DKS slot 0
+_layers[2][9:12] = bytes([0x93, 1, 0])         # RS pair uses MT slot 1
+_layers[3][3 * 127:3 * 127 + 3] = bytes([0x94, 2, 0])  # SOCD on the last key
+_mt = bytearray(0xC0)
+_mt[0:6] = bytes([0x10, 0x00, 0x04, 0x10, 0x00, 0x05])
+_mt[6:12] = bytes([0x10, 0x00, 0x06, 0x10, 0x00, 0x07])
+_mt[12:18] = bytes([0x10, 0x00, 0x08, 0x10, 0x00, 0x09])
+_mt[18:24] = bytes([0x10, 0x00, 0x0A, 0x10, 0x00, 0x0B])  # slot 3 unreferenced
+_tgl = bytearray(0x60)
+_tgl[0:3] = bytes([0x10, 0x00, 0x0C])
+_tgl[3:6] = bytes([0x10, 0x00, 0x0D])          # slot 1 unreferenced
+_dsk = bytearray(0x300)
+_dsk[0:24] = bytes([0x10, 0x00, 0x0E]) + bytes(21)
+_dsk[24:48] = bytes([0x10, 0x00, 0x0F]) + bytes(21)    # slot 1 unreferenced
+_orphans = n68.orphan_slots(_layers, _mt, _tgl, _dsk)
+check("orphan slots mt", _orphans["mt"] == [3])
+check("orphan slots tgl", _orphans["tgl"] == [1])
+check("orphan slots dsk", _orphans["dsk"] == [1])
+check("orphan slots all zero",
+      n68.orphan_slots([bytes(0x180)] * 4, bytes(0xC0), bytes(0x60), bytes(0x300))
+      == {"mt": [], "tgl": [], "dsk": []})
+
+# ---- dump schema versioning ----
+_dump_blocks = {
+    "func": bytes(0x38), "app": bytes(0x38), "travel": bytes(0x400),
+    "keymap_layers": [bytes(0x180) for _ in range(4)], "macro": bytes(0x40),
+    "dsk": bytes(0x300), "mt": bytes(0xC0), "tgl": bytes(0x60),
+    "light": bytes(0x180),
+}
+_dump = n68.dump_to_dict(_dump_blocks, {"version": "1.10", "build": "test"})
+check("dump schema", _dump.get("schema") == 1)
+_dump_dir = tempfile.mkdtemp(prefix="librelions-dump-")
+try:
+    _dump_path = os.path.join(_dump_dir, "dump.json")
+    with open(_dump_path, "w", encoding="utf-8") as _fh:
+        json.dump(_dump, _fh)
+    _loaded, _raw = n68.load_dump(_dump_path)
+    check("dump schema roundtrip", _raw.get("schema") == 1 and _loaded["mt"] == bytes(0xC0))
+    _legacy = dict(_dump)
+    _legacy.pop("schema", None)
+    with open(_dump_path, "w", encoding="utf-8") as _fh:
+        json.dump(_legacy, _fh)
+    _loaded, _raw = n68.load_dump(_dump_path)
+    check("dump old backup without schema", _loaded["func"] == bytes(0x38))
+    _future = dict(_dump)
+    _future["schema"] = 2
+    with open(_dump_path, "w", encoding="utf-8") as _fh:
+        json.dump(_future, _fh)
+    _rejected = False
+    try:
+        n68.load_dump(_dump_path)
+    except SystemExit as _exc:
+        _rejected = "too new" in str(_exc)
+    check("dump future schema rejected", _rejected)
+finally:
+    for _name in os.listdir(_dump_dir):
+        try:
+            os.remove(os.path.join(_dump_dir, _name))
+        except OSError:
+            pass
+    os.rmdir(_dump_dir)
 
 print()
 if FAILS:
