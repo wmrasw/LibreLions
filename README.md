@@ -2,7 +2,7 @@
 
 美加狮 MADLIONS NANO68（USB 373B:1064）的原生离线配置工具，包含命令行 n68.py 与图形界面 app/（PySide6 + HuskarUI/QML，Ant Design 风格）。不依赖官方网页驱动、不需要联网、不需要管理员权限。协议由官方 WebHID 驱动的 bundle 逆向，并用实体键盘逐项验证，完整逆向记录见 [REPORT.md](REPORT.md)。
 
-- 文档版本：v1.87（2026-11-26，修复数字键改键被写成字母）
+- 文档版本：v1.88（2026-11-26，改键「Reset」选项改名「写空键」）
 - 审计与路线：[AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)
 - 当前状态与交接：[HANDOFF.md](HANDOFF.md)
 - 项目名：LibreLions（代码 Apache-2.0，文档 CC BY 4.0）
@@ -1916,3 +1916,10 @@ payload:
 - 回归测试：新增 4 项（digit token 4→0x21、digit token 0→0x27、全部 0-9 与 KC_ 名字一致、0x 原始键码不受影响），离线测试 55→59 项全通过。
 - 本轮仅代码与测试，未写入/改动用户设备配置（修复前设备键位已恢复、与 FULL-BACKUP6 一致）。
 - n68.py 2519 行；tests/run_tests.py 311 行；版本入口 app/main.py 的 setApplicationVersion 设为 1.87.0。
+
+### v1.88 改键「Reset」选项改名「写空键」（2026-11-26）
+
+- 改键页「扩展」分组原选项「重置（无功能）」（网格短名 Reset，token NONE）容易误解为「恢复默认」，现改名：完整名「写空键（无功能）」、网格短名「写空键」。
+- token 仍为 NONE，行为不变：写入 keymap 条目 FF 00 00（type 0xFF 空键），该键不输出任何功能；与改键页「恢复默认键值」按钮不同——后者读取设备出厂默认并恢复该层默认键，本选项只是把当前键写成空键。
+- 纯 UI 文案调整，不涉及协议/设备写入逻辑；59 项离线测试保持全通过。
+- 版本入口 app/main.py 的 setApplicationVersion 设为 1.88.0。
