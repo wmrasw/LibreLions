@@ -1,0 +1,13 @@
+LibreLions
+Copyright 2026 LibreLions contributors
+
+This product includes software developed by third parties:
+
+- Qt for Python / PySide6 (https://www.qt.io/qt-for-python), LGPL-3.0
+- HuskarUI (https://github.com/mengps/HuskarUI), MIT
+- PyHuskarUI (https://github.com/mengps/PyHuskarUI), Apache-2.0
+- loguru (https://github.com/Delgan/loguru), MIT
+
+Full license texts are provided in the licenses/ directory.
+See THIRD_PARTY_NOTICES.md for details.
+

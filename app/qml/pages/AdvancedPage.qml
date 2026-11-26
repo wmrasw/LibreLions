@@ -1,0 +1,993 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls.Basic
+import HuskarUI.Basic
+import "../components"
+
+Item {
+    id: root
+    clip: true
+    property var dev: ({})
+    readonly property int sidePanelWidth: 380
+    readonly property int keyboardPanelWidth: Math.max(0, width - sidePanelWidth - 54)
+
+    property int currentLayer: 0
+    property int selectedIdx: -1
+    property int partnerIdx: -1
+    property bool pickingPartner: false
+    property var selectedItem: null
+    property var keyOptions: []
+    property var generalOptions: []
+    property var dksActionOptions: []
+
+    property int bindType: 0
+    property var bindTypes: [
+        { "label": "MT 按住/单击" },
+        { "label": "DKS 动态键程" },
+        { "label": "TGL 切换开关" },
+        { "label": "RS 快速触发" },
+        { "label": "OKS 单键" },
+        { "label": "SOCD 配对" },
+        { "label": "宏" }
+    ]
+    property var socdModes: [
+        { "label": "最后输入优先 (last)" },
+        { "label": "按键1优先 (key1)" },
+        { "label": "按键2优先 (key2)" },
+        { "label": "抵消 (neutral)" }
+    ]
+    property var socdModeKeys: ["last", "key1", "key2", "neutral"]
+
+    property int mtTapIndex: -1
+    property int mtHoldIndex: -1
+    property int mtDelay: 10
+    property int dksA1: -1
+    property int dksA2: -1
+    property int dksA3: -1
+    property int dksA4: -1
+    property real dksD1: 1.0
+    property real dksD2: 3.5
+    property real dksD3: 3.5
+    property real dksD4: 1.0
+    property int dksM1: 0
+    property int dksM2: 0
+    property int dksM3: 0
+    property int dksM4: 0
+    property var dksOriginalMasks: []
+    property bool dksMasksDirty: false
+    property int dragRow: -1
+    property int dragStartCol: 0
+    property int dragEndCol: 0
+    property bool dragActive: false
+    readonly property bool hasDksMask: (dksM1 | dksM2 | dksM3 | dksM4) !== 0
+    readonly property int nonCanonicalMaskBits: (dksM1 | dksM2 | dksM3 | dksM4) & 0x124
+    readonly property bool hasAction: dksA1 >= 0 || dksA2 >= 0 || dksA3 >= 0 || dksA4 >= 0
+    readonly property var dksDepthIcons: ["↓", "⤓", "↑", "⤒"]
+    readonly property var dksDepthNames: ["开下", "下底", "开上", "上顶"]
+
+    function dksDepthValue(i) {
+        return [dksD1, dksD2, dksD3, dksD4][i];
+    }
+
+    function dksDepthName(i) {
+        return dksDepthIcons[i] + " " + dksDepthNames[i];
+    }
+
+    function dksDepthHeader(i) {
+        return dksDepthIcons[i] + " " + dksDepthValue(i).toFixed(2);
+    }
+
+    function dksActionIndexForRow(i) {
+        return [dksA1, dksA2, dksA3, dksA4][i];
+    }
+
+    function dksActionLabel(i) {
+        var idx = dksActionIndexForRow(i);
+        return idx >= 0 ? dksActionOptions[idx].label : "";
+    }
+
+    function dksActionToken(i) {
+        var idx = dksActionIndexForRow(i);
+        return idx >= 0 ? dksActionOptions[idx].token : "NONE";
+    }
+
+    function optionIndexForLabelOrToken(label) {
+        for (var i = 0; i < dksActionOptions.length; i++) {
+            var o = dksActionOptions[i];
+            if (o.label === label || String(o.token).toUpperCase() === String(label).toUpperCase())
+                return i;
+        }
+        return -1;
+    }
+    property int tglIndex: -1
+    property int socdModeIndex: 0
+    property var liveBinding: null
+    property int macroNumber: 1
+
+    readonly property var layerNames: ["普通层", "FN1", "FN2(Mac)", "FN3"]
+
+    function findLayoutEntry(idx) {
+        if (!dev || !dev.ok || !dev.layout) return null;
+        for (var i = 0; i < dev.layout.length; i++)
+            if (dev.layout[i].idx === idx) return dev.layout[i];
+        return null;
+    }
+
+    function currentBinding() {
+        if (liveBinding && liveBinding.index === selectedIdx && liveBinding.layer === currentLayer)
+            return liveBinding.binding || { "kind": "none" };
+        if (!selectedItem || !selectedItem.adv) return { "kind": "none" };
+        var b = selectedItem.adv[currentLayer];
+        return b ? b : { "kind": "none" };
+    }
+
+    function reloadSelectedBinding() {
+        liveBinding = null;
+        if (selectedIdx < 0) {
+            refreshSelected();
+            return;
+        }
+        var result = backend.readAdvancedKey(currentLayer, selectedIdx);
+        if (result && result.ok === true)
+            liveBinding = result;
+        refreshSelected();
+    }
+
+    function optionIndexForLabel(label) {
+        for (var i = 0; i < generalOptions.length; i++) {
+            if (generalOptions[i].label === label) return i;
+        }
+        return -1;
+    }
+
+    function bindTypeDescription(type) {
+        switch (type) {
+        case 0:
+            return "MT：单击和长按可以绑定不同功能。长按目标也可以是切层；因为需要等待判定单击，单击触发会比普通按键稍慢。";
+        case 1:
+            return "DKS：根据按压深度和松开程度，把一个按键绑定到 1 至 4 种功能，可为不同深度区间设置不同动作。";
+        case 2:
+            return "TGL：按一次持续触发该键，再按一次取消触发。";
+        case 3:
+            return "RS：监控两个键的按压深度。例如 A 与 D 绑定，按住 A 后若 D 比 A 按得更深，D 会立即触发；释放 D 后恢复 A。";
+        case 4:
+            return "OKS：两个键互相绑定，释放其中一个时触发另一个。例如 A 与 D 绑定，释放 D 会触发 A，释放 A 也会触发 D。";
+        case 5:
+            return "SOCD：处理两个对立键同时按下时的输入冲突。例如同时按 A 和 D，会根据所选模式决定最终输出。";
+        case 6:
+            return "宏：按下该键时执行已保存的宏步骤。";
+        }
+        return "";
+    }
+
+    function bindingText() {
+        var b = currentBinding();
+        switch (b.kind) {
+        case "key": return "普通键：" + b.label;
+        case "mt": return "MT：单击 " + b.tap + " / 按住 " + b.hold + " (" + b.delay + "ms)";
+        case "dks": return "DKS：4 段（掩码 " + maskHex(dksM1) + " / " + maskHex(dksM2) + " / " + maskHex(dksM3) + " / " + maskHex(dksM4) + "）";
+        case "tgl": return "TGL：切换 " + b.target;
+        case "rs": return "RS 快速触发：与 #" + b.partner + " (" + b.partnerLabel + ") 配对";
+        case "oks": return "OKS 单键：与 #" + b.partner + " (" + b.partnerLabel + ") 配对";
+        case "socd": return "SOCD：与 #" + b.partner + " (" + b.partnerLabel + ") 配对";
+        case "macro": return "宏：M" + b.number;
+        case "fn": return "FN 功能：" + b.label;
+        default: return "—";
+        }
+    }
+
+    function dksMaskValue(i) {
+        if (i === 0) return dksM1;
+        if (i === 1) return dksM2;
+        if (i === 2) return dksM3;
+        return dksM4;
+    }
+
+    function setDksMaskValue(i, v) {
+        dksMasksDirty = true;
+        v = v & 0x3FF;
+        if (i === 0) dksM1 = v;
+        else if (i === 1) dksM2 = v;
+        else if (i === 2) dksM3 = v;
+        else dksM4 = v;
+    }
+
+    readonly property var dksColMasks: [0x3, 0x18, 0xC0, 0x200]
+
+    function dksColMask(col) {
+        return dksColMasks[col];
+    }
+
+    function colFromX(x, w) {
+        var c = Math.floor(x / (w / 4));
+        if (c < 0) c = 0;
+        if (c > 3) c = 3;
+        return c;
+    }
+
+    function beginMaskDrag(row, x, w) {
+        dragRow = row;
+        dragStartCol = colFromX(x, w);
+        dragEndCol = dragStartCol;
+        dragActive = true;
+    }
+
+    function updateMaskDrag(x, w) {
+        if (!dragActive) return;
+        dragEndCol = colFromX(x, w);
+    }
+
+    function endMaskDrag() {
+        if (!dragActive) return;
+        var lo = Math.min(dragStartCol, dragEndCol);
+        var hi = Math.max(dragStartCol, dragEndCol);
+        var mask = 0;
+        for (var i = lo; i <= hi; i++) mask |= dksColMask(i);
+        setDksMaskValue(dragRow, mask);
+        dragActive = false;
+        dragRow = -1;
+    }
+
+    function cancelMaskDrag() {
+        dragActive = false;
+        dragRow = -1;
+    }
+
+    function resetDksMasks() {
+        dksMasksDirty = true;
+        dksM1 = 0;
+        dksM2 = 0;
+        dksM3 = 0;
+        dksM4 = 0;
+    }
+
+    function maskHex(v) {
+        var s = (v & 0x3FF).toString(16).toUpperCase();
+        while (s.length < 3) s = "0" + s;
+        return "0x" + s;
+    }
+
+    function kindToBindType(kind) {
+        switch (kind) {
+        case "mt": return 0;
+        case "dks": return 1;
+        case "tgl": return 2;
+        case "rs": return 3;
+        case "oks": return 4;
+        case "socd": return 5;
+        case "macro": return 6;
+        }
+        return 0;
+    }
+
+    function syncSocdSelect() {
+        if (socdModeSelect && socdModeSelect.currentIndex !== socdModeIndex)
+            socdModeSelect.currentIndex = socdModeIndex;
+    }
+
+    function snapMtDelay(value) {
+        var snapped = Math.round(Number(value) / 10) * 10;
+        return Math.max(10, Math.min(1000, snapped));
+    }
+
+    function resetForm() {
+        pickingPartner = false;
+        partnerIdx = -1;
+        mtTapIndex = -1;
+        mtHoldIndex = -1;
+        mtDelay = 10;
+        dksA1 = dksA2 = dksA3 = dksA4 = -1;
+        dksD1 = 1.0; dksD2 = 3.5; dksD3 = 3.5; dksD4 = 1.0;
+        dksM1 = 0; dksM2 = 0; dksM3 = 0; dksM4 = 0;
+        dksOriginalMasks = [];
+        dksMasksDirty = false;
+        tglIndex = -1;
+        socdModeIndex = 0;
+        macroNumber = 1;
+    }
+
+    function refreshSelected() {
+        if (selectedIdx < 0) {
+            selectedItem = null;
+            resetForm();
+            return;
+        }
+        selectedItem = findLayoutEntry(selectedIdx);
+        var b = currentBinding();
+        // 点击普通键时保留当前选择的绑定类型；只有该键已有高级键绑定时才跟随切换
+        if (b.kind !== "key")
+            bindType = kindToBindType(b.kind);
+        if (bindTypeSelect)
+            bindTypeSelect.currentIndex = bindType;
+        pickingPartner = false;
+        partnerIdx = (b.kind === "rs" || b.kind === "oks" || b.kind === "socd") ? b.partner : -1;
+        if (b.kind === "socd") {
+            var modeIndex = root.socdModeKeys.indexOf(b.socdMode);
+            socdModeIndex = modeIndex >= 0 ? modeIndex : 0;
+            syncSocdSelect();
+        }
+        if (b.kind === "mt") {
+            mtDelay = b.delay;
+            mtTapIndex = optionIndexForLabel(b.tap);
+            mtHoldIndex = optionIndexForLabel(b.hold);
+        } else if (b.kind === "dks") {
+            if (b.depths.length === 4) {
+                dksD1 = b.depths[0] / 10.0;
+                dksD2 = b.depths[1] / 10.0;
+                dksD3 = b.depths[2] / 10.0;
+                dksD4 = b.depths[3] / 10.0;
+            }
+            if (b.masks && b.masks.length === 4) {
+                dksOriginalMasks = b.masks.slice();
+                dksM1 = b.masks[0];
+                dksM2 = b.masks[1];
+                dksM3 = b.masks[2];
+                dksM4 = b.masks[3];
+            }
+            if (b.actions && b.actions.length === 4) {
+                dksA1 = optionIndexForLabelOrToken(b.actions[0]);
+                dksA2 = optionIndexForLabelOrToken(b.actions[1]);
+                dksA3 = optionIndexForLabelOrToken(b.actions[2]);
+                dksA4 = optionIndexForLabelOrToken(b.actions[3]);
+            }
+        } else if (b.kind === "tgl") {
+            tglIndex = optionIndexForLabel(b.target);
+        } else if (b.kind === "macro") {
+            macroNumber = b.number;
+        }
+    }
+
+    function onKeyClicked(idx) {
+        if (pickingPartner) {
+            partnerIdx = idx;
+            pickingPartner = false;
+        } else {
+            selectedIdx = idx;
+            reloadSelectedBinding();
+        }
+    }
+
+    function bindingKindName(kind) {
+        switch (kind) {
+        case "mt": return "MT";
+        case "dks": return "DKS";
+        case "tgl": return "TGL";
+        case "rs": return "RS";
+        case "oks": return "OKS";
+        case "socd": return "SOCD";
+        case "macro": return "宏";
+        case "fn": return "FN 功能";
+        }
+        return "";
+    }
+
+    function bindingAt(idx) {
+        if (idx < 0 || !dev || !dev.ok || !dev.layout) return null;
+        for (var i = 0; i < dev.layout.length; i++) {
+            if (dev.layout[i].idx === idx && dev.layout[i].adv)
+                return dev.layout[i].adv[currentLayer];
+        }
+        return null;
+    }
+
+    function selectedConflictText() {
+        if (selectedIdx < 0) return "";
+        var b = currentBinding();
+        if (!b || b.kind === "key" || b.kind === "none") return "";
+        if (kindToBindType(b.kind) === bindType) return "";
+        var name = bindingKindName(b.kind);
+        if (name === "") return "";
+        return "该键已被 " + name + " 占用，应用新绑定会先解除旧高级键。";
+    }
+
+    function partnerConflictText() {
+        if (selectedIdx < 0 || partnerIdx < 0 || bindType < 3 || bindType > 5) return "";
+        var requested = bindType === 3 ? "rs" : (bindType === 4 ? "oks" : "socd");
+        var b = currentBinding();
+        if (b && b.kind === requested && b.partner === partnerIdx) return "";
+        var pb = bindingAt(partnerIdx);
+        if (!pb || pb.kind === "key" || pb.kind === "none") return "";
+        var name = bindingKindName(pb.kind);
+        if (name === "") return "";
+        return "搭档键 #" + partnerIdx + " 已被 " + name + " 占用，请先解除该搭档键的高级键。";
+    }
+
+    function conflictText() {
+        var parts = [];
+        var selected = selectedConflictText();
+        var partner = partnerConflictText();
+        if (selected !== "") parts.push(selected);
+        if (partner !== "") parts.push(partner);
+        return parts.join(" ");
+    }
+
+    function applyBinding() {
+        if (selectedIdx < 0) return;
+        if (conflictText() !== "") {
+            conflictConfirm.open();
+            return;
+        }
+        doApplyBinding();
+    }
+
+    function doApplyBinding() {
+        var b = currentBinding();
+        if (bindType === 0) {
+            if (mtTapIndex < 0 || mtHoldIndex < 0) return;
+            backend.bindMT(currentLayer, selectedIdx, generalOptions[mtTapIndex].token,
+                           generalOptions[mtHoldIndex].token, Math.round(mtDelay));
+        } else if (bindType === 1) {
+            if (!hasAction) return;
+            if (!hasDksMask) return;
+            var tokens = [dksActionToken(0), dksActionToken(1), dksActionToken(2), dksActionToken(3)];
+            var masks = [dksM1, dksM2, dksM3, dksM4];
+            if (!dksMasksDirty && dksOriginalMasks.length === 4)
+                masks = dksOriginalMasks.slice();
+            for (var i = 0; i < 4; i++)
+                if (tokens[i] === "NONE") masks[i] = 0;
+            backend.bindDKS(currentLayer, selectedIdx,
+                            tokens[0], tokens[1], tokens[2], tokens[3],
+                            dksD1, dksD2, dksD3, dksD4,
+                            masks[0], masks[1], masks[2], masks[3]);
+        } else if (bindType === 2) {
+            if (tglIndex < 0) return;
+            backend.bindTGL(currentLayer, selectedIdx, generalOptions[tglIndex].token);
+        } else if (bindType === 3 || bindType === 4 || bindType === 5) {
+            if (partnerIdx < 0) return;
+            var kind = bindType === 3 ? "rs" : (bindType === 4 ? "oks" : "socd");
+            var modeIndex = (socdModeSelect && socdModeSelect.currentIndex >= 0)
+                            ? socdModeSelect.currentIndex : socdModeIndex;
+            backend.bindPair(currentLayer, selectedIdx, partnerIdx, kind,
+                             socdModeKeys[modeIndex]);
+        } else {
+            backend.bindMacro(currentLayer, selectedIdx, macroNumber);
+        }
+    }
+
+    onDevChanged: { liveBinding = null; refreshSelected(); }
+    onSelectedIdxChanged: refreshSelected()
+    onVisibleChanged: {
+        if (!visible) {
+            selectedIdx = -1;
+            liveBinding = null;
+            refreshSelected();
+        } else if (advancedPanelFlick) {
+            advancedPanelFlick.contentY = 0;
+        }
+    }
+
+    Component.onCompleted: {
+        keyOptions = backend.keyOptions();
+        var out = [];
+        for (var i = 0; i < keyOptions.length; i++) {
+            var g = keyOptions[i].group;
+            if (g === "字母" || g === "数字" || g === "功能" || g === "功能键" || g === "修饰键")
+                out.push(keyOptions[i]);
+        }
+        generalOptions = out;
+        dksActionOptions = out;
+        refreshSelected();
+    }
+
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.margins: 20
+        spacing: 6
+
+        HusRectangle {
+            Layout.fillHeight: true
+            Layout.fillWidth: true
+            Layout.preferredWidth: root.keyboardPanelWidth
+            Layout.maximumWidth: root.keyboardPanelWidth
+            Layout.minimumWidth: 0
+            color: "transparent"
+            border.width: 0
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 14
+                spacing: 10
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    HusText {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 80
+                        elide: Text.ElideRight
+                        text: root.dev.ok ? ("键盘图 · MT " + root.dev.slots.mt.used + "/32 · DKS " + root.dev.slots.dks.used + "/32 · TGL " + root.dev.slots.tgl.used + "/32")
+                                          : "键盘图"
+                        font.bold: true
+                        color: HusTheme.Primary.colorTextPrimary
+                    }
+                    Repeater {
+                        model: root.layerNames
+                        delegate: HusButton {
+                            focusPolicy: Qt.NoFocus
+                            text: root.layerNames[index]
+                            type: root.currentLayer === index ? HusButton.Type_Primary : HusButton.Type_Default
+                            onClicked: {
+                                root.currentLayer = index;
+                                root.reloadSelectedBinding();
+                            }
+                        }
+                    }
+                }
+
+                HusText {
+                    Layout.fillWidth: true
+                    text: root.pickingPartner
+                          ? "请点击键盘图选择搭档键（ESC 取消）"
+                          : "点击键盘图选择按键 → 右侧设置高级键；黄色边框为当前配对搭档键。"
+                    color: root.pickingPartner ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorTextTertiary
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                }
+
+                KeyboardView {
+                    objectName: "kbView"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumWidth: 0
+                    layout: root.dev.ok ? root.dev.layout : []
+                    boardW: root.dev.ok ? root.dev.boardW : 16
+                    boardH: root.dev.ok ? root.dev.boardH : 5
+                    currentLayer: root.currentLayer
+                    selectedIdx: root.selectedIdx
+                    partnerIdx: root.partnerIdx
+                    onKeyClicked: (idx) => root.onKeyClicked(idx)
+                    onBackgroundClicked: {
+                        root.selectedIdx = -1;
+                        root.pickingPartner = false;
+                        root.refreshSelected();
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            Layout.fillHeight: true
+            Layout.preferredWidth: 1
+            color: HusTheme.Primary.colorBorder
+        }
+
+        HusRectangle {
+            Layout.fillHeight: true
+            Layout.preferredWidth: root.sidePanelWidth
+            Layout.minimumWidth: 250
+            Layout.maximumWidth: 380
+            color: HusTheme.Primary.colorBgContainer
+            radius: HusTheme.Primary.radiusPrimaryLG
+            border.width: 0
+
+            Flickable {
+                id: advancedPanelFlick
+                anchors.fill: parent
+                contentWidth: width
+                contentHeight: panel.implicitHeight + 28
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+
+                ColumnLayout {
+                    id: panel
+                    width: parent.width - 28
+                    x: 14
+                    y: 14
+                    spacing: 10
+
+                    HusText {
+                        text: "高级键设置"
+                        font.bold: true
+                        color: HusTheme.Primary.colorTextPrimary
+                    }
+
+                    HusText {
+                        Layout.fillWidth: true
+                        text: root.selectedItem === null
+                              ? "未选择按键（点击左侧键盘图选择）"
+                              : ("物理键：" + root.selectedItem.display + " · 矩阵 #" + root.selectedIdx + " · " + root.layerNames[root.currentLayer])
+                        color: HusTheme.Primary.colorTextSecondary
+                        wrapMode: Text.WordWrap
+                    }
+
+                    HusText {
+                        Layout.fillWidth: true
+                        text: "当前绑定：" + root.bindingText()
+                        color: HusTheme.Primary.colorTextPrimary
+                        wrapMode: Text.WordWrap
+                        font.bold: true
+                    }
+
+                    
+                    HusSelect {
+                        id: bindTypeSelect
+                        objectName: "bindSelect"
+                        Layout.fillWidth: true
+                        visible: root.selectedItem !== null
+                        model: root.bindTypes
+                        currentIndex: root.bindType
+                        onActivated: (index) => root.bindType = index
+                    }
+
+                    HusText {
+                        Layout.fillWidth: true
+                        visible: root.selectedItem !== null
+                        text: root.bindTypeDescription(root.bindType)
+                        color: HusTheme.Primary.colorTextTertiary
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
+                    }
+
+                    HusText {
+                        Layout.fillWidth: true
+                        visible: root.selectedItem === null
+                        text: "请先在键盘图上点击一个按键。"
+                        color: HusTheme.Primary.colorTextTertiary
+                        wrapMode: Text.WordWrap
+                    }
+
+                    // ---- MT ----
+                    GridLayout {
+                        columns: 2
+                        Layout.fillWidth: true
+                        columnSpacing: 10
+                        rowSpacing: 8
+                        visible: root.selectedItem !== null && root.bindType === 0
+                        HusText { text: "单击"; color: HusTheme.Primary.colorTextSecondary }
+                        HusSelect { objectName: "mtTapSelect"
+                            Layout.fillWidth: true
+                            placeholderText: "请选择按键"
+                            model: root.generalOptions
+                            currentIndex: root.mtTapIndex
+                            onCurrentIndexChanged: if (currentIndex !== root.mtTapIndex) root.mtTapIndex = currentIndex
+                            onActivated: (index) => root.mtTapIndex = index
+                        }
+                        HusText { text: "按住"; color: HusTheme.Primary.colorTextSecondary }
+                        HusSelect { objectName: "mtHoldSelect"
+                            Layout.fillWidth: true
+                            placeholderText: "请选择按键"
+                            model: root.generalOptions
+                            currentIndex: root.mtHoldIndex
+                            onCurrentIndexChanged: if (currentIndex !== root.mtHoldIndex) root.mtHoldIndex = currentIndex
+                            onActivated: (index) => root.mtHoldIndex = index
+                        }
+                        HusText { text: "判定延迟"; color: HusTheme.Primary.colorTextSecondary }
+                        HusInputNumber {
+                            Layout.fillWidth: true
+                            min: 10
+                            max: 1000
+                            step: 10
+                            value: root.mtDelay
+                            onValueChanged: {
+                                var snapped = root.snapMtDelay(value);
+                                if (root.mtDelay !== snapped)
+                                    root.mtDelay = snapped;
+                            }
+                        }
+                    }
+
+                    // ---- DKS ----
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        visible: root.selectedItem !== null && root.bindType === 1
+
+                        HusText { text: "4 个深度点（mm）与动作"; color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            Item { Layout.preferredWidth: 32 }
+                            Repeater {
+                                model: 4
+                                delegate: HusText {
+                                    Layout.fillWidth: true
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: root.dksDepthName(index)
+                                    color: HusTheme.Primary.colorTextTertiary
+                                    font.pixelSize: 10
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            HusText { text: "深度"; color: HusTheme.Primary.colorTextTertiary; Layout.preferredWidth: 32 }
+                            HusInputNumber { Layout.fillWidth: true; Layout.minimumWidth: 36; min: 0.1; max: 3.5; step: 0.1; precision: 1; value: root.dksD1; onValueChanged: if (Math.abs(root.dksD1 - value) > 0.001) root.dksD1 = value }
+                            HusInputNumber { Layout.fillWidth: true; Layout.minimumWidth: 36; min: 0.1; max: 3.5; step: 0.1; precision: 1; value: root.dksD2; onValueChanged: if (Math.abs(root.dksD2 - value) > 0.001) root.dksD2 = value }
+                            HusInputNumber { Layout.fillWidth: true; Layout.minimumWidth: 36; min: 0.1; max: 3.5; step: 0.1; precision: 1; value: root.dksD3; onValueChanged: if (Math.abs(root.dksD3 - value) > 0.001) root.dksD3 = value }
+                            HusInputNumber { Layout.fillWidth: true; Layout.minimumWidth: 36; min: 0.1; max: 3.5; step: 0.1; precision: 1; value: root.dksD4; onValueChanged: if (Math.abs(root.dksD4 - value) > 0.001) root.dksD4 = value }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+                            HusText { text: "动作"; color: HusTheme.Primary.colorTextTertiary; Layout.preferredWidth: 32 }
+                            HusSelect { objectName: "dksAction0"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA1; onCurrentIndexChanged: if (currentIndex !== root.dksA1) root.dksA1 = currentIndex; onActivated: (index) => root.dksA1 = index }
+                            HusSelect { objectName: "dksAction1"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA2; onCurrentIndexChanged: if (currentIndex !== root.dksA2) root.dksA2 = currentIndex; onActivated: (index) => root.dksA2 = index }
+                            HusSelect { objectName: "dksAction2"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA3; onCurrentIndexChanged: if (currentIndex !== root.dksA3) root.dksA3 = currentIndex; onActivated: (index) => root.dksA3 = index }
+                            HusSelect { objectName: "dksAction3"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA4; onCurrentIndexChanged: if (currentIndex !== root.dksA4) root.dksA4 = currentIndex; onActivated: (index) => root.dksA4 = index }
+                        }
+
+                        
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            HusText {
+                                text: "区间（按住格左右拖选）"
+                                color: HusTheme.Primary.colorTextTertiary
+                                font.pixelSize: 12
+                            }
+                            Item { Layout.fillWidth: true }
+                            HusButton {
+                                focusPolicy: Qt.NoFocus
+                                text: "清空全部"
+                                sizeHint: "small"
+                                onClicked: root.resetDksMasks()
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Item { Layout.preferredWidth: 56 }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 3
+                                Repeater {
+                                    model: 4
+                                    delegate: HusText {
+                                        Layout.fillWidth: true
+                                        horizontalAlignment: Text.AlignHCenter
+                                        text: root.dksDepthHeader(index)
+                                        color: HusTheme.Primary.colorTextTertiary
+                                        font.pixelSize: 10
+                                    }
+                                }
+                            }
+                            Item { Layout.preferredWidth: 44 }
+                            Item { Layout.preferredWidth: 28 }
+                        }
+
+                        Repeater {
+                            model: 4
+                            delegate: RowLayout {
+                                id: maskRow
+                                property int actionIndex: index
+                                Layout.fillWidth: true
+                                spacing: 4
+
+                                HusText {
+                                    Layout.preferredWidth: 56
+                                    text: (maskRow.actionIndex + 1) + "." + (root.dksActionLabel(maskRow.actionIndex) !== ""
+                                           ? " " + root.dksActionLabel(maskRow.actionIndex) : "")
+                                    color: root.dksActionLabel(maskRow.actionIndex) !== ""
+                                           ? HusTheme.Primary.colorTextPrimary
+                                           : HusTheme.Primary.colorTextTertiary
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
+                                }
+
+                                Item {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 28
+                                    Row {
+                                        anchors.fill: parent
+                                        spacing: 3
+                                        Repeater {
+                                            model: 4
+                                            delegate: Rectangle {
+                                                width: (parent.width - 9) / 4
+                                                height: parent.height
+                                                radius: 4
+                                                color: {
+                                                    var active = false;
+                                                    if (root.dragActive && root.dragRow === maskRow.actionIndex) {
+                                                        var lo = Math.min(root.dragStartCol, root.dragEndCol);
+                                                        var hi = Math.max(root.dragStartCol, root.dragEndCol);
+                                                        active = index >= lo && index <= hi;
+                                                    } else {
+                                                        active = (root.dksMaskValue(maskRow.actionIndex) & root.dksColMask(index)) !== 0;
+                                                    }
+                                                    return active ? HusTheme.Primary.colorPrimary : HusTheme.Primary.colorFillQuaternary;
+                                                }
+                                                border.color: HusTheme.Primary.colorBorderSecondary
+                                                border.width: 1
+                                                HusText {
+                                                    anchors.centerIn: parent
+                                                    text: (index + 1)
+                                                    color: ((root.dksMaskValue(maskRow.actionIndex) & root.dksColMask(index)) !== 0)
+                                                           ? "#ffffff" : HusTheme.Primary.colorTextTertiary
+                                                    font.pixelSize: 10
+                                                }
+                                            }
+                                        }
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        preventStealing: true
+                                        onPressed: (mouse) => root.beginMaskDrag(maskRow.actionIndex, mouse.x, width)
+                                        onPositionChanged: (mouse) => root.updateMaskDrag(mouse.x, width)
+                                        onReleased: root.endMaskDrag()
+                                        onCanceled: root.cancelMaskDrag()
+                                    }
+                                }
+
+                                HusText {
+                                    Layout.preferredWidth: 44
+                                    text: root.maskHex(root.dksMaskValue(maskRow.actionIndex))
+                                    color: HusTheme.Primary.colorTextSecondary
+                                    font.pixelSize: 10
+                                }
+
+                                HusButton {
+                                    focusPolicy: Qt.NoFocus
+                                    text: "×"
+                                    sizeHint: "small"
+                                    onClicked: root.setDksMaskValue(maskRow.actionIndex, 0)
+                                }
+                            }
+                        }
+
+                        HusText {
+                            Layout.fillWidth: true
+                            visible: !root.hasAction
+                            text: "⚠ 至少选择一个动作（最多 4 个，未用的动作留空即可）。"
+                            color: HusTheme.Primary.colorWarningText
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                        }
+
+                        HusText {
+                            Layout.fillWidth: true
+                            visible: root.hasAction && !root.hasDksMask
+                            text: "⚠ 至少拖选一个区间，否则这个键不会触发。"
+                            color: HusTheme.Primary.colorWarningText
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                        }
+
+                        HusText {
+                            Layout.fillWidth: true
+                            visible: root.nonCanonicalMaskBits !== 0 && !root.dksMasksDirty
+                            text: "当前掩码含非标准位 0x" + root.nonCanonicalMaskBits.toString(16).toUpperCase() + "，不拖区间时原样保留。"
+                            color: HusTheme.Primary.colorWarningText
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                        }
+
+                        HusText {
+                            Layout.fillWidth: true
+                            text: "按住区间格左右拖动选择，方向不限；至少填一个动作和一个区间才能保存。"
+                            color: HusTheme.Primary.colorTextTertiary
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    // ---- TGL ----
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        visible: root.selectedItem !== null && root.bindType === 2
+                        HusText { text: "切换目标"; color: HusTheme.Primary.colorTextSecondary }
+                        HusSelect {
+                            Layout.fillWidth: true
+                            placeholderText: "请选择按键"
+                            model: root.generalOptions
+                            currentIndex: root.tglIndex
+                            onCurrentIndexChanged: if (currentIndex !== root.tglIndex) root.tglIndex = currentIndex
+                            onActivated: (index) => root.tglIndex = index
+                        }
+                    }
+
+                    // ---- RS / OKS / SOCD ----
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        visible: root.selectedItem !== null && (root.bindType === 3 || root.bindType === 4 || root.bindType === 5)
+                        HusText {
+                            Layout.fillWidth: true
+                            text: root.partnerIdx >= 0 ? ("搭档键：#" + root.partnerIdx + "（黄色边框）") : "搭档键：未选择"
+                            color: root.partnerIdx >= 0 ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorTextSecondary
+                        }
+                        RowLayout {
+                            spacing: 8
+                            HusButton {
+                                focusPolicy: Qt.NoFocus
+                                text: root.pickingPartner ? "点键盘取消..." : "在键盘上选择搭档键"
+                                type: root.pickingPartner ? HusButton.Type_Primary : HusButton.Type_Default
+                                onClicked: root.pickingPartner = !root.pickingPartner
+                            }
+                            HusButton {
+                                focusPolicy: Qt.NoFocus
+                                text: "清除"
+                                visible: root.partnerIdx >= 0
+                                onClicked: root.partnerIdx = -1
+                            }
+                        }
+                        HusSelect {
+                            id: socdModeSelect
+                            objectName: "socdModeSelect"
+                            Layout.fillWidth: true
+                            visible: root.bindType === 5
+                            model: root.socdModes
+                            onActivated: (index) => root.socdModeIndex = index
+                        }
+                    }
+
+                    // ---- 宏 ----
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        visible: root.selectedItem !== null && root.bindType === 6
+                        HusText { text: "宏编号"; color: HusTheme.Primary.colorTextSecondary }
+                        HusSelect {
+                            Layout.fillWidth: true
+                            model: [
+                                { "label": "M1" }, { "label": "M2" }, { "label": "M3" },
+                                { "label": "M4" }, { "label": "M5" }, { "label": "M6" },
+                                { "label": "M7" }, { "label": "M8" }, { "label": "M9" },
+                                { "label": "M10" }
+                            ]
+                            currentIndex: root.macroNumber - 1
+                            onActivated: (index) => root.macroNumber = index + 1
+                        }
+                    }
+
+                    HusText {
+                        Layout.fillWidth: true
+                        visible: root.conflictText() !== ""
+                        text: root.conflictText()
+                        color: HusTheme.Primary.colorWarning
+                        font.pixelSize: 11
+                        wrapMode: Text.WordWrap
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        HusButton {
+                            focusPolicy: Qt.NoFocus
+                            text: "应用绑定"
+                            type: HusButton.Type_Primary
+                            enabled: root.selectedIdx >= 0 && root.partnerConflictText() === ""
+                            onClicked: root.applyBinding()
+                        }
+                        HusButton {
+                            focusPolicy: Qt.NoFocus
+                            text: "解除高级键"
+                            enabled: root.selectedIdx >= 0
+                            onClicked: backend.resetKey(root.currentLayer, root.selectedIdx)
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
+
+                    HusText {
+                        Layout.fillWidth: true
+                        text: "解除高级键会恢复出厂普通键并释放对应槽位；配对键的搭档键也会恢复出厂普通键。"
+                        color: HusTheme.Primary.colorTextTertiary
+                        font.pixelSize: 11
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Item { Layout.preferredHeight: 8 }
+                }
+            }
+        }
+    }
+
+
+    HusModal {
+        id: conflictConfirm
+        modal: true
+        title: "高级键冲突"
+        description: root.conflictText() + " 确定继续？"
+        confirmText: "解除并应用"
+        cancelText: "取消"
+        onConfirm: { root.doApplyBinding(); close(); }
+        onCancel: close()
+    }
+}

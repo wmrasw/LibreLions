@@ -1,0 +1,674 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls.Basic
+import HuskarUI.Basic
+
+Item {
+    id: root
+    property var dev: ({})
+
+    property int selectedMacro: 1
+    property var macros: []
+    property var steps: []
+    property var generalOptions: []
+    property var dirOptions: [{ "label": "按下" }, { "label": "抬起" }]
+    property var macroList: []
+    property bool recording: false
+    readonly property bool compact: width < 1040
+    readonly property int colDrag: compact ? 24 : 24
+    readonly property int colSeq: compact ? 30 : 36
+    readonly property int colDir: compact ? 74 : 90
+    readonly property int colKey: compact ? 118 : 150
+    readonly property int colDelay: compact ? 88 : 110
+    readonly property int stepSpacing: compact ? 5 : 8
+    property int dragFromIndex: -1
+    property bool draggingStep: false
+    property int dropTargetIndex: -1
+    property real dragMouseX: 0
+    property real dragMouseY: 0
+    property string dragGhostText: ""
+    property bool macroLoaded: false
+
+    function rebuildOptions() {
+        var all = backend.keyOptions();
+        var out = [];
+        for (var i = 0; i < all.length; i++) {
+            var g = all[i].group;
+            if (g === "字母" || g === "数字" || g === "功能" || g === "功能键" || g === "修饰键")
+                out.push(all[i]);
+        }
+        generalOptions = out;
+    }
+
+    function stepIndex(token) {
+        for (var i = 0; i < generalOptions.length; i++) {
+            if (String(generalOptions[i].token).toUpperCase() === String(token).toUpperCase())
+                return i;
+        }
+        return -1;
+    }
+
+    function loadMacros() {
+        if (!root.dev.ok)
+            return;
+        macros = backend.readMacros();
+        var list = [];
+        for (var n = 1; n <= 10; n++) {
+            var count = 0;
+            for (var i = 0; i < macros.length; i++)
+                if (macros[i].number === n) count = macros[i].steps.length;
+            list.push({ "number": n, "count": count });
+        }
+        macroList = list;
+        syncSteps();
+        macroLoaded = true;
+    }
+
+    function syncSteps() {
+        var found = null;
+        for (var i = 0; i < macros.length; i++)
+            if (macros[i].number === selectedMacro) found = macros[i];
+        var arr = [];
+        if (found) {
+            for (var j = 0; j < found.steps.length; j++) {
+                var s = found.steps[j];
+                arr.push({ "down": s.down, "token": s.token, "delay": s.delay });
+            }
+        }
+        steps = arr;
+    }
+
+    function selectMacro(n) {
+        selectedMacro = n;
+        syncSteps();
+    }
+
+    function addStep() {
+        var arr = steps.slice();
+        arr.push({ "down": true, "token": "A", "delay": 50 });
+        steps = arr;
+    }
+
+    function removeStep(index) {
+        var arr = steps.slice();
+        arr.splice(index, 1);
+        steps = arr;
+    }
+
+    function moveStep(index, delta) {
+        moveStepTo(index, index + delta);
+    }
+
+    function moveStepTo(from, to) {
+        if (from < 0 || to < 0 || from >= steps.length || to >= steps.length || from === to) return;
+        var arr = steps.slice();
+        var item = arr.splice(from, 1)[0];
+        arr.splice(to, 0, item);
+        steps = arr;
+    }
+
+    function beginStepDrag(index) {
+        dragFromIndex = index;
+        draggingStep = true;
+        dropTargetIndex = index;
+        var s = steps[index];
+        dragGhostText = "第 " + (index + 1) + " 步 · " + (s.down ? "按下" : "抬起") + " "
+                        + s.token + " · " + s.delay + "ms";
+    }
+
+    function updateStepDrag(listY, rootX, rootY) {
+        dragMouseX = rootX;
+        dragMouseY = rootY;
+        var contentY = listY + stepList.contentY;
+        var target = Math.round(contentY / 44);
+        dropTargetIndex = Math.max(0, Math.min(steps.length, target));
+    }
+
+    function finishStepDrag(from) {
+        if (!draggingStep) return;
+        var target = dropTargetIndex;
+        if (target < 0) target = from;
+        var arr = steps.slice();
+        var item = arr.splice(from, 1)[0];
+        if (target > from) target -= 1;
+        target = Math.max(0, Math.min(arr.length, target));
+        arr.splice(target, 0, item);
+        cancelStepDrag();
+        steps = arr;
+        stepList.forceLayout();
+        Qt.callLater(function() {
+            if (stepList) stepList.forceLayout();
+        });
+    }
+
+    function cancelStepDrag() {
+        dragFromIndex = -1;
+        draggingStep = false;
+        dropTargetIndex = -1;
+        dragGhostText = "";
+        dragMouseX = 0;
+        dragMouseY = 0;
+    }
+
+    function autoScrollTick() {
+        if (!root.draggingStep || !stepList)
+            return;
+        var pt = stepList.mapFromItem(root, root.dragMouseX, root.dragMouseY);
+        if (pt.x < 0 || pt.x > stepList.width)
+            return;
+        var zone = Math.min(64, stepList.height * 0.2);
+        var maxStep = 14;
+        var delta = 0;
+        if (pt.y < zone)
+            delta = -Math.min(maxStep, 2 + Math.round((zone - pt.y) / zone * maxStep));
+        else if (pt.y > stepList.height - zone)
+            delta = Math.min(maxStep, 2 + Math.round((pt.y - (stepList.height - zone)) / zone * maxStep));
+        if (delta === 0)
+            return;
+        var maxY = Math.max(0, stepList.contentHeight - stepList.height);
+        var nextY = Math.max(0, Math.min(maxY, stepList.contentY + delta));
+        if (Math.abs(nextY - stepList.contentY) < 0.5)
+            return;
+        stepList.contentY = nextY;
+        root.updateStepDrag(pt.y, root.dragMouseX, root.dragMouseY);
+    }
+
+    function updateStep(index, field, value) {
+        var arr = steps.slice();
+        var item = { "down": arr[index].down, "token": arr[index].token, "delay": arr[index].delay };
+        item[field] = value;
+        arr[index] = item;
+        steps = arr;
+    }
+
+    function buildSpec() {
+        var parts = [];
+        for (var i = 0; i < steps.length; i++) {
+            var s = steps[i];
+            if (!s.token) continue;
+            parts.push((s.down ? "down" : "up") + ":" + s.token + ":" + Math.round(s.delay));
+        }
+        return parts.join(",");
+    }
+
+    function saveMacro() {
+        backend.writeMacro(selectedMacro, buildSpec());
+        loadMacros();
+    }
+
+    function clearMacro() {
+        backend.clearMacro(selectedMacro);
+        loadMacros();
+    }
+
+    function doBeginRecord() {
+        var r = backend.startMacroRecord();
+        if (r && r.ok === true) {
+            steps = [];
+            recording = true;
+            root.forceActiveFocus();
+        }
+    }
+
+    function beginRecord() {
+        if (recording) return;
+        if (steps.length > 0) {
+            recordConfirm.open();
+            return;
+        }
+        doBeginRecord();
+    }
+
+    function stopRecord() {
+        if (!recording) return;
+        backend.stopMacroRecord();
+        recording = false;
+    }
+
+    function toggleRecord() {
+        if (recording) stopRecord();
+        else beginRecord();
+    }
+
+    onVisibleChanged: {
+        if (!visible && recording)
+            backend.stopMacroRecord();
+        if (visible && root.dev.ok && !macroLoaded)
+            loadMacros();
+        if (visible) {
+            if (macroSlotList) macroSlotList.positionViewAtBeginning();
+            if (stepList) stepList.positionViewAtBeginning();
+        }
+    }
+
+    Connections {
+        target: backend
+        function onMacroRecordingChanged(on) {
+            root.recording = on;
+            if (on)
+                root.forceActiveFocus();   // 录制时移走按钮焦点，避免空格触发按钮
+        }
+        function onMacroRecordStep(down, key, delay, token) {
+            var arr = root.steps.slice();
+            arr.push({ "down": down === 1, "token": token, "delay": delay });
+            root.steps = arr;
+            stepList.positionViewAtEnd();
+        }
+    }
+
+    Component.onCompleted: {
+        rebuildOptions();
+        if (root.dev.ok) loadMacros();
+    }
+
+    onDevChanged: {
+        if (!root.dev.ok) {
+            macroLoaded = false;
+            return;
+        }
+        if (!macroLoaded) loadMacros();
+    }
+
+
+    Timer {
+        id: dragAutoScrollTimer
+        interval: 16
+        repeat: true
+        running: root.draggingStep
+        onTriggered: root.autoScrollTick()
+    }
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.margins: 20
+        spacing: 6
+
+        HusRectangle {
+            Layout.fillHeight: true
+            Layout.preferredWidth: 300
+            color: HusTheme.Primary.colorBgContainer
+            radius: HusTheme.Primary.radiusPrimaryLG
+            border.width: 0
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 14
+                spacing: 8
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    HusText {
+                        text: "宏槽位"
+                        font.bold: true
+                        color: HusTheme.Primary.colorTextPrimary
+                    }
+                    Item { Layout.fillWidth: true }
+                    HusButton {
+                        focusPolicy: Qt.NoFocus
+                        text: "重新读取"
+                        sizeHint: "small"
+                        enabled: !root.recording
+                        onClicked: root.loadMacros()
+                    }
+                }
+
+                ListView {
+                    id: macroSlotList
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    model: root.macroList
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {}
+
+                    delegate: Item {
+                        width: ListView.view.width
+                        height: 44
+                        HoverHandler { id: hov }
+                        Rectangle {
+                            anchors.fill: parent
+                            anchors.margins: 2
+                            radius: 6
+                            color: root.selectedMacro === modelData.number ? HusTheme.Primary.colorFillSecondary
+                                 : (hov.hovered ? HusTheme.Primary.colorFillTertiary : "transparent")
+                            border.color: root.selectedMacro === modelData.number ? HusTheme.Primary.colorPrimary : "transparent"
+                            border.width: 1
+                        }
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 10
+                            HusText {
+                                text: "M" + modelData.number
+                                color: root.selectedMacro === modelData.number ? HusTheme.Primary.colorPrimary : HusTheme.Primary.colorTextPrimary
+                                font.bold: true
+                            }
+                            Item { Layout.fillWidth: true }
+                            HusText {
+                                text: modelData.count > 0 ? (modelData.count + " 步") : "空"
+                                color: HusTheme.Primary.colorTextTertiary
+                                font.pixelSize: 12
+                            }
+                        }
+                        TapHandler { onTapped: if (!root.recording) root.selectMacro(modelData.number) }
+                    }
+                }
+
+                HusText {
+                    Layout.fillWidth: true
+                    text: "宏需要绑定到按键才生效：高级键页 → 绑定类型选「宏」。"
+                    color: HusTheme.Primary.colorTextTertiary
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                }
+            }
+        }
+
+        Rectangle {
+            Layout.fillHeight: true
+            Layout.preferredWidth: 1
+            color: HusTheme.Primary.colorBorder
+        }
+
+        HusRectangle {
+            Layout.fillHeight: true
+            Layout.fillWidth: true
+            color: HusTheme.Primary.colorBgContainer
+            radius: HusTheme.Primary.radiusPrimaryLG
+            border.width: 0
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 14
+                spacing: 10
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    HusText {
+                        text: "M" + root.selectedMacro + " 步骤（" + root.steps.length + " 步）"
+                        font.bold: true
+                        color: HusTheme.Primary.colorTextPrimary
+                    }
+                    Item { Layout.fillWidth: true }
+                    HusText {
+                        visible: root.recording
+                        text: "● 录制中…按键盘录入，停止前请松开所有按键"
+                        color: HusTheme.Primary.colorWarningText
+                        font.pixelSize: 12
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    HusButton {
+                        id: recordButton
+                        objectName: "recordButton"
+                        focusPolicy: Qt.NoFocus
+                        text: root.recording ? ("停止录制（" + root.steps.length + " 步）") : "录制宏"
+                        type: HusButton.Type_Primary
+                        onClicked: root.toggleRecord()
+                    }
+                    HusButton {
+                        focusPolicy: Qt.NoFocus
+                        text: "添加步骤"
+                        enabled: !root.recording
+                        onClicked: root.addStep()
+                    }
+                    HusButton {
+                        focusPolicy: Qt.NoFocus
+                        text: "保存宏"
+                        enabled: !root.recording
+                        onClicked: root.saveMacro()
+                    }
+                    HusButton {
+                        focusPolicy: Qt.NoFocus
+                        text: "清空该宏"
+                        enabled: !root.recording
+                        onClicked: root.clearMacro()
+                    }
+                    Item { Layout.fillWidth: true }
+                    HusText {
+                        Layout.fillWidth: true
+                        visible: !root.compact
+                        horizontalAlignment: Text.AlignRight
+                        wrapMode: Text.WordWrap
+                        text: root.recording ? "录制中：按键会按实际顺序/间隔追加步骤"
+                                            : "步骤按顺序执行；delay 为执行到该步前等待的毫秒数。"
+                        color: root.recording ? HusTheme.Primary.colorWarningText : HusTheme.Primary.colorTextTertiary
+                        font.pixelSize: 11
+                    }
+                }
+
+                
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: root.stepSpacing
+                    HusText { Layout.preferredWidth: root.colDrag; text: "拖动"; color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
+                    HusText { Layout.preferredWidth: root.colSeq; text: "序号"; color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
+                    HusText { Layout.preferredWidth: root.colDir; text: "方向"; color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
+                    HusText { Layout.preferredWidth: root.colKey; text: "按键"; color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
+                    HusText { Layout.preferredWidth: root.colDelay; text: "延迟 (ms)"; color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
+                    Item { Layout.fillWidth: true }
+                }
+
+                ListView {
+                    id: stepList
+                    objectName: "macroStepList"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    visible: root.steps.length > 0
+                    clip: true
+                    interactive: !root.draggingStep
+                    model: root.steps
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {}
+
+                    delegate: Item {
+                        id: stepRow
+                        width: ListView.view.width
+                        height: 44
+                        opacity: (root.draggingStep && root.dragFromIndex === index) ? 0.45 : 1.0
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            height: 1
+                            color: HusTheme.Primary.colorTextSecondary
+                            opacity: 0.7
+                            visible: root.draggingStep && root.dropTargetIndex === index
+                            z: 20
+                        }
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 1
+                            color: HusTheme.Primary.colorTextSecondary
+                            opacity: 0.7
+                            visible: root.draggingStep && root.dropTargetIndex === root.steps.length
+                                     && index === root.steps.length - 1
+                            z: 20
+                        }
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 2
+                            anchors.rightMargin: 2
+                            spacing: root.stepSpacing
+
+                            Item {
+                                Layout.preferredWidth: root.colDrag
+                                Layout.fillHeight: true
+                                HusText {
+                                    anchors.centerIn: parent
+                                    text: "≡"
+                                    color: root.recording ? HusTheme.Primary.colorTextQuaternary : HusTheme.Primary.colorTextTertiary
+                                    font.pixelSize: 16
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: !root.recording
+                                    preventStealing: true
+                                    cursorShape: Qt.SizeVerCursor
+                                    onPressed: (mouse) => {
+                                        root.beginStepDrag(index);
+                                        var lp0 = stepList.mapFromItem(stepRow, 0, mouse.y);
+                                        var rp0 = root.mapFromItem(stepRow, mouse.x, mouse.y);
+                                        root.updateStepDrag(lp0.y, rp0.x, rp0.y);
+                                    }
+                                    onPositionChanged: (mouse) => {
+                                        var lp = stepList.mapFromItem(stepRow, 0, mouse.y);
+                                        var rp = root.mapFromItem(stepRow, mouse.x, mouse.y);
+                                        root.updateStepDrag(lp.y, rp.x, rp.y);
+                                    }
+                                    onReleased: (mouse) => {
+                                        var lp = stepList.mapFromItem(stepRow, 0, mouse.y);
+                                        var rp = root.mapFromItem(stepRow, mouse.x, mouse.y);
+                                        root.updateStepDrag(lp.y, rp.x, rp.y);
+                                        root.finishStepDrag(index);
+                                    }
+                                    onCanceled: root.cancelStepDrag()
+                                }
+                            }
+
+                            HusText {
+                                Layout.preferredWidth: root.colSeq
+                                text: (index + 1)
+                                color: HusTheme.Primary.colorTextSecondary
+                            }
+
+                            HusSelect {
+                                Layout.preferredWidth: root.colDir
+                                enabled: !root.recording
+                                model: root.dirOptions
+                                currentIndex: modelData.down ? 0 : 1
+                                onActivated: (i) => root.updateStep(index, "down", i === 0)
+                            }
+
+                            HusSelect {
+                                Layout.preferredWidth: root.colKey
+                                enabled: !root.recording
+                                placeholderText: "请选择按键"
+                                model: root.generalOptions
+                                currentIndex: root.stepIndex(modelData.token)
+                                onCurrentIndexChanged: {
+                                    if (currentIndex !== root.stepIndex(modelData.token))
+                                        root.updateStep(index, "token",
+                                                        currentIndex >= 0 ? root.generalOptions[currentIndex].token : "");
+                                }
+                                onActivated: (i) => root.updateStep(index, "token", root.generalOptions[i].token)
+                            }
+
+                            HusInputNumber {
+                                Layout.preferredWidth: root.colDelay
+                                enabled: !root.recording
+                                min: 0
+                                max: 60000
+                                step: 10
+                                value: modelData.delay
+                                onValueChanged: {
+                                    if (Math.round(value) !== modelData.delay)
+                                        root.updateStep(index, "delay", Math.round(value));
+                                }
+                            }
+
+                            Item { Layout.fillWidth: true }
+
+                            HusButton {
+                                focusPolicy: Qt.NoFocus
+                                text: "↑"
+                                sizeHint: "small"
+                                enabled: !root.recording && index > 0
+                                onClicked: root.moveStep(index, -1)
+                            }
+                            HusButton {
+                                focusPolicy: Qt.NoFocus
+                                text: "↓"
+                                sizeHint: "small"
+                                enabled: !root.recording && index < root.steps.length - 1
+                                onClicked: root.moveStep(index, 1)
+                            }
+                            HusButton {
+                                focusPolicy: Qt.NoFocus
+                                text: "删除"
+                                sizeHint: "small"
+                                enabled: !root.recording
+                                onClicked: root.removeStep(index)
+                            }
+                        }
+                    }
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    visible: root.steps.length === 0
+
+                    ColumnLayout {
+                        anchors.centerIn: parent
+                        spacing: 8
+
+                        HusText {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: "当前宏暂无步骤"
+                            color: HusTheme.Primary.colorTextSecondary
+                            font.pixelSize: 14
+                        }
+                        HusText {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: "点击「添加步骤」开始编辑，或点「录制宏」自动记录按键。"
+                            color: HusTheme.Primary.colorTextTertiary
+                            font.pixelSize: 12
+                        }
+                    }
+                }
+
+                HusText {
+                    Layout.fillWidth: true
+                    text: "提示：宏区总大小上限 0x400 字节（数据区约 960 字节），步骤过多时保存会报错；宏的按下/抬起用 HID 键码，支持字母/数字/功能键/修饰键。"
+                    color: HusTheme.Primary.colorTextTertiary
+                    font.pixelSize: 11
+                    wrapMode: Text.WrapAnywhere
+                }
+            }
+        }
+    }
+
+
+    Rectangle {
+        id: stepDragGhost
+        visible: root.draggingStep
+        width: 300
+        height: 38
+        x: Math.max(6, Math.min(root.width - width - 6, root.dragMouseX + 16))
+        y: Math.max(6, Math.min(root.height - height - 6, root.dragMouseY + 16))
+        color: HusTheme.Primary.colorBgContainer
+        radius: 6
+        border.color: HusTheme.Primary.colorBorder
+        border.width: 1
+        z: 1000
+        HusText {
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            verticalAlignment: Text.AlignVCenter
+            text: root.dragGhostText
+            color: HusTheme.Primary.colorTextPrimary
+            font.pixelSize: 12
+            elide: Text.ElideRight
+        }
+    }
+
+    HusModal {
+        id: recordConfirm
+        modal: true
+        title: "开始录制宏"
+        description: "录制会清空当前编辑中的步骤（不会立即写入设备）。继续？"
+        confirmText: "清空并开始"
+        cancelText: "取消"
+        onConfirm: { root.doBeginRecord(); close(); }
+        onCancel: close()
+    }
+}

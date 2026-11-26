@@ -1,0 +1,11 @@
+# LibreLions runtime dependencies (GUI)
+# The CLI (n68.py) only needs the Python standard library.
+#
+# Note: pyhuskarui declares a dependency on the PySide6 meta-package,
+# which would install the full PySide6 (Addons/WebEngine).
+# If you only want Essentials, run install.bat instead (installs pyhuskarui with --no-deps).
+PySide6-Essentials>=6.11
+pyhuskarui>=0.7.0
+loguru>=0.7
+colorama>=0.4; sys_platform == "win32"
+win32-setctime>=1.2; sys_platform == "win32"

@@ -1,0 +1,27 @@
+# ---- local-only reverse-engineering / device data (never publish) ----
+/archive/
+/backups/
+/captures/
+
+# local calibration & restore artifacts
+*.bin
+pre-cal-*.json
+pre-restore-*.json
+.cal-session.json
+
+# optional local product image (not covered by project license)
+assets/nano68-official.*
+!assets/README.md
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# os / editor junk
+Thumbs.db
+.DS_Store
+*.tmp
+.tmp*

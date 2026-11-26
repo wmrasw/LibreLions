@@ -1,0 +1,2473 @@
+"""NANO68 control center - PySide6 backend bridging QML <-> n68.py driver."""
+from __future__ import annotations
+
+import glob
+import inspect
+import json
+import os
+import shutil
+import sys
+import time
+import uuid
+
+from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, Property, QTimer, QUrl, Signal, Slot
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+import n68  # noqa: E402
+from .ui_settings import load_theme_mode, save_theme_mode  # noqa: E402
+
+DEFAULT_DEVICE_NAME = "MADLIONS Nano 68"
+LAYOUT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "layout.json")
+try:
+    with open(LAYOUT_PATH, encoding="utf-8") as _fh:
+        LAYOUT = json.load(_fh)
+except OSError:
+    LAYOUT = {"boardW": 16, "boardH": 5, "keys": [], "display": {}}
+
+
+FACTORY_FN_TOKEN = "fn:" + n68.FN_FUNCS[0x08]
+
+
+def _is_factory_reset_token(token) -> bool:
+    text = str(token).strip()
+    return text == FACTORY_FN_TOKEN or text == "fn:恢复出厂"
+
+
+def _entry_token(token: str, allow_factory_fn: bool = False) -> bytes:
+    """Build a 3-byte keymap entry from a picker token."""
+    token = token.strip()
+    if token == "NONE":
+        return bytes([0xFF, 0x00, 0x00])
+    if token.startswith("media:"):
+        name = token[6:]
+        usage = n68.MEDIA_KEYS.get(name)
+        if usage is None:
+            raise ValueError("unknown media key: " + name)
+        return bytes([0x30, usage & 0xFF, (usage >> 8) & 0xFF])
+    if token.startswith("mouse:"):
+        name = token[6:]
+        pair = n68.MOUSE_KEYS.get(name)
+        if pair is None:
+            raise ValueError("unknown mouse key: " + name)
+        return bytes([0x20, pair[0] & 0xFF, pair[1] & 0xFF])
+    if token.startswith("macro:"):
+        try:
+            number = int(token[6:])
+        except ValueError:
+            raise ValueError("invalid macro token: " + token)
+        if not (1 <= number <= 10):
+            raise ValueError("macro number must be 1..10")
+        return bytes([0x70, number - 1, 0x00])
+    if token.startswith("fn:"):
+        name = token[3:]
+        if name in ("FN1", "FN2", "FN3"):
+            return bytes([0xF0, 0xFF, int(name[-1])])
+        if name == "Layer0":
+            return bytes([0xF0, 0xFE, 0x00])
+        rev = {v: k for k, v in n68.FN_FUNCS.items()}
+        code = rev.get(name)
+        if code is None:
+            raise ValueError("unknown fn: " + name)
+        if code == 0x08 and not allow_factory_fn:
+            raise ValueError("长按恢复出厂是危险绑定，需要二次确认")
+        return bytes([0xF0, code & 0xFF, 0x00])
+    try:
+        return n68.action_bytes(token)
+    except SystemExit as exc:
+        raise ValueError(str(exc))
+
+
+FN_SHORT = {
+    0x02: "锁Win", 0x03: "换WASD", 0x04: "Win模式", 0x05: "Mac模式",
+    0x06: "Win/Mac", 0x08: "恢复出厂", 0x10: "侧灯亮+", 0x11: "侧灯亮-",
+    0x12: "侧灯速+", 0x13: "侧灯速-", 0x14: "侧灯模+", 0x15: "侧灯模-",
+    0x16: "侧灯色+", 0x17: "侧灯色-", 0x2E: "灯效+", 0x2F: "灯效-",
+    0x30: "灯效循环", 0x32: "亮度+", 0x33: "亮度-", 0x35: "关背光",
+    0x36: "速度+", 0x37: "速度-", 0x3C: "色相+", 0x3D: "色相-",
+    0xFE: "点按切层", 0xFF: "按住FN", 0xA0: "6键无冲", 0xA1: "特殊组合",
+}
+FN_CODE_BY_NAME = {name: code for code, name in n68.FN_FUNCS.items()}
+MEDIA_SHORT = {
+    "brightness_up": "亮度+", "brightness_down": "亮度-", "media_player": "播放器",
+    "stop": "停止", "play_pause": "播放暂停", "prev": "上一首", "next": "下一首",
+    "mute": "静音", "vol_down": "音量-", "vol_up": "音量+", "mail": "邮件",
+    "home": "主页", "search": "搜索", "refresh": "刷新", "favorite": "收藏",
+    "web_stop": "网页停止", "web_forward": "前进", "web_back": "后退",
+    "calculator": "计算器", "my_computer": "我的电脑",
+}
+MOUSE_SHORT = {"left": "左键", "right": "右键", "middle": "中键",
+               "back": "后退", "forward": "前进"}
+
+def _key_options():
+    out = []
+
+    def add(label, token, group, short=None):
+        out.append({"label": label, "short": short or label, "token": token, "group": group})
+
+    for ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+        add(ch, ch, "字母")
+    for ch in "0123456789":
+        add(ch, ch, "数字")
+    special = [
+        ("Esc", "ESCAPE", "Esc"), ("Tab", "TAB", "Tab"), ("Caps", "CAPSLOCK", "Caps"),
+        ("Enter", "ENTER", "Enter"), ("Backspace", "BSPACE", "Bsp"),
+        ("Delete", "DELETE", "Del"), ("Insert", "INSERT", "Ins"),
+        ("Home", "HOME", "Home"), ("End", "END", "End"),
+        ("PgUp", "PGUP", "PgUp"), ("PgDn", "PGDOWN", "PgDn"),
+        ("Left", "LEFT", "←"), ("Right", "RIGHT", "→"),
+        ("Up", "UP", "↑"), ("Down", "DOWN", "↓"),
+        ("Space", "SPACE", "Space"), ("Minus", "MINUS", "-"),
+        ("Equal", "EQUAL", "="), ("[", "LBRACKET", "["),
+        ("]", "RBRACKET", "]"), (chr(92), "BSLASH", chr(92)),
+        (";", "SCOLON", ";"), ("'", "QUOTE", "'"),
+        (",", "COMMA", ","), (".", "DOT", "."),
+        ("/", "SLASH", "/"), ("Grave", "GRAVE", chr(96)),
+    ]
+    for label, tok, short in special:
+        add(label, tok, "功能", short)
+    for i in range(1, 13):
+        add("F%d" % i, "F%d" % i, "功能键")
+    for label, tok, short in [
+        ("LCtrl", "LCTRL", "LCtrl"), ("LShift", "LSHIFT", "LShift"),
+        ("LAlt", "LALT", "LAlt"), ("LWin", "LWIN", "LWin"),
+        ("RCtrl", "RCTRL", "RCtrl"), ("RShift", "RSHIFT", "RShift"),
+        ("RAlt", "RALT", "RAlt"), ("RWin", "RWIN", "RWin"),
+    ]:
+        add(label, tok, "修饰键", short)
+
+    media = [
+        ("亮度+", "brightness_up", "亮度+"), ("亮度-", "brightness_down", "亮度-"),
+        ("播放器", "media_player", "播放器"), ("停止播放", "stop", "停止"),
+        ("播放/暂停", "play_pause", "播放暂停"), ("上一首", "prev", "上一首"),
+        ("下一首", "next", "下一首"), ("静音", "mute", "静音"),
+        ("音量-", "vol_down", "音量-"), ("音量+", "vol_up", "音量+"),
+        ("邮件", "mail", "邮件"), ("主页", "home", "主页"),
+        ("搜索", "search", "搜索"), ("刷新", "refresh", "刷新"),
+        ("收藏夹", "favorite", "收藏"), ("网页停止", "web_stop", "网页停止"),
+        ("网页前进", "web_forward", "前进"), ("网页后退", "web_back", "后退"),
+        ("计算器", "calculator", "计算器"), ("我的电脑", "my_computer", "我的电脑"),
+    ]
+    for label, key, short in media:
+        add(label, "media:" + key, "系统", short)
+    for label, key in [("左键", "left"), ("右键", "right"), ("中键", "middle"),
+                       ("后退", "back"), ("前进", "forward")]:
+        add(label, "mouse:" + key, "系统", label)
+
+    light_fn = {0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
+                0x2E, 0x2F, 0x30, 0x32, 0x33, 0x35, 0x36, 0x37, 0x3C, 0x3D}
+    ext_fn = {0x02, 0x03, 0x04, 0x05, 0x06, 0x08, 0xFE, 0xFF, 0xA0, 0xA1}
+    for code, name in n68.FN_FUNCS.items():
+        if code in (0xFE, 0xFF):
+            continue
+        group = "灯效" if code in light_fn else ("扩展" if code in ext_fn else "系统")
+        add(name, "fn:" + name, group, FN_SHORT.get(code, name))
+    add("FN1", "fn:FN1", "扩展", "FN1")
+    add("FN2", "fn:FN2", "扩展", "FN2")
+    add("FN3", "fn:FN3", "扩展", "FN3")
+    add("切普通层", "fn:Layer0", "扩展", "切普通层")
+
+    for number in range(1, 11):
+        add("M%d" % number, "macro:%d" % number, "宏", "M%d" % number)
+    add("重置（无功能）", "NONE", "扩展", "Reset")
+    return out
+
+
+_LABEL_SHORT = {
+    "ESCAPE": "Esc", "BSPACE": "Bsp", "DELETE": "Del", "TAB": "Tab",
+    "CAPSLOCK": "Caps", "ENTER": "Enter", "PGUP": "PgUp", "PGDOWN": "PgDn",
+    "HOME": "Home", "END": "End", "INSERT": "Ins", "MINUS": "-", "EQUAL": "=",
+    "LBRACKET": "[", "RBRACKET": "]", "BSLASH": chr(92), "SCOLON": ";",
+    "QUOTE": "'", "COMMA": ",", "DOT": ".", "SLASH": "/", "GRAVE": chr(96),
+    "SPACE": "Space", "LEFT": chr(8592), "RIGHT": chr(8594), "UP": chr(8593),
+    "DOWN": chr(8595), "LCtrl": "Ctrl", "RCtrl": "Ctrl", "LShift": "Shift",
+    "RShift": "Shift", "LAlt": "Alt", "RAlt": "Alt", "LWin": "Win", "RWin": "Win",
+}
+
+
+def _short_label(label: str) -> str:
+    if label.startswith("fn:"):
+        name = label[3:]
+        if name in ("FN1", "FN2", "FN3"):
+            return name
+        if name == "Layer0":
+            return "切普通层"
+        code = FN_CODE_BY_NAME.get(name)
+        if code is not None:
+            return FN_SHORT.get(code, "Fn")
+        return "Fn"
+    if label.startswith("media:"):
+        return MEDIA_SHORT.get(label[6:], label[6:])
+    if label.startswith("mouse:"):
+        return MOUSE_SHORT.get(label[6:], label[6:])
+    if label.startswith("macro:"):
+        return label[6:]
+    for prefix in ("DKS", "TGL", "MT", "RS", "SOCD", "OKS"):
+        if label.startswith(prefix + "("):
+            return prefix
+    return _LABEL_SHORT.get(label, label)
+
+
+def _map_layout(km0, layers):
+    """Resolve physical layout keys to matrix indices by matching layer-0 labels."""
+    used = {}
+    for i, e in enumerate(km0):
+        if e["type"] in (0x00, 0xFF):
+            continue
+        used[i] = e
+    by_label = {}
+    fn_slots = []
+    for i, e in used.items():
+        if e["type"] == 0xF0:
+            fn_slots.append(i)
+            continue
+        try:
+            label = n68._entry_label(e)
+        except Exception:
+            continue
+        by_label.setdefault(label, []).append(i)
+    out = []
+    taken = set()
+    display = LAYOUT.get("display", {})
+    for entry in LAYOUT.get("keys", []):
+        match, x, y, w = entry
+        cands = fn_slots if match == "@FN" else by_label.get(match, [])
+        cands = [c for c in cands if c not in taken]
+        idx = cands[0] if cands else -1
+        if idx >= 0:
+            taken.add(idx)
+        labels = []
+        for layer in layers:
+            if 0 <= idx < len(layer):
+                try:
+                    labels.append(_short_label(n68._entry_label(layer[idx])))
+                except Exception:
+                    labels.append("-")
+            else:
+                labels.append("-")
+        out.append({
+            "match": match,
+            "display": display.get(match, match),
+            "x": x, "y": y, "w": w,
+            "idx": idx,
+            "labels": labels,
+        })
+    return out
+
+
+MODE_NAMES = ["自定义", "光谱循环", "阶梯", "静态", "呼吸", "百花", "波浪", "上下波浪",
+              "喷泉", "银河", "旋转", "潮汐", "海浪", "涟漪", "常亮涟漪", "单点", "宫格",
+              "钢琴", "流光", "落雨", "星光", "烟花", "波带", "熄灭灯效"]
+SIDE_NAMES = ["波浪", "光谱循环", "常亮", "呼吸", "熄灭灯效"]
+RATE_ITEMS = [("8K", 1), ("4K", 2), ("2K", 3), ("1K", 4)]
+SHAFT_INFO = {
+    1: ("磁白轴", 4.0),
+    2: ("磁玉轴", 3.3),
+    3: ("万磁轴", 3.3),
+    4: ("封底磁银轴", 3.7),
+    5: ("磁玉轴Pro", 3.3),
+    6: ("磁皇轴", 3.4),
+    7: ("天王轴", 3.4),
+    8: ("禾金磁王轴", 3.4),
+    9: ("磁玉电竞Pro轴", 3.4),
+    10: ("万磁Gaming", 3.4),
+    11: ("万磁王轴", 3.4),
+    12: ("磁神轴", 3.4),
+    13: ("幻神轴", 3.4),
+    14: ("极光磁轴", 3.4),
+}
+
+DEBOUNCE_ITEMS = [("Low", 0), ("Middle", 1), ("High", 2)]
+
+
+def _mode_name(v: int) -> str:
+    if v == 0xFF:
+        return "熄灭灯效"
+    if 0 <= v < len(MODE_NAMES) - 1:
+        return MODE_NAMES[v]
+    return "未知(%d)" % v
+
+
+def _side_name(v: int) -> str:
+    return SIDE_NAMES[v] if 0 <= v < len(SIDE_NAMES) else "未知(%d)" % v
+
+
+def _cal_restore_target(current: bytes, snapshot: bytes) -> bytes:
+    """Restore only the two fields changed at calibration start: debugMode bit + brightness."""
+    target = bytearray(current)
+    target[7] = (target[7] & ~0x08) | (snapshot[7] & 0x08)
+    target[9] = snapshot[9]
+    return bytes(target)
+
+
+ADV_KIND = {0x90: "dks", 0x91: "tgl", 0x92: "mt", 0x93: "rs", 0x94: "socd", 0x95: "oks", 0x70: "macro", 0xF0: "fn", 0x10: "key"}
+
+
+def _action_label(b3) -> str:
+    try:
+        return n68.decode_action(bytes(b3))
+    except Exception:
+        return "?"
+
+
+def _adv_binding(entry, layer_entries, identity_entries, dsk, mt, tgl, travel=None, key_index=-1):
+    if not entry:
+        return {"kind": "none"}
+    t = entry.get("type", 0xFF)
+    if t == 0x90:
+        slot = entry.get("code", 0) & 0xFF
+        blk = bytes(dsk[slot * 24:slot * 24 + 24])
+        if len(blk) < 24:
+            return {"kind": "dks", "slot": slot, "depths": [], "actions": [], "masks": []}
+        return {"kind": "dks", "slot": slot, "depths": list(blk[0:4]),
+                "actions": [_action_label(blk[4 + 5 * i:7 + 5 * i]) for i in range(4)],
+                "masks": [blk[7 + 5 * i] | (blk[8 + 5 * i] << 8) for i in range(4)]}
+    if t == 0x91:
+        slot = entry.get("code", 0) & 0xFF
+        return {"kind": "tgl", "slot": slot, "target": _action_label(tgl[slot * 3:slot * 3 + 3])}
+    if t == 0x92:
+        slot = entry.get("code", 0) & 0xFF
+        blk = bytes(mt[slot * 6:slot * 6 + 6])
+        return {"kind": "mt", "slot": slot, "delay": (entry.get("code1", 0) & 0xFF) * 10,
+                "tap": _action_label(blk[0:3]), "hold": _action_label(blk[3:6])}
+    if t in (0x93, 0x94, 0x95):
+        partner = entry.get("code1", 0)
+        if 0 <= partner < len(identity_entries):
+            label = n68._entry_label(identity_entries[partner])
+        elif 0 <= partner < len(layer_entries):
+            label = n68._entry_label(layer_entries[partner])
+        else:
+            label = "?"
+        result = {"kind": ADV_KIND[t], "slot": entry.get("code", 0), "partner": partner,
+                  "partnerLabel": label}
+        if t == 0x94:
+            priority = 0
+            if travel and 0 <= key_index < len(travel) and travel[key_index]:
+                priority = int(travel[key_index].get("socd_priority", 0) or 0)
+            result["socdPriority"] = priority
+            result["socdMode"] = {0: "last", 1: "key1", 2: "key2", 3: "neutral"}.get(priority, "last")
+        return result
+    if t == 0x70:
+        return {"kind": "macro", "number": (entry.get("code", 0) & 0xFF) + 1}
+    return {"kind": ADV_KIND.get(t, "other"), "label": n68._entry_label(entry)}
+
+
+def _free_slots(blob, size, total=32):
+    return [i for i in range(total) if not any(blob[i * size:(i + 1) * size])]
+
+
+def _slot_usage(blob, size, total=32):
+    return sum(1 for i in range(total) if any(blob[i * size:(i + 1) * size]))
+
+
+def _depth_raw(mm) -> int:
+    raw = int(round(float(mm) * 10))
+    if not (0 <= raw <= 255):
+        raise ValueError("深度 %.2fmm 超出范围（0-25.5mm）" % float(mm))
+    return raw
+
+
+def _device_store_path() -> str:
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    return os.path.join(base, "LibreLions", "devices.json")
+
+
+def _load_device_names() -> dict:
+    try:
+        with open(_device_store_path(), encoding="utf-8") as fh:
+            raw = json.load(fh)
+        devices = raw.get("devices") if isinstance(raw, dict) else None
+        if not isinstance(devices, dict):
+            return {}
+        out = {}
+        for uid, item in devices.items():
+            if isinstance(item, dict) and isinstance(item.get("name"), str):
+                out[str(uid)] = item["name"]
+            elif isinstance(item, str):
+                out[str(uid)] = item
+        return out
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def _save_device_names(names: dict) -> None:
+    path = _device_store_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    payload = {"version": 1, "devices": {uid: {"name": name} for uid, name in names.items()}}
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def _local_path(value) -> str:
+    text = str(value or "")
+    if text.startswith("file:"):
+        return QUrl(text).toLocalFile()
+    return text
+
+
+def _profiles_root() -> str:
+    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    return os.path.join(base, "LibreLions", "profiles")
+
+
+def _profiles_dir(uid: str) -> str:
+    key = __import__("hashlib").sha1((uid or "").encode("utf-8")).hexdigest()[:16]
+    return os.path.join(_profiles_root(), key)
+
+
+def _read_active_profile(dirpath: str) -> str:
+    try:
+        with open(os.path.join(dirpath, "_active.json"), encoding="utf-8") as fh:
+            return str(json.load(fh).get("active", ""))
+    except (OSError, ValueError, TypeError):
+        return ""
+
+
+def _write_active_profile(dirpath: str, profile_id: str) -> None:
+    os.makedirs(dirpath, exist_ok=True)
+    with open(os.path.join(dirpath, "_active.json"), "w", encoding="utf-8") as fh:
+        json.dump({"active": profile_id}, fh)
+
+
+def _profile_meta(raw: dict, filename: str) -> dict:
+    meta = raw.get("_profile") if isinstance(raw, dict) else None
+    if not isinstance(meta, dict):
+        meta = {}
+    return {
+        "id": str(meta.get("id") or os.path.splitext(filename)[0]),
+        "name": str(meta.get("name") or os.path.splitext(filename)[0]),
+        "created": str(meta.get("created_at") or ""),
+        "updated": str(meta.get("updated_at") or ""),
+    }
+
+
+class Backend(QObject):
+    updated = Signal()
+    messageChanged = Signal()
+    calLive = Signal(int, float, int)
+    calKeyState = Signal(int, int)
+    calMonitorChanged = Signal(bool)
+    calCalibratingChanged = Signal(bool)
+    macroRecordingChanged = Signal(bool)
+    macroRecordStep = Signal(int, int, int, str)
+    busyChanged = Signal()
+    busyTextChanged = Signal()
+    deviceNameChanged = Signal()
+    deviceIdChanged = Signal()
+    deviceSeenChanged = Signal()
+    deviceLost = Signal()
+    profilesChanged = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._message = ""
+        self._info: dict = {}
+        self._cal_snapshot = None
+        self._cal_snapshot_path = None
+        self._cal_keymap: dict = {}
+        self._mon_hid = None
+        self._mon_timer = None
+        self._mon_last: dict = {}
+        self._mon_func_snapshot = None
+        self._mon_active = False
+        self._calibrating = False
+        self._cal_key_state: dict = {}
+        self._cal_full_mm = 3.2
+        self._recording = False
+        self._rec_steps: list = []
+        self._rec_key_state: dict = {}
+        self._rec_last_t = 0.0
+        self._cal_bar_zero_mm = 0.2
+        self._cal_bar_timeout_s = 1.2
+        self._mon_depth: dict = {}
+        self._busy = False
+        self._busy_text = "正在与设备通信…"
+        self._device_uid = ""
+        self._device_serial = ""
+        self._device_name = DEFAULT_DEVICE_NAME
+        self._device_names = _load_device_names()
+        self._device_seen = False
+        self._device_path = ""
+        self._missing_polls = 0
+        self._device_lost_notified = False
+        self._home_polling = False
+        self._current_config_fp = ""
+        try:
+            n68.migrate_legacy_pre_restore()
+            n68.prune_pre_restore()
+        except Exception:  # noqa: BLE001
+            pass
+        self._busy_depth = 0
+        self._busy_since = 0.0
+        self._busy_hide_timer = QTimer(self)
+        self._busy_hide_timer.setSingleShot(True)
+        self._busy_hide_timer.timeout.connect(self._hide_busy)
+        n68.set_io_observer(self._on_io)
+        self._presence_timer = QTimer(self)
+        self._presence_timer.setInterval(2500)
+        self._presence_timer.timeout.connect(self._check_device_presence)
+        self._presence_timer.start()
+        self._home_scan_timer = QTimer(self)
+        self._home_scan_timer.setInterval(5000)
+        self._home_scan_timer.timeout.connect(self._check_home_arrival)
+
+    # ---------------- message ----------------
+    @Property(str, notify=messageChanged)
+    def message(self) -> str:
+        return self._message
+
+    @Property(bool, notify=busyChanged)
+    def busy(self) -> bool:
+        return self._busy
+
+    @Property(str, notify=busyTextChanged)
+    def busyText(self) -> str:
+        return self._busy_text
+
+    @Property(str, notify=deviceNameChanged)
+    def deviceName(self) -> str:
+        return self._device_name
+
+    @Property(str, notify=deviceIdChanged)
+    def deviceId(self) -> str:
+        return self._device_uid
+
+    @Property(bool, notify=deviceSeenChanged)
+    def deviceSeenThisSession(self) -> bool:
+        return self._device_seen
+
+    def _mark_device_seen(self) -> None:
+        if self._device_seen:
+            return
+        self._device_seen = True
+        self._missing_polls = 0
+        self._device_lost_notified = False
+        self.deviceSeenChanged.emit()
+
+    def _check_device_presence(self) -> None:
+        if self._busy or not self._info.get("ok"):
+            return
+        try:
+            present = n68.is_device_present(self._device_path)
+        except Exception:
+            return
+        if present:
+            self._missing_polls = 0
+            self._device_lost_notified = False
+            return
+        self._missing_polls += 1
+        if self._missing_polls < 2 or self._device_lost_notified:
+            return
+        self._device_lost_notified = True
+        self._missing_polls = 0
+        self._current_config_fp = ""
+        self._info = {"ok": False, "error": "device disconnected"}
+        self.updated.emit()
+        self.deviceLost.emit()
+
+    @Slot(bool)
+    def setHomePolling(self, enabled) -> None:
+        enabled = bool(enabled)
+        if enabled == self._home_polling:
+            return
+        self._home_polling = enabled
+        if enabled:
+            self._home_scan_timer.start()
+        else:
+            self._home_scan_timer.stop()
+
+    def _check_home_arrival(self) -> None:
+        if not self._home_polling or self._busy or self._info.get("ok"):
+            return
+        try:
+            if not n68.is_device_present(""):
+                return
+        except Exception:
+            return
+        try:
+            self._info = self._read_state()
+            self.updated.emit()
+            self._say("已连接 NANO68（固件 %s）" % self._info.get("version"))
+        except Exception as exc:  # noqa: BLE001
+            self._info = {"ok": False, "error": str(exc)}
+            self.updated.emit()
+
+    def _apply_device_identity(self, uid: str, serial: str) -> None:
+        if not uid:
+            return
+        changed_id = uid != self._device_uid
+        self._device_uid = uid
+        self._device_serial = serial or ""
+        name = self._device_names.get(uid, DEFAULT_DEVICE_NAME)
+        changed_name = name != self._device_name
+        self._device_name = name
+        if changed_id:
+            self.deviceIdChanged.emit()
+        if changed_name:
+            self.deviceNameChanged.emit()
+
+    @Slot()
+    def dismissDisconnectedDevice(self) -> None:
+        if self._device_seen:
+            self._device_seen = False
+            self.deviceSeenChanged.emit()
+
+    @Slot(str, result="QVariantMap")
+    def renameDevice(self, name) -> dict:
+        if not self._device_uid:
+            return {"ok": False, "message": "设备未连接"}
+        text = str(name).strip()
+        if not text:
+            return {"ok": False, "message": "名称不能为空"}
+        if len(text) > 64:
+            return {"ok": False, "message": "名称最多 64 个字符"}
+        self._device_names[self._device_uid] = text
+        try:
+            _save_device_names(self._device_names)
+        except OSError as exc:
+            return {"ok": False, "message": "保存名称失败：%s" % exc}
+        self._device_name = text
+        self.deviceNameChanged.emit()
+        self._say("设备名称已更新")
+        return {"ok": True, "name": text}
+
+    @Slot(result="QVariantMap")
+    def resetDeviceName(self) -> dict:
+        if not self._device_uid:
+            return {"ok": False, "message": "设备未连接"}
+        self._device_names.pop(self._device_uid, None)
+        try:
+            _save_device_names(self._device_names)
+        except OSError as exc:
+            return {"ok": False, "message": "保存名称失败：%s" % exc}
+        self._device_name = DEFAULT_DEVICE_NAME
+        self.deviceNameChanged.emit()
+        self._say("设备名称已恢复默认")
+        return {"ok": True, "name": DEFAULT_DEVICE_NAME}
+
+    def _action_label(self) -> str:
+        frame = inspect.currentframe()
+        skip = {"_on_io", "_action_label"}
+        while frame is not None:
+            if os.path.abspath(frame.f_code.co_filename) == os.path.abspath(__file__):
+                name = frame.f_code.co_name
+                if name not in skip:
+                    action = name.lstrip("_")
+                    if action in ("backup",):
+                        return "正在备份配置…"
+                    if action in ("restore",):
+                        return "正在还原配置…"
+                    if action == "refresh" or action.startswith("read"):
+                        return "正在读取设备配置…"
+                    if action.startswith("cal") or "Monitor" in action:
+                        return "正在校准 / 实时上报…"
+                    if action.startswith(("set", "apply", "bind", "reset", "fill", "write", "clear")):
+                        return "正在应用修改…"
+                    break
+            frame = frame.f_back
+        return "正在与设备通信…"
+
+    def _quick_read(self) -> bool:
+        """Targeted key reads should not flash the full-screen busy mask."""
+        frame = inspect.currentframe()
+        while frame is not None:
+            if os.path.abspath(frame.f_code.co_filename) == os.path.abspath(__file__):
+                if frame.f_code.co_name == "readAdvancedKey":
+                    return True
+            frame = frame.f_back
+        return False
+
+    def _on_io(self, active: bool) -> None:
+        if active:
+            if self._quick_read():
+                return
+            self._busy_depth += 1
+            if self._busy_depth == 1:
+                self._busy_text = self._action_label()
+                self._busy = True
+                self._busy_since = time.monotonic()
+                self.busyChanged.emit()
+                self.busyTextChanged.emit()
+                if QCoreApplication.instance() is not None:
+                    QCoreApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
+            self._busy_hide_timer.stop()
+        else:
+            if self._busy_depth > 0:
+                self._busy_depth -= 1
+            if self._busy_depth == 0:
+                self._busy_hide_timer.start(260)
+
+    def _hide_busy(self) -> None:
+        if self._busy_depth == 0 and self._busy:
+            elapsed = time.monotonic() - self._busy_since
+            if elapsed < 0.5:
+                self._busy_hide_timer.start(max(20, int((0.5 - elapsed) * 1000) + 20))
+                return
+            self._busy = False
+            self.busyChanged.emit()
+
+    def _say(self, text: str) -> None:
+        self._message = text
+        self.messageChanged.emit()
+
+    def _refresh_after_write(self) -> None:
+        self._info = self._read_state()
+        self.updated.emit()
+
+    @Slot()
+    def clearMessage(self) -> None:
+        self._say("")
+
+    @Slot(result=str)
+    def suggestBackupPath(self) -> str:
+        return "backup-%s.json" % time.strftime("%Y%m%d-%H%M%S")
+
+    # ---------------- helpers ----------------
+    @Slot(result="QVariantList")
+    def modeNames(self):
+        return MODE_NAMES
+
+    @Slot(result="QVariantList")
+    def sideNames(self):
+        return SIDE_NAMES
+
+    @Slot(result="QVariantList")
+    def rateItems(self):
+        return [{"label": n, "value": v} for n, v in RATE_ITEMS]
+
+    @Slot(result="QVariantList")
+    def debounceItems(self):
+        return [{"label": n, "value": v} for n, v in DEBOUNCE_ITEMS]
+
+    def _read_state(self) -> dict:
+        with n68.Nano68() as kb:
+            kb.start()
+            info = kb.get_info() or {}
+            self._apply_device_identity(getattr(kb, "device_uid", ""),
+                                        getattr(kb, "device_serial", ""))
+            self._device_path = getattr(kb.hid, "path", "")
+            kb_func = kb.get_func()
+            kb_travel_raw = kb.get_travel_raw()
+            func = n68.parse_func(kb_func)
+            travel = n68.parse_travel(kb_travel_raw)
+            layer_raw = [kb.get_keymap_raw(layer) for layer in range(4)]
+            default_raw = kb.get_default_keys_raw(0)
+            dsk = kb.get_dsk()
+            mt = kb.get_mt()
+            tgl = kb.get_tgl()
+            perkey_raw = kb.get_perkey_light()
+            app_reply = kb.xfer(n68.CMD["get_app"], 0, 0x38, 0x1F4)
+            app_raw = app_reply["data"] if app_reply else b""
+            macro_raw = kb.read_chunks(n68.CMD["get_macro"], 0, 0x400)
+            kb.stop()
+        self._cal_keymap = {}
+        for idx in range(128):
+            e = layer_raw[0][3 * idx:3 * idx + 3]
+            if len(e) == 3 and e[0] != 0xFF:
+                self._cal_keymap.setdefault((e[0], e[1], e[2]), idx)
+        for idx in range(128):
+            e = default_raw[3 * idx:3 * idx + 3]
+            if len(e) == 3 and e[0] != 0xFF:
+                self._cal_keymap.setdefault((e[0], e[1], e[2]), idx)
+        layers = [n68.decode_keymap(raw) for raw in layer_raw]
+        km = layers[0]
+        identity = n68.decode_keymap(default_raw)
+        layout = _map_layout(identity, layers)
+        for item in layout:
+            idx = item["idx"]
+            adv = []
+            for li in range(4):
+                e = layers[li][idx] if 0 <= idx < len(layers[li]) else None
+                adv.append(_adv_binding(e, layers[li], identity, dsk, mt, tgl, travel, idx))
+            item["adv"] = adv
+        slots = {
+            "mt": {"used": _slot_usage(mt, 6), "total": 32},
+            "dks": {"used": _slot_usage(dsk, 24), "total": 32},
+            "tgl": {"used": _slot_usage(tgl, 3), "total": 32},
+        }
+
+        keys = []
+        for i, e in enumerate(travel):
+            if not e or not (e.get("point_raw") or e.get("shaft_type")):
+                continue
+            if i < len(km) and km[i].get("type") in (0x00, 0xFF):
+                continue
+            label = "-"
+            if i < len(km):
+                try:
+                    label = n68._entry_label(km[i])
+                except Exception:
+                    label = "-"
+            keys.append({
+                "index": i,
+                "name": label,
+                "act": round(e.get("actuation_mm", 0), 2),
+                "prt": round(e.get("press_rt_mm", 0), 2),
+                "rrt": round(e.get("release_rt_mm", 0), 2),
+                "pdz": round(e.get("press_deadzone_raw", 0) / 100.0, 2),
+                "rdz": round(e.get("release_deadzone_raw", 0) / 100.0, 2),
+                "shaft": e.get("shaft_type", 0),
+                "shaftName": SHAFT_INFO.get(e.get("shaft_type", 0), ("未知", 4.0))[0],
+                "shaftTotal": SHAFT_INFO.get(e.get("shaft_type", 0), ("未知", 4.0))[1],
+                "trigger_type": e.get("trigger_type", 0),
+            })
+        try:
+            self._current_config_fp = n68.config_fingerprint({
+                "func": bytes(kb_func),
+                "app": bytes(app_raw),
+                "travel": bytes(kb_travel_raw),
+                "keymap_layers": [bytes(x) for x in layer_raw],
+                "macro": bytes(macro_raw),
+                "dsk": bytes(dsk), "mt": bytes(mt), "tgl": bytes(tgl),
+                "light": bytes(perkey_raw),
+            })
+        except Exception:
+            self._current_config_fp = ""
+        color = func.get("color") or [114, 46, 209]
+        side = func.get("sidelightColor") or [255, 0, 0]
+        self._mark_device_seen()
+        return {
+            "ok": True,
+            "version": info.get("version") or "?",
+            "build": info.get("build") or "?",
+            "rate": func.get("reportRates", 0),
+            "rateName": n68.RATE_NAMES.get(func.get("reportRates"), "?"),
+            "debounce": func.get("antiShakeRating", 0),
+            "debounceName": n68.DEBOUNCE_NAMES.get(func.get("antiShakeRating"), "?"),
+            "bottomOptimize": bool(func.get("alwaysTriggeredWhenItHitsBottom", 0)),
+            "mode": func.get("mode", 0),
+            "modeName": _mode_name(func.get("mode", 0)),
+            "brightness": func.get("brightness", 60),
+            "speed": func.get("speed", 2),
+            "color": list(color),
+            "fullColor": bool(func.get("colorMark", 0)),
+            "sideMode": func.get("sidelightMode", 4),
+            "sideName": _side_name(func.get("sidelightMode", 4)),
+            "sideBrightness": func.get("sidelightBrightness", 60),
+            "sideSpeed": func.get("sidelightSpeed", 4),
+            "sideColor": list(side),
+            "sideFullColor": bool(func.get("sidelightColorMark", 0)),
+            "keys": keys,
+            "perkey": [[perkey_raw[i], perkey_raw[i + 1], perkey_raw[i + 2]]
+                       for i in range(0, len(perkey_raw) - 2, 3)],
+            "layout": layout,
+            "boardW": LAYOUT.get("boardW", 16),
+            "boardH": LAYOUT.get("boardH", 5),
+            "layerNames": ["普通层", "FN1", "FN2(Mac)", "FN3"],
+            "slots": slots,
+            "modes": MODE_NAMES,
+            "sideNames": SIDE_NAMES,
+        }
+
+    # ---------------- public slots ----------------
+    @Slot(result="QVariantMap")
+    def current(self) -> dict:
+        return self._info or {"ok": False}
+
+    # ---------------- local profiles (computer-side only) ----------------
+    @Slot(result="QVariantList")
+    def profileList(self):
+        if not self._device_uid:
+            return []
+        dirpath = _profiles_dir(self._device_uid)
+        stored_active = _read_active_profile(dirpath)
+        items = []
+        active_seen = False
+        for path in sorted(glob.glob(os.path.join(dirpath, "*.json"))):
+            name = os.path.basename(path)
+            if name.startswith("_"):
+                continue
+            try:
+                with open(path, encoding="utf-8") as fh:
+                    raw = json.load(fh)
+                meta = _profile_meta(raw, name)
+                data, _ = n68.load_dump(path)
+                fp = n68.config_fingerprint(data)
+            except (OSError, ValueError, TypeError, SystemExit):
+                continue
+            if self._current_config_fp:
+                active = bool(fp == self._current_config_fp and not active_seen)
+            else:
+                active = bool(stored_active and meta["id"] == stored_active)
+            if active:
+                active_seen = True
+            meta["active"] = active
+            items.append(meta)
+        items.sort(key=lambda item: (item.get("created", ""), item.get("name", "")))
+        return items
+
+    @Slot(str, result="QVariantMap")
+    def createProfile(self, name) -> dict:
+        if not self._device_uid:
+            return {"ok": False, "message": "设备未连接"}
+        text = str(name or "").strip()
+        if not text:
+            return {"ok": False, "message": "配置名称不能为空"}
+        if len(text) > 64:
+            return {"ok": False, "message": "名称最多 64 个字符"}
+        try:
+            with n68.Nano68() as kb:
+                kb.start()
+                info = kb.get_info() or {}
+                data = n68.collect_all(kb)
+                kb.stop()
+            out = n68.dump_to_dict(data, info)
+            new_fp = n68.config_fingerprint(data)
+            dirpath = _profiles_dir(self._device_uid)
+            for existing in sorted(glob.glob(os.path.join(dirpath, "*.json"))):
+                if os.path.basename(existing).startswith("_"):
+                    continue
+                try:
+                    with open(existing, encoding="utf-8") as fh:
+                        old_raw = json.load(fh)
+                    old_data, _ = n68.load_dump(existing)
+                    if n68.config_fingerprint(old_data) == new_fp:
+                        old_meta = _profile_meta(old_raw, os.path.basename(existing))
+                        return {"ok": False, "duplicate": True,
+                                "message": "已存在相同配置：%s" % old_meta["name"]}
+                except (OSError, ValueError, TypeError, SystemExit):
+                    continue
+            pid = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
+            out["_profile"] = {
+                "id": pid, "name": text,
+                "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "device_uid": self._device_uid,
+            }
+            dirpath = _profiles_dir(self._device_uid)
+            os.makedirs(dirpath, exist_ok=True)
+            path = os.path.join(dirpath, pid + ".json")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(out, fh, indent=1)
+            self.profilesChanged.emit()
+            self._say("已保存配置：%s" % text)
+            return {"ok": True, "id": pid, "name": text}
+        except Exception as exc:  # noqa: BLE001
+            self._say("保存配置失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    def _profile_path(self, profile_id: str) -> str:
+        if not self._device_uid:
+            return ""
+        pid = os.path.basename(str(profile_id or ""))
+        return os.path.join(_profiles_dir(self._device_uid), pid + ".json")
+
+    @Slot(str, result="QVariantMap")
+    def applyProfile(self, profile_id) -> dict:
+        path = self._profile_path(profile_id)
+        if not path or not os.path.exists(path):
+            return {"ok": False, "message": "配置不存在"}
+        result = self.restore(path)
+        if result.get("ok"):
+            _write_active_profile(_profiles_dir(self._device_uid), os.path.basename(profile_id))
+            self.profilesChanged.emit()
+            self._say("已应用配置")
+        return result
+
+    @Slot(str, str, result="QVariantMap")
+    def renameProfile(self, profile_id, name) -> dict:
+        path = self._profile_path(profile_id)
+        if not path or not os.path.exists(path):
+            return {"ok": False, "message": "配置不存在"}
+        text = str(name or "").strip()
+        if not text:
+            return {"ok": False, "message": "配置名称不能为空"}
+        if len(text) > 64:
+            return {"ok": False, "message": "名称最多 64 个字符"}
+        try:
+            with open(path, encoding="utf-8") as fh:
+                raw = json.load(fh)
+            meta = raw.setdefault("_profile", {})
+            meta["name"] = text
+            meta["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(raw, fh, indent=1)
+            self.profilesChanged.emit()
+            return {"ok": True, "name": text}
+        except (OSError, ValueError) as exc:
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(str, result="QVariantMap")
+    def deleteProfile(self, profile_id) -> dict:
+        path = self._profile_path(profile_id)
+        if not path or not os.path.exists(path):
+            return {"ok": False, "message": "配置不存在"}
+        try:
+            os.remove(path)
+            dirpath = _profiles_dir(self._device_uid)
+            if _read_active_profile(dirpath) == os.path.basename(str(profile_id)):
+                _write_active_profile(dirpath, "")
+            self.profilesChanged.emit()
+            return {"ok": True}
+        except OSError as exc:
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(str, str, result="QVariantMap")
+    def exportProfile(self, profile_id, target) -> dict:
+        path = self._profile_path(profile_id)
+        if not path or not os.path.exists(path):
+            return {"ok": False, "message": "配置不存在"}
+        dest = _local_path(target)
+        if not dest:
+            return {"ok": False, "message": "未选择导出文件"}
+        if not os.path.splitext(dest)[1]:
+            dest += ".json"
+        try:
+            shutil.copyfile(path, dest)
+            return {"ok": True, "path": dest}
+        except OSError as exc:
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(str, result="QVariantMap")
+    def importProfile(self, source) -> dict:
+        src = _local_path(source)
+        if not src or not os.path.exists(src):
+            return {"ok": False, "message": "文件不存在"}
+        if not self._device_uid:
+            return {"ok": False, "message": "设备未连接"}
+        try:
+            n68.load_dump(src)
+            with open(src, encoding="utf-8") as fh:
+                raw = json.load(fh)
+            meta = raw.setdefault("_profile", {})
+            pid = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
+            base_name = os.path.splitext(os.path.basename(src))[0]
+            name = str(meta.get("name") or base_name)
+            meta.update({"id": pid, "name": name,
+                         "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                         "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                         "device_uid": self._device_uid})
+            dirpath = _profiles_dir(self._device_uid)
+            os.makedirs(dirpath, exist_ok=True)
+            with open(os.path.join(dirpath, pid + ".json"), "w", encoding="utf-8") as fh:
+                json.dump(raw, fh, indent=1)
+            self.profilesChanged.emit()
+            self._say("已导入配置：%s" % name)
+            return {"ok": True, "id": pid, "name": name}
+        except (OSError, ValueError, SystemExit) as exc:
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, result="QVariantMap")
+    def readAdvancedKey(self, layer, index) -> dict:
+        """Read only one key's advanced binding for the current layer."""
+        try:
+            if layer not in (0, 1, 2, 3):
+                raise ValueError("无效层")
+            if not (0 <= index < 128):
+                raise ValueError("按键索引超出范围")
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                layer_raw = kb.get_keymap_raw(layer)
+                default_raw = kb.get_default_keys_raw(0)
+                travel = n68.parse_travel(kb.get_travel_raw())
+                entry_type = layer_raw[3 * index] if 3 * index + 2 < len(layer_raw) else 0xFF
+                dsk = mt = tgl = b""
+                if entry_type == 0x90:
+                    dsk = kb.get_dsk()
+                elif entry_type == 0x91:
+                    tgl = kb.get_tgl()
+                elif entry_type == 0x92:
+                    mt = kb.get_mt()
+                kb.stop()
+            layer_entries = n68.decode_keymap(layer_raw)
+            identity = n68.decode_keymap(default_raw)
+            entry = layer_entries[index] if 0 <= index < len(layer_entries) else None
+            binding = _adv_binding(entry, layer_entries, identity, dsk, mt, tgl, travel, index)
+            return {"ok": True, "index": index, "layer": layer, "binding": binding}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(result="QVariantMap")
+    def refresh(self) -> dict:
+        try:
+            self._info = self._read_state()
+            self.updated.emit()
+            self._say("已连接 NANO68（固件 %s）" % self._info.get("version"))
+        except Exception as exc:  # noqa: BLE001
+            self._info = {"ok": False, "error": str(exc)}
+            self.updated.emit()
+            text = str(exc)
+            if "not found" in text.lower():
+                self._say("未找到兼容的键盘")
+            else:
+                self._say("连接失败：%s" % text)
+        return self._info
+
+    @Slot(int, int, int, int, int, int, bool, int, int, int, int, int, int, bool, result="QVariantMap")
+    def applyLight(self, mode, brightness, speed, r, g, b, full_color,
+                   side_mode, side_brightness, side_speed, sr, sg, sb, side_full_color) -> dict:
+        try:
+            if not (0 <= brightness <= 100 and 0 <= side_brightness <= 100):
+                raise ValueError("亮度必须在 0..100")
+            if not (0 <= speed <= 4 and 0 <= side_speed <= 4):
+                raise ValueError("速度必须在 0..4")
+            if mode not in list(range(0x17)) + [0xFF]:
+                raise ValueError("无效的灯效模式")
+            if side_mode not in range(5):
+                raise ValueError("无效的箱灯模式")
+            with n68.Nano68() as kb:
+                kb.start()
+                func = bytearray(kb.get_func())
+                func[8] = mode
+                func[9] = brightness
+                func[10] = speed
+                forced_full = (mode in (1, 5))
+                func[12] = 1 if (full_color or forced_full) else (func[12] & ~1)
+                func[14], func[15], func[16] = r, g, b
+                func[0x18] = side_mode
+                func[0x19] = side_brightness
+                func[0x1A] = side_speed
+                func[0x1B] = 1 if (side_full_color or side_mode == 1) else 0
+                func[0x1D], func[0x1E], func[0x1F] = sr, sg, sb
+                kb.set_func(bytes(func))
+                time.sleep(0.2)
+                back = kb.get_func()
+                kb.stop()
+            if bytes(back) != bytes(func):
+                raise RuntimeError("回读校验不一致")
+            self._info = self._read_state()
+            self.updated.emit()
+            self._say("灯效已应用")
+            return {"ok": True, "message": "灯效已应用"}
+        except Exception as exc:  # noqa: BLE001
+            self._say("灯效写入失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, float, float, float, float, float, int, result="QVariantMap")
+    def applyKey(self, index, act, prt, rrt, pdz, rdz, trigger_type) -> dict:
+        try:
+            with n68.Nano68() as kb:
+                kb.start()
+                raw = kb.get_travel_raw()
+                old = raw[index * 8:index * 8 + 8]
+                new = n68.patch_entry(old, actuation=act, press_rt=prt, release_rt=rrt,
+                                      press_deadzone=pdz, release_deadzone=rdz,
+                                      trigger_type=None if trigger_type < 0 else trigger_type)
+                kb.set_travel_entry(index, new)
+                time.sleep(0.2)
+                back = kb.get_travel_raw()[index * 8:index * 8 + 8]
+                kb.stop()
+            if back != new:
+                raise RuntimeError("回读校验不一致")
+            self._info = self._read_state()
+            self.updated.emit()
+            self._say("键 %d 参数已写入" % index)
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("键 %d 写入失败：%s" % (index, exc))
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, result="QVariantMap")
+    def applyPerf(self, rate, debounce) -> dict:
+        try:
+            if rate not in (1, 2, 3, 4):
+                raise ValueError("无效轮询率")
+            if debounce not in (0, 1, 2):
+                raise ValueError("无效防抖等级")
+            with n68.Nano68() as kb:
+                kb.start()
+                func = bytearray(kb.get_func())
+                func[4] = (func[4] & 0xF0) | rate
+                func[7] = (func[7] & 0x1F) | ((debounce & 7) << 5)
+                target = bytes(func)
+                try:
+                    kb.set_func(target)
+                except (RuntimeError, TimeoutError, OSError):
+                    pass  # polling-rate change re-enumerates USB
+                try:
+                    kb.stop()
+                except Exception:
+                    pass
+            time.sleep(1.5)
+            ok = False
+            for _ in range(6):
+                try:
+                    with n68.Nano68() as kb2:
+                        kb2.start()
+                        back = kb2.get_func()
+                        kb2.stop()
+                    ok = bytes(back) == target
+                    break
+                except Exception:
+                    time.sleep(1.0)
+            if not ok:
+                raise RuntimeError("设备重连后校验失败，请点刷新")
+            self._info = self._read_state()
+            self.updated.emit()
+            self._say("性能设置已应用（轮询率 %s）" % n68.RATE_NAMES.get(rate, "?"))
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("性能设置失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, str, bool, result="QVariantMap")
+    def setKey(self, layer, index, token, allow_factory_fn=False) -> dict:
+        try:
+            entry = _entry_token(token, allow_factory_fn)
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                raw = kb.get_keymap_raw(layer)
+                old = bytes(raw[3 * index:3 * index + 3])
+                if old and old[0] not in (0x10, 0xFF, 0x00):
+                    n68._release_advanced(kb, layer, index, old)
+                kb.set_key_entry(layer, index, entry)
+                time.sleep(0.2)
+                back = kb.get_keymap_raw(layer)[3 * index:3 * index + 3]
+                kb.stop()
+            if bytes(back) != entry:
+                raise RuntimeError("回读校验不一致")
+            self._info = self._read_state()
+            self.updated.emit()
+            self._say("已改键：%s" % n68.decode_action(entry))
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("改键失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, "QVariantList", str, bool, result="QVariantMap")
+    def setKeyMany(self, layer, indices, token, allow_factory_fn=False) -> dict:
+        try:
+            if layer not in (0, 1, 2, 3):
+                raise ValueError("无效层")
+            entry = _entry_token(token, allow_factory_fn)
+            targets = self._normalize_indices(indices)
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                for idx in targets:
+                    km = kb.get_keymap_raw(layer)
+                    old = bytes(km[3 * idx:3 * idx + 3])
+                    if old and old[0] not in (0x10, 0xFF, 0x00):
+                        n68._release_advanced(kb, layer, idx, old)
+                    kb.set_key_entry(layer, idx, entry)
+                time.sleep(0.2)
+                km2 = kb.get_keymap_raw(layer)
+                kb.stop()
+            for idx in targets:
+                if bytes(km2[3 * idx:3 * idx + 3]) != entry:
+                    raise RuntimeError("改键回读不一致（键 %d）" % idx)
+            self._refresh_after_write()
+            self._say("已把 %d 个选中键改为 %s" % (len(targets), n68.decode_action(entry)))
+            return {"ok": True, "count": len(targets)}
+        except Exception as exc:  # noqa: BLE001
+            self._say("多键改键失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, "QVariantList", result="QVariantMap")
+    def resetKeysMany(self, layer, indices) -> dict:
+        try:
+            if layer not in (0, 1, 2, 3):
+                raise ValueError("无效层")
+            targets = self._normalize_indices(indices)
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                defaults = kb.get_default_keys_raw(layer)
+                for idx in targets:
+                    km = kb.get_keymap_raw(layer)
+                    old = bytes(km[3 * idx:3 * idx + 3])
+                    if old and old[0] not in (0x10, 0xFF, 0x00):
+                        n68._release_advanced(kb, layer, idx, old)
+                    kb.set_key_entry(layer, idx, defaults[3 * idx:3 * idx + 3])
+                time.sleep(0.2)
+                km2 = kb.get_keymap_raw(layer)
+                kb.stop()
+            for idx in targets:
+                if bytes(km2[3 * idx:3 * idx + 3]) != defaults[3 * idx:3 * idx + 3]:
+                    raise RuntimeError("恢复出厂回读不一致（键 %d）" % idx)
+            self._refresh_after_write()
+            self._say("已恢复 %d 个选中键的出厂键值" % len(targets))
+            return {"ok": True, "count": len(targets)}
+        except Exception as exc:  # noqa: BLE001
+            self._say("多键恢复出厂失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, result="QVariantMap")
+    def resetKey(self, layer, index) -> dict:
+        try:
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                defaults = kb.get_default_keys_raw(layer)
+                entry = bytes(defaults[3 * index:3 * index + 3])
+                if len(entry) != 3 or entry[0] == 0xFF:
+                    raise RuntimeError("该键没有出厂默认值")
+                raw = kb.get_keymap_raw(layer)
+                old = bytes(raw[3 * index:3 * index + 3])
+                if old and old[0] not in (0x10, 0xFF, 0x00):
+                    n68._release_advanced(kb, layer, index, old)
+                kb.set_key_entry(layer, index, entry)
+                time.sleep(0.2)
+                back = kb.get_keymap_raw(layer)[3 * index:3 * index + 3]
+                kb.stop()
+            if bytes(back) != entry:
+                raise RuntimeError("回读校验不一致")
+            self._info = self._read_state()
+            self.updated.emit()
+            self._say("已恢复出厂键值")
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("恢复失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(result=str)
+    def officialImageUrl(self) -> str:
+        path = os.path.join(ROOT, "assets", "nano68-official.webp")
+        return QUrl.fromLocalFile(path).toString() if os.path.exists(path) else ""
+
+    @Slot(str)
+    def showToast(self, text) -> None:
+        self._say(str(text or ""))
+
+    @Slot(str, result=bool)
+    def isFactoryResetToken(self, token) -> bool:
+        return _is_factory_reset_token(token)
+
+    @Slot(result="QVariantList")
+    def keyOptions(self):
+        return _key_options()
+
+    @Slot(int, int, str, str, int, result="QVariantMap")
+    def bindMT(self, layer, index, tap, hold, delay) -> dict:
+        try:
+            if not (10 <= delay <= 1000):
+                raise ValueError("MT 判定延迟必须在 10..1000ms")
+            delay_raw = max(1, min(100, int(round(delay / 10.0))))
+            tap_b = n68.action_bytes(tap)
+            hold_b = n68.action_bytes(hold)
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                km = kb.get_keymap_raw(layer)
+                old = bytes(km[3 * index:3 * index + 3])
+                if old and old[0] not in (0x10, 0xFF, 0x00):
+                    n68._release_advanced(kb, layer, index, old)
+                mt = kb.get_mt()
+                free = _free_slots(mt, 6)
+                if not free:
+                    raise RuntimeError("没有空闲 MT 槽位")
+                slot = free[0]
+                payload = tap_b + hold_b
+                kb.set_mt_slot(slot, payload)
+                entry = bytes([0x92, slot & 0xFF, delay_raw])
+                kb.set_key_entry(layer, index, entry)
+                time.sleep(0.2)
+                mt2 = kb.get_mt()
+                km2 = kb.get_keymap_raw(layer)
+                kb.stop()
+            if bytes(mt2[slot * 6:slot * 6 + 6]) != payload or bytes(km2[3 * index:3 * index + 3]) != entry:
+                raise RuntimeError("回读校验不一致")
+            self._refresh_after_write()
+            self._say("已绑定 MT：单击 %s / 按住 %s（%dms）" % (tap, hold, delay_raw * 10))
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("绑定 MT 失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, str, str, str, str, float, float, float, float, int, int, int, int, result="QVariantMap")
+    def bindDKS(self, layer, index, a1, a2, a3, a4, d1, d2, d3, d4, m1, m2, m3, m4) -> dict:
+        try:
+            tokens = [a1, a2, a3, a4]
+            masks = [int(x) for x in (m1, m2, m3, m4)]
+            actions = []
+            selected = 0
+            for i, tok in enumerate(tokens):
+                if not tok or str(tok).strip().upper() in ("", "NONE"):
+                    actions.append(bytes([0x10, 0x00, 0x00]))
+                    masks[i] = 0
+                else:
+                    actions.append(n68.action_bytes(tok))
+                    selected += 1
+            if selected == 0:
+                raise ValueError("至少选择一个动作")
+            depths = [_depth_raw(x) for x in (d1, d2, d3, d4)]
+            if any(not (0 <= m <= 0x3FF) for m in masks):
+                raise ValueError("DKS 区间掩码必须在 0..0x3FF")
+            if all(m == 0 for m in masks):
+                raise ValueError("至少拖选一个区间，否则按键会失灵")
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                km = kb.get_keymap_raw(layer)
+                old = bytes(km[3 * index:3 * index + 3])
+                dsk = kb.get_dsk()
+                if old and old[0] == 0x90:
+                    slot = old[1]
+                    block = bytearray(dsk[slot * 24:slot * 24 + 24])
+                else:
+                    if old and old[0] not in (0x10, 0xFF, 0x00):
+                        n68._release_advanced(kb, layer, index, old)
+                    free = _free_slots(dsk, 24)
+                    if not free:
+                        raise RuntimeError("没有空闲 DKS 槽位")
+                    slot = free[0]
+                    block = bytearray(n68.DKS_TEMPLATE)
+                block[0:4] = bytes(depths)
+                for i, act in enumerate(actions):
+                    block[4 + 5 * i:7 + 5 * i] = act
+                    block[7 + 5 * i] = masks[i] & 0xFF
+                    block[8 + 5 * i] = (masks[i] >> 8) & 0xFF
+                kb.set_dsk_slot(slot, bytes(block))
+                entry = bytes([0x90, slot & 0xFF, 0x00])
+                kb.set_key_entry(layer, index, entry)
+                time.sleep(0.2)
+                dsk2 = kb.get_dsk()
+                km2 = kb.get_keymap_raw(layer)
+                kb.stop()
+            if bytes(dsk2[slot * 24:slot * 24 + 24]) != bytes(block) or bytes(km2[3 * index:3 * index + 3]) != entry:
+                raise RuntimeError("回读校验不一致")
+            self._refresh_after_write()
+            self._say("已绑定 DKS（4 段深度 + 4 个动作 + 区间掩码）")
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("绑定 DKS 失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, str, result="QVariantMap")
+    def bindTGL(self, layer, index, target) -> dict:
+        try:
+            act = n68.action_bytes(target)
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                km = kb.get_keymap_raw(layer)
+                old = bytes(km[3 * index:3 * index + 3])
+                if old and old[0] not in (0x10, 0xFF, 0x00):
+                    n68._release_advanced(kb, layer, index, old)
+                tgl = kb.get_tgl()
+                free = _free_slots(tgl, 3)
+                if not free:
+                    raise RuntimeError("没有空闲 TGL 槽位")
+                slot = free[0]
+                kb.set_tgl_slot(slot, act)
+                entry = bytes([0x91, slot & 0xFF, 0x00])
+                kb.set_key_entry(layer, index, entry)
+                time.sleep(0.2)
+                tgl2 = kb.get_tgl()
+                km2 = kb.get_keymap_raw(layer)
+                kb.stop()
+            if bytes(tgl2[slot * 3:slot * 3 + 3]) != act or bytes(km2[3 * index:3 * index + 3]) != entry:
+                raise RuntimeError("回读校验不一致")
+            self._refresh_after_write()
+            self._say("已绑定 TGL：切换 %s" % target)
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("绑定 TGL 失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, int, str, str, result="QVariantMap")
+    def bindPair(self, layer, index, partner, kind, mode) -> dict:
+        try:
+            if partner == index:
+                raise ValueError("搭档键不能是自己")
+            if not (0 <= index < 128 and 0 <= partner < 128):
+                raise ValueError("按键索引超出范围")
+            tbyte = {"socd": 0x94, "rs": 0x93, "oks": 0x95}.get(kind)
+            if tbyte is None:
+                raise ValueError("未知配对类型：" + str(kind))
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                km = kb.get_keymap_raw(layer)
+                e1 = bytes(km[3 * index:3 * index + 3])
+                e2 = bytes(km[3 * partner:3 * partner + 3])
+                already_paired = (e1[0] == tbyte and e2[0] == tbyte
+                                  and e1[2] == partner and e2[2] == index)
+                if already_paired:
+                    if kind != "socd":
+                        kb.stop()
+                        return {"ok": True, "message": "该配对已存在"}
+                    nib = {"last": (0, 0), "key1": (1, 2), "key2": (2, 1), "neutral": (3, 3)}
+                    if mode not in nib:
+                        raise ValueError("未知 SOCD 模式：" + str(mode))
+                    n1, n2 = nib[mode]
+                    travel = bytearray(kb.get_travel_raw())
+                    travel[index * 8 + 1] = (travel[index * 8 + 1] & 0x0F) | (n1 << 4)
+                    travel[partner * 8 + 1] = (travel[partner * 8 + 1] & 0x0F) | (n2 << 4)
+                    kb.set_travel_entry(index, bytes(travel[index * 8:index * 8 + 8]))
+                    kb.set_travel_entry(partner, bytes(travel[partner * 8:partner * 8 + 8]))
+                    time.sleep(0.2)
+                    travel2 = kb.get_travel_raw()
+                    kb.stop()
+                    if bytes(travel2[index * 8:index * 8 + 8]) != bytes(travel[index * 8:index * 8 + 8]):
+                        raise RuntimeError("SOCD 优先级回读不一致")
+                    if bytes(travel2[partner * 8:partner * 8 + 8]) != bytes(travel[partner * 8:partner * 8 + 8]):
+                        raise RuntimeError("SOCD 搭档优先级回读不一致")
+                    self._refresh_after_write()
+                    self._say("已更新 SOCD 优先模式：" + mode)
+                    return {"ok": True, "message": "SOCD 优先模式已更新"}
+                if e1[0] != 0x10 or e2[0] != 0x10:
+                    raise RuntimeError("配对需要两个普通键（请先解除高级键）")
+                mt = kb.get_mt()
+                free = _free_slots(mt, 6)
+                if len(free) < 2:
+                    raise RuntimeError("没有足够的空闲 MT 槽位")
+                s1, s2 = free[0], free[1]
+                if kind == "oks":
+                    slot1 = bytes(e1) + bytes([0x14, 0x00, e2[2]])
+                    slot2 = bytes(e2) + bytes([0x14, 0x00, e1[2]])
+                else:
+                    slot1 = bytes(e1) + bytes(e2)
+                    slot2 = bytes(e2) + bytes(e1)
+                ke1 = bytes([tbyte, s1 & 0xFF, partner & 0xFF])
+                ke2 = bytes([tbyte, s2 & 0xFF, index & 0xFF])
+                kb.set_mt_slot(s1, slot1)
+                kb.set_mt_slot(s2, slot2)
+                kb.set_key_entry(layer, index, ke1)
+                kb.set_key_entry(layer, partner, ke2)
+                if kind == "socd":
+                    nib = {"last": (0, 0), "key1": (1, 2), "key2": (2, 1), "neutral": (3, 3)}
+                    if mode not in nib:
+                        raise ValueError("未知 SOCD 模式：" + str(mode))
+                    n1, n2 = nib[mode]
+                    travel = bytearray(kb.get_travel_raw())
+                    travel[index * 8 + 1] = (travel[index * 8 + 1] & 0x0F) | (n1 << 4)
+                    travel[partner * 8 + 1] = (travel[partner * 8 + 1] & 0x0F) | (n2 << 4)
+                    kb.set_travel_entry(index, bytes(travel[index * 8:index * 8 + 8]))
+                    kb.set_travel_entry(partner, bytes(travel[partner * 8:partner * 8 + 8]))
+                time.sleep(0.2)
+                mt2 = kb.get_mt()
+                km2 = kb.get_keymap_raw(layer)
+                travel2 = kb.get_travel_raw()
+                kb.stop()
+            ok = (bytes(mt2[s1 * 6:s1 * 6 + 6]) == slot1 and bytes(mt2[s2 * 6:s2 * 6 + 6]) == slot2
+                  and bytes(km2[3 * index:3 * index + 3]) == ke1 and bytes(km2[3 * partner:3 * partner + 3]) == ke2)
+            if kind == "socd":
+                ok = ok and bytes(travel2[index * 8:index * 8 + 8]) == bytes(travel[index * 8:index * 8 + 8])
+                ok = ok and bytes(travel2[partner * 8:partner * 8 + 8]) == bytes(travel[partner * 8:partner * 8 + 8])
+            if not ok:
+                raise RuntimeError("回读校验不一致")
+            self._refresh_after_write()
+            self._say("已绑定 %s 配对（搭档键 #%d）" % (kind.upper(), partner))
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("绑定配对失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, int, result="QVariantMap")
+    def bindMacro(self, layer, index, number) -> dict:
+        try:
+            if not (1 <= number <= 10):
+                raise ValueError("宏编号必须在 1..10")
+            entry = bytes([0x70, (number - 1) & 0xFF, 0x00])
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                km = kb.get_keymap_raw(layer)
+                old = bytes(km[3 * index:3 * index + 3])
+                if old and old[0] not in (0x10, 0xFF, 0x00):
+                    n68._release_advanced(kb, layer, index, old)
+                kb.set_key_entry(layer, index, entry)
+                time.sleep(0.2)
+                km2 = kb.get_keymap_raw(layer)
+                kb.stop()
+            if bytes(km2[3 * index:3 * index + 3]) != entry:
+                raise RuntimeError("回读校验不一致")
+            self._refresh_after_write()
+            self._say("已绑定宏 M%d" % number)
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("绑定宏失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(result="QVariantList")
+    def readMacros(self):
+        try:
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                area = kb.read_chunks(n68.CMD["get_macro"], 0, 0x400)
+                kb.stop()
+            macros, _offs, _end = n68.parse_macro_area(area)
+            out = []
+            for i, steps in enumerate(macros):
+                items = []
+                for st in steps:
+                    name = n68.key_name(st["key"])
+                    items.append({"down": bool(st["down"]), "key": st["key"],
+                                  "keyName": name, "token": name, "delay": st["delay"]})
+                out.append({"number": i + 1, "steps": items})
+            return out
+        except Exception as exc:  # noqa: BLE001
+            self._say("读取宏失败：%s" % exc)
+            return []
+
+    @Slot(int, str, result="QVariantMap")
+    def writeMacro(self, number, spec) -> dict:
+        try:
+            if not (1 <= number <= 10):
+                raise ValueError("宏编号必须在 1..10")
+            try:
+                steps = [] if not (spec or "").strip() else n68.parse_steps_spec(spec)
+            except SystemExit as exc:
+                raise ValueError(str(exc))
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                area = kb.read_chunks(n68.CMD["get_macro"], 0, 0x400)
+                kb.stop()
+            macros, _offs, _end = n68.parse_macro_area(area)
+            if not steps and not macros[number - 1]:
+                # 已经是空宏：不写设备，避免无意义地重排整个宏区头部
+                self._say("宏 M%d 本来就是空的，未写入设备" % number)
+                return {"ok": True, "skipped": True}
+            macros[number - 1] = steps
+            new_area = n68.build_macro_area(macros)
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                addr = 0
+                while addr < len(new_area):
+                    part = new_area[addr:addr + 56]
+                    kb.set_block(n68.CMD["set_macro"], addr, part)
+                    addr += len(part)
+                kb.stop()
+            time.sleep(0.3)
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                back_area = kb.read_chunks(n68.CMD["get_macro"], 0, 0x400)
+                kb.stop()
+            back, _o, _e = n68.parse_macro_area(back_area)
+            norm = lambda st: [(s["down"], s["key"], s["delay"]) for s in st]
+            if norm(back[number - 1]) != norm(steps):
+                raise RuntimeError("宏回读校验不一致")
+            self._say("宏 M%d 已保存（%d 步）" % (number, len(steps)))
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("保存宏失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, result="QVariantMap")
+    def clearMacro(self, number) -> dict:
+        return self.writeMacro(number, "")
+
+    @Slot(int, int, int, int, result="QVariantMap")
+    def setPerkey(self, index, r, g, b) -> dict:
+        try:
+            if not (0 <= index < 128):
+                raise ValueError("按键索引超出范围")
+            if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
+                raise ValueError("RGB 必须在 0..255")
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                kb.set_perkey_light(index, bytes([r, g, b]))
+                time.sleep(0.15)
+                block = kb.get_perkey_light()
+                kb.stop()
+            if bytes(block[index * 3:index * 3 + 3]) != bytes([r, g, b]):
+                raise RuntimeError("逐键颜色回读校验不一致")
+            self._refresh_after_write()
+            self._say("键 %d 颜色已设置为 #%02X%02X%02X" % (index, r, g, b))
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("写入逐键颜色失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, int, result="QVariantMap")
+    def fillPerkey(self, r, g, b) -> dict:
+        try:
+            if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
+                raise ValueError("RGB 必须在 0..255")
+            targets = []
+            info = self._info or {}
+            for item in info.get("layout", []):
+                idx = item.get("idx", -1)
+                if idx >= 0:
+                    targets.append(idx)
+            if not targets:
+                targets = list(range(128))
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                for idx in targets:
+                    kb.set_perkey_light(idx, bytes([r, g, b]))
+                time.sleep(0.2)
+                block = kb.get_perkey_light()
+                kb.stop()
+            for idx in targets:
+                if bytes(block[idx * 3:idx * 3 + 3]) != bytes([r, g, b]):
+                    raise RuntimeError("键 %d 回读校验不一致" % idx)
+            self._refresh_after_write()
+            self._say("已把 %d 个键填充为 #%02X%02X%02X" % (len(targets), r, g, b))
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("批量填充失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(result="QVariantMap")
+    def setCustomLightMode(self) -> dict:
+        try:
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                func = bytearray(kb.get_func())
+                func[8] = 0
+                kb.set_func(bytes(func))
+                time.sleep(0.2)
+                back = kb.get_func()
+                kb.stop()
+            if back[8] != 0:
+                raise RuntimeError("回读校验不一致")
+            self._refresh_after_write()
+            self._say("已切换到「自定义」灯效模式，逐键颜色现在可见")
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("切换灯效模式失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(str, result="QVariantMap")
+    def backup(self, path) -> dict:
+        try:
+            with n68.Nano68() as kb:
+                kb.start()
+                info = kb.get_info() or {}
+                data = n68.collect_all(kb)
+                kb.stop()
+            out = n68.dump_to_dict(data, info)
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(out, fh, indent=1)
+            self._say("已备份到 %s" % path)
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("备份失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(str, result="QVariantMap")
+    def restore(self, path) -> dict:
+        cur = None
+        saved = None
+        try:
+            data, raw = n68.load_dump(path)
+            dev = (raw or {}).get("device") or {}
+            if dev:
+                vid = str(dev.get("vid", "")).lower()
+                pid = str(dev.get("pid", "")).lower()
+                if vid != hex(n68.VID).lower() or pid != hex(n68.PID).lower():
+                    raise ValueError("备份来自其他设备（%s:%s），拒绝写入" % (vid, pid))
+            with n68.Nano68() as kb:
+                kb.start()
+                info = kb.get_info() or {}
+                cur = n68.collect_all(kb)
+                kb.stop()
+            saved = n68.save_pre_restore(n68.dump_to_dict(cur, info))
+            with n68.Nano68() as kb:
+                kb.start()
+                n68.write_all(kb, data)
+                time.sleep(0.5)
+                kb.stop()
+            time.sleep(1.5)
+            back = n68.read_all_with_retry()
+            if back is None or any(back[k] != data[k] for k in data):
+                raise RuntimeError("还原后校验不一致")
+            self._info = self._read_state()
+            self.updated.emit()
+            self._say("已从 %s 还原（原状态存 %s）" % (path, saved))
+            return {"ok": True, "saved": saved}
+        except (Exception, SystemExit) as exc:  # noqa: BLE001
+            rolled = False
+            rollback_err = ""
+            if cur is not None:
+                try:
+                    with n68.Nano68() as kb:
+                        kb.start()
+                        n68.write_all(kb, cur)
+                        time.sleep(0.5)
+                        kb.stop()
+                    time.sleep(1.5)
+                    rb = n68.read_all_with_retry()
+                    rolled = rb is not None and all(rb[k] == cur[k] for k in cur)
+                except Exception as rexc:  # noqa: BLE001
+                    rollback_err = str(rexc)
+            msg = "还原失败：%s" % exc
+            if cur is not None:
+                msg += "；已自动回滚" if rolled else "；自动回滚失败，请用 %s 手动还原" % saved
+                if rollback_err:
+                    msg += "（回滚错误：%s）" % rollback_err
+            self._say(msg)
+            return {"ok": False, "message": msg, "rolled_back": rolled, "saved": saved}
+
+    @Slot(result="QVariantMap")
+    def calStart(self) -> dict:
+        try:
+            with n68.Nano68() as kb:
+                kb.start()
+                func = bytearray(kb.get_func())
+                saved = "pre-cal-%s.json" % time.strftime("%Y%m%d-%H%M%S")
+                snapshot = bytes(func)
+                with open(saved, "w", encoding="utf-8") as fh:
+                    json.dump({"func": snapshot.hex(),
+                               "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S")}, fh)
+                self._cal_snapshot = snapshot
+                self._cal_snapshot_path = saved
+                func[7] |= 0x08     # debugMode on for live reporting
+                func[9] = 0         # backlight off during calibration
+                try:
+                    kb.set_func(bytes(func))
+                    kb.xfer(n68.CMD["cal_start"], timeout=1.0)
+                except Exception:
+                    # restore the pre-calibration func if start failed midway
+                    kb.set_func(snapshot)
+                    raise
+                kb.stop()
+            self._say("校准已开始：请逐个按键到底并保持约 1 秒，重复 2-3 轮，完成后点结束")
+            return {"ok": True, "saved": saved}
+        except Exception as exc:  # noqa: BLE001
+            self._say("开始校准失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(result="QVariantMap")
+    def calFinish(self) -> dict:
+        try:
+            snapshot = self._cal_snapshot
+            snap_path = self._cal_snapshot_path
+            if snapshot is None and snap_path and os.path.exists(snap_path):
+                try:
+                    with open(snap_path, encoding="utf-8") as fh:
+                        snapshot = bytes.fromhex(json.load(fh)["func"])
+                except Exception:
+                    snapshot = None
+            if snapshot is None:
+                # app restarted between start/finish: use the newest on-disk snapshot
+                cands = sorted(glob.glob("pre-cal-*.json"))
+                for cand in reversed(cands):
+                    try:
+                        with open(cand, encoding="utf-8") as fh:
+                            snapshot = bytes.fromhex(json.load(fh)["func"])
+                        snap_path = cand
+                        break
+                    except Exception:
+                        continue
+            with n68.Nano68() as kb:
+                kb.start()
+                answered = kb.xfer(n68.CMD["cal_end"], timeout=3.0)
+                current = bytearray(kb.get_func())
+                if snapshot is not None and len(snapshot) >= 16:
+                    target = bytearray(_cal_restore_target(bytes(current), snapshot))
+                else:
+                    target = bytearray(current)
+                    target[7] &= ~0x08
+                    target[9] = 60       # fallback when no snapshot exists
+                kb.set_func(bytes(target))
+                time.sleep(0.3)
+                back = kb.get_func()
+                kb.stop()
+            verified = bytes(back[:0x20]) == bytes(target[:0x20])
+            self._cal_snapshot = None
+            self._cal_snapshot_path = None
+            self._info = self._read_state()
+            self.updated.emit()
+            if not verified:
+                self._say("校准已结束，但设置回读校验不一致，请检查亮度/调试模式")
+                return {"ok": False, "message": "回读校验不一致", "answered": bool(answered)}
+            self._say("校准已结束（0xA9 %s），亮度/调试模式已恢复" % ("应答" if answered else "无应答但已接受"))
+            return {"ok": True, "answered": bool(answered)}
+        except Exception as exc:  # noqa: BLE001
+            self._say("结束校准失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    # ---------------- calibration live monitor (official flow) ----------------
+    def _mon_xfer(self, cmd, key=0, length=0, addr=0, payload=b"", timeout=1.0):
+        """Send one frame on the monitor handle and wait for its reply (skips 0xA0 debug frames)."""
+        if not self._mon_hid:
+            return None
+        frame = n68.build_frame(cmd, key, length, addr, payload)
+        self._mon_hid.write(b"\x00" + frame)
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            rx = self._mon_hid.read(max(30, int((deadline - time.time()) * 1000)))
+            if not rx:
+                continue
+            if rx[0] != 0x00:
+                continue
+            rep = n68.parse_reply(rx[1:])
+            if rep is not None and rep["cmd"] == cmd:
+                return rep
+        return None
+
+    def _set_debug_bit(self, on: bool) -> bytes:
+        """Official calibration toggle: debugMode on + backlight off while monitoring."""
+        with n68.Nano68() as kb:
+            kb.start()
+            func = bytearray(kb.get_func())
+            snapshot = bytes(func)
+            if on:
+                func[7] |= 0x08
+                func[9] = 0          # backlight off during calibration
+            else:
+                func[7] &= ~0x08
+            kb.set_func(bytes(func))
+            time.sleep(0.15)
+            back = kb.get_func()
+            kb.stop()
+        if (back[7] & 0x08) != (0x08 if on else 0):
+            raise RuntimeError("调试模式回读校验不一致")
+        if on and back[9] != 0:
+            raise RuntimeError("校准背光关闭回读校验不一致")
+        return snapshot
+
+    @Slot(result="QVariantMap")
+    def startCalMonitor(self) -> dict:
+        try:
+            if self._mon_active:
+                return {"ok": True}
+            if not self._cal_keymap:
+                self._info = self._read_state()
+            self._mon_func_snapshot = self._set_debug_bit(True)
+            self._mon_hid = n68.Hid()
+            # 先进入高速通信，设备才会推送实时调试帧
+            self._mon_hid.write(b"\x00" + n68.build_frame(n68.CMD["start"]))
+            deadline = time.time() + 1.0
+            while time.time() < deadline:
+                rx = self._mon_hid.read(120)
+                if not rx:
+                    continue
+                rep = n68.parse_reply(rx[1:])
+                if rep is not None and rep["cmd"] == n68.CMD["start"]:
+                    break
+            self._mon_last = {}
+            self._mon_depth = {}
+            self._cal_key_state = {}
+            self._mon_active = True
+            self._calibrating = False
+            self._mon_timer = QTimer(self)
+            self._mon_timer.setInterval(30)
+            self._mon_timer.timeout.connect(self._cal_poll)
+            self._mon_timer.start()
+            self.calMonitorChanged.emit(True)
+            self.calCalibratingChanged.emit(False)
+            self._say("已开启实时行程上报（离开页面或关闭后自动恢复）")
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._stop_monitor_internal()
+            snap = self._mon_func_snapshot
+            self._mon_func_snapshot = None
+            if snap is not None:
+                try:
+                    with n68.Nano68() as kb:
+                        kb.start()
+                        func = bytearray(kb.get_func())
+                        func[7] = (func[7] & ~0x08) | (snap[7] & 0x08)
+                        func[9] = snap[9]
+                        kb.set_func(bytes(func))
+                        time.sleep(0.15)
+                        kb.stop()
+                except Exception as restore_exc:  # noqa: BLE001
+                    self._say("开启失败且恢复调试状态失败：%s" % restore_exc)
+            self._say("开启实时上报失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    def _cal_poll(self) -> None:
+        if not self._mon_hid:
+            return
+        try:
+            for _ in range(40):
+                rx = self._mon_hid.read(5)
+                if not rx:
+                    break
+                if rx[0] != 0x00:
+                    continue
+                frame = n68.parse_debug_frame(rx[1:65])
+                if frame is None:
+                    continue
+                idx = self._cal_keymap.get(frame.get("action"))
+                if idx is None:
+                    continue
+                self._mon_last[idx] = time.time()
+                self._mon_depth[idx] = frame["travel_mm"]
+                self.calLive.emit(idx, frame["travel_mm"], frame["calibra_cnt"])
+                if self._calibrating:
+                    self._update_cal_progress(idx, frame["travel_mm"])
+                if self._recording:
+                    self._record_frame(frame)
+            # 保底：只有“卡在近零且长时间没新数据”才清掉；按得深就保持
+            self._expire_shallow_bars()
+        except Exception as exc:  # noqa: BLE001
+            self._stop_monitor_internal()
+            self._say("实时行程读取中断：%s" % exc)
+
+    def _stop_monitor_internal(self) -> None:
+        self._mon_active = False
+        self._calibrating = False
+        self._cal_key_state = {}
+        if self._recording:
+            self._recording = False
+            self.macroRecordingChanged.emit(False)
+        if self._mon_timer is not None:
+            self._mon_timer.stop()
+            self._mon_timer.deleteLater()
+            self._mon_timer = None
+        if self._mon_hid is not None:
+            try:
+                self._mon_xfer(n68.CMD["stop"], timeout=0.5)
+            except Exception:
+                pass
+            try:
+                self._mon_hid.close()
+            except Exception:
+                pass
+            self._mon_hid = None
+        self._mon_last = {}
+        self._mon_depth = {}
+        self.calMonitorChanged.emit(False)
+        self.calCalibratingChanged.emit(False)
+
+    @Slot(result="QVariantMap")
+    def stopCalMonitor(self) -> dict:
+        try:
+            if self._calibrating:
+                raise RuntimeError("请先保存校准再关闭实时上报")
+            self._stop_monitor_internal()
+            snap = self._mon_func_snapshot
+            self._mon_func_snapshot = None
+            if snap is not None:
+                with n68.Nano68() as kb:
+                    kb.start()
+                    func = bytearray(kb.get_func())
+                    func[7] = (func[7] & ~0x08) | (snap[7] & 0x08)
+                    func[9] = snap[9]
+                    kb.set_func(bytes(func))
+                    time.sleep(0.15)
+                    back = kb.get_func()
+                    kb.stop()
+                if (back[7] & 0x08) != (snap[7] & 0x08) or back[9] != snap[9]:
+                    raise RuntimeError("调试模式/亮度恢复校验不一致")
+            self._say("已关闭实时行程上报")
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("关闭实时上报失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(result="QVariantMap")
+    def calBegin(self) -> dict:
+        try:
+            if not self._mon_active:
+                raise RuntimeError("请先开启实时上报")
+            if self._calibrating:
+                return {"ok": True}
+            if self._mon_timer is not None:
+                self._mon_timer.stop()
+            r = self._mon_xfer(n68.CMD["cal_start"], timeout=1.0)
+            self._cal_key_state = {}
+            self._calibrating = True
+            if self._mon_timer is not None:
+                self._mon_timer.start()
+            self.calCalibratingChanged.emit(True)
+            self._say("校准已开始：逐个按键到底并保持约 1 秒，重复 2-3 次，完成后点「保存校准」")
+            return {"ok": True, "answered": bool(r)}
+        except Exception as exc:  # noqa: BLE001
+            self._say("开始校准失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(result="QVariantMap")
+    def calSave(self) -> dict:
+        try:
+            if not self._mon_active:
+                raise RuntimeError("实时上报未开启")
+            if not self._calibrating:
+                raise RuntimeError("尚未开始校准")
+            if self._mon_timer is not None:
+                self._mon_timer.stop()
+            r = self._mon_xfer(n68.CMD["cal_end"], timeout=3.0)
+            self._calibrating = False
+            self._stop_monitor_internal()
+            snap = self._mon_func_snapshot
+            self._mon_func_snapshot = None
+            if snap is not None:
+                with n68.Nano68() as kb:
+                    kb.start()
+                    func = bytearray(kb.get_func())
+                    func[7] = (func[7] & ~0x08) | (snap[7] & 0x08)
+                    func[9] = snap[9]
+                    kb.set_func(bytes(func))
+                    time.sleep(0.2)
+                    back = kb.get_func()
+                    kb.stop()
+            self._refresh_after_write()
+            self._say("校准已保存（0xA9 %s），实时上报已关闭" % ("已应答" if r else "无应答但已接受"))
+            return {"ok": True, "answered": bool(r)}
+        except Exception as exc:  # noqa: BLE001
+            self._say("保存校准失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot()
+    def shutdown(self) -> None:
+        """Best-effort cleanup: never leave the keyboard in debug/calibration mode."""
+        try:
+            if self._recording:
+                self.stopMacroRecord()
+            elif self._calibrating:
+                self.calSave()
+            elif self._mon_active:
+                self.stopCalMonitor()
+        except Exception:
+            pass
+        try:
+            n68.set_io_observer(None)
+        except Exception:
+            pass
+
+    # ---------------- calibration key state machine ----------------
+    def _emit_cal_state(self, idx: int, state: int) -> None:
+        st = self._cal_key_state.get(idx)
+        if st is not None and st.get("state") == state:
+            return
+        if st is not None:
+            st["state"] = state
+        self.calKeyState.emit(idx, state)
+
+    def _update_cal_progress(self, idx: int, mm: float) -> None:
+        """Official-like feedback: first full press = yellow, second = green,
+        a press that never reaches the bottom = red. Once green it stays green."""
+        st = self._cal_key_state.get(idx)
+        if st is None:
+            st = {"pressing": False, "max": 0.0, "progress": 0,
+                  "counted": False, "red": False, "state": 0}
+            self._cal_key_state[idx] = st
+        if st["progress"] >= 2:
+            self._emit_cal_state(idx, 2)
+            return
+
+        down = mm > 0.5
+        if down and not st["pressing"]:
+            st["pressing"] = True
+            st["max"] = mm
+            st["counted"] = False
+            if st["red"]:
+                st["red"] = False
+                self._emit_cal_state(idx, 1 if st["progress"] == 1 else 0)
+
+        if st["pressing"]:
+            if mm > st["max"]:
+                st["max"] = mm
+            if not st["counted"] and st["max"] >= self._cal_full_mm:
+                st["counted"] = True
+                st["progress"] = min(2, st["progress"] + 1)
+                self._emit_cal_state(idx, 2 if st["progress"] >= 2 else 1)
+            if mm < 0.25:
+                st["pressing"] = False
+                if not st["counted"]:
+                    st["red"] = True
+                    self._emit_cal_state(idx, 3)
+                st["counted"] = False
+
+    def _expire_shallow_bars(self, now: float | None = None) -> None:
+        """Safety fallback: clear a bar only when it is stuck near zero and stale.
+
+        Deep presses are kept until the next device report (no timeout), so a held
+        key or a missed release cannot make the progress bar vanish.
+        """
+        now = time.time() if now is None else now
+        for idx in list(self._mon_last.keys()):
+            if now - self._mon_last[idx] <= self._cal_bar_timeout_s:
+                continue
+            if self._mon_depth.get(idx, 0.0) > self._cal_bar_zero_mm:
+                continue
+            self._mon_last.pop(idx, None)
+            self._mon_depth.pop(idx, None)
+            self.calLive.emit(idx, 0.0, 0)
+
+    # ---------------- macro recording ----------------
+    @Property(bool, notify=macroRecordingChanged)
+    def macroRecording(self) -> bool:
+        return self._recording
+
+    @Slot(result="QVariantMap")
+    def startMacroRecord(self) -> dict:
+        try:
+            if self._recording:
+                return {"ok": True}
+            if self._calibrating:
+                raise RuntimeError("校准进行中，不能录制宏")
+            if self._mon_active:
+                raise RuntimeError("校准页的实时上报正在运行，请先关闭")
+            res = self.startCalMonitor()
+            if not res.get("ok"):
+                return res
+            self._recording = True
+            self._rec_steps = []
+            self._rec_key_state = {}
+            self._rec_last_t = time.monotonic()
+            self.macroRecordingChanged.emit(True)
+            self._say("宏录制已开始：按键盘录入，点击「停止录制」结束（录制期间背光会暂时关闭）")
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("开始宏录制失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(result="QVariantMap")
+    def stopMacroRecord(self) -> dict:
+        try:
+            if not self._recording:
+                return {"ok": True}
+            self._recording = False
+            self.macroRecordingChanged.emit(False)
+            res = self.stopCalMonitor()
+            if res.get("ok"):
+                self._say("宏录制已结束：共 %d 步，检查/编辑后点击「保存宏」写入设备" % len(self._rec_steps))
+            return res
+        except Exception as exc:  # noqa: BLE001
+            self._say("停止宏录制失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    def _record_frame(self, frame: dict) -> None:
+        """Turn a 0xA0 debug frame into macro down/up steps (single HID keycodes)."""
+        kc = n68.action_to_macro_keycode(frame.get("action"))
+        if kc is None:
+            return
+        mm = float(frame.get("travel_mm", 0.0))
+        pressed = self._rec_key_state.get(kc, False)
+        now = time.monotonic()
+        if not pressed and mm >= 1.0:
+            self._rec_key_state[kc] = True
+            self._record_step(True, kc, now)
+        elif pressed and mm <= 0.2:
+            self._rec_key_state[kc] = False
+            self._record_step(False, kc, now)
+
+    def _record_step(self, down: bool, kc: int, now: float) -> None:
+        if not self._rec_steps:
+            delay = 0
+        else:
+            delay = int(round((now - self._rec_last_t) * 1000))
+            delay = max(0, min(60000, delay))
+        self._rec_last_t = now
+        token = n68.key_name(kc)
+        self._rec_steps.append({"down": down, "key": kc, "delay": delay, "token": token})
+        self.macroRecordStep.emit(1 if down else 0, kc, delay, token)
+
+    @Slot(int, int, result="QVariantMap")
+    def applyShaft(self, index, shaft_type) -> dict:
+        try:
+            if not (0 <= shaft_type <= 31):
+                raise ValueError("轴体编码超出范围")
+            with n68.Nano68() as kb:
+                kb.start()
+                raw = kb.get_travel_raw()
+                old = raw[index * 8:index * 8 + 8]
+                new = bytearray(old)
+                new[0] = (new[0] & 0xE0) | (shaft_type & 0x1F)
+                kb.set_travel_entry(index, bytes(new))
+                time.sleep(0.2)
+                back = kb.get_travel_raw()[index * 8:index * 8 + 8]
+                kb.stop()
+            if back != bytes(new):
+                raise RuntimeError("回读校验不一致")
+            self._info = self._read_state()
+            self.updated.emit()
+            self._say("键 %d 轴体已写入（编码 %d）" % (index, shaft_type))
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("键 %d 轴体写入失败：%s" % (index, exc))
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(bool, result="QVariantMap")
+    def setBottomOptimize(self, on) -> dict:
+        try:
+            with n68.Nano68() as kb:
+                kb.start()
+                func = bytearray(kb.get_func())
+                if on:
+                    func[7] |= 0x02
+                else:
+                    func[7] &= ~0x02
+                kb.set_func(bytes(func))
+                time.sleep(0.2)
+                back = kb.get_func()
+                kb.stop()
+            if ((back[7] >> 1) & 1) != (1 if on else 0):
+                raise RuntimeError("断触优化回读校验不一致")
+            self._info = self._read_state()
+            self.updated.emit()
+            self._say("断触优化已%s" % ("开启" if on else "关闭"))
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            self._say("断触优化写入失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(result="QVariantList")
+    def shaftItems(self):
+        return [
+            {"label": "磁玉轴", "value": 2, "travel": 3.3},
+            {"label": "封底磁银轴", "value": 4, "travel": 3.7},
+            {"label": "磁皇轴", "value": 6, "travel": 3.4},
+            {"label": "天王轴", "value": 7, "travel": 3.4},
+            {"label": "磁玉电竞Pro轴", "value": 9, "travel": 3.4},
+            {"label": "万磁Gaming", "value": 10, "travel": 3.4},
+            {"label": "万磁王轴", "value": 11, "travel": 3.4},
+            {"label": "极光磁轴", "value": 14, "travel": 3.4},
+        ]
+
+    def _layout_indices(self):
+        if not self._info or not self._info.get("ok"):
+            self._info = self._read_state()
+        return sorted({int(item["idx"]) for item in self._info.get("layout", [])
+                       if 0 <= int(item["idx"]) < 128})
+
+    def _normalize_indices(self, indices):
+        out = []
+        for value in (indices or []):
+            idx = int(value)
+            if not (0 <= idx < 128):
+                raise ValueError("按键索引超出范围")
+            if idx not in out:
+                out.append(idx)
+        if not out:
+            raise RuntimeError("没有选择按键")
+        return out
+
+    def _bulk_travel(self, patcher, message):
+        indexes = self._layout_indices()
+        if not indexes:
+            raise RuntimeError("没有可写入的物理按键")
+        return self._bulk_travel_indices(indexes, patcher, message)
+
+    def _bulk_travel_indices(self, indexes, patcher, message):
+        with n68.Nano68() as kb:
+            kb.start()
+            kb.get_info()
+            raw = bytearray(kb.get_travel_raw())
+            changed = {}
+            for idx in indexes:
+                old = bytes(raw[idx * 8:idx * 8 + 8])
+                new = patcher(old, idx)
+                raw[idx * 8:idx * 8 + 8] = new
+                changed[idx] = new
+            addr = 0
+            while addr < 0x400:
+                part = bytes(raw[addr:addr + 56])
+                kb.set_travel_chunk(addr, part)
+                addr += len(part)
+            time.sleep(0.3)
+            back = kb.get_travel_raw()
+            kb.stop()
+        for idx, new in changed.items():
+            if back[idx * 8:idx * 8 + 8] != new:
+                raise RuntimeError("写入回读不一致（键 %d）" % idx)
+        self._info = self._read_state()
+        self.updated.emit()
+        self._say(message % len(changed))
+        return {"ok": True, "count": len(changed)}
+
+    @Slot(float, result="QVariantMap")
+    def applyActuationAll(self, act) -> dict:
+        try:
+            def patcher(old, idx):
+                return n68.patch_entry(old, actuation=act)
+            return self._bulk_travel(patcher, "已把行程写入全部 %d 键")
+        except Exception as exc:  # noqa: BLE001
+            self._say("全局行程写入失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, float, float, result="QVariantMap")
+    def applyRtAll(self, trigger_type, press_rt, release_rt) -> dict:
+        try:
+            if trigger_type not in (0, 1, 2):
+                raise ValueError("全局 RT 状态必须是 0/1/2")
+            def patcher(old, idx):
+                return n68.patch_entry(old, trigger_type=trigger_type,
+                                       press_rt=press_rt, release_rt=release_rt)
+            msg = "已把 RT 设置（按下 %.2f / 抬起 %.2f mm）写入全部 %%d 键" % (press_rt, release_rt)
+            return self._bulk_travel(patcher, msg)
+        except Exception as exc:  # noqa: BLE001
+            self._say("全局 RT 写入失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(float, float, result="QVariantMap")
+    def applyDeadzoneAll(self, press_deadzone, release_deadzone) -> dict:
+        try:
+            def patcher(old, idx):
+                return n68.patch_entry(old, press_deadzone=press_deadzone,
+                                       release_deadzone=release_deadzone)
+            msg = "已把死区设置（触发 %.2f / 重置 %.2f mm）写入全部 %%d 键" % (
+                press_deadzone, release_deadzone)
+            return self._bulk_travel(patcher, msg)
+        except Exception as exc:  # noqa: BLE001
+            self._say("全局死区写入失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot("QVariantList", float, float, float, float, float, int, result="QVariantMap")
+    def applyKeyMany(self, indices, act, prt, rrt, pdz, rdz, trigger_type) -> dict:
+        try:
+            targets = self._normalize_indices(indices)
+            if trigger_type < 0:
+                trigger_type = None
+            def patcher(old, idx):
+                return n68.patch_entry(old, actuation=act, press_rt=prt, release_rt=rrt,
+                                       press_deadzone=pdz, release_deadzone=rdz,
+                                       trigger_type=trigger_type)
+            return self._bulk_travel_indices(targets, patcher, "已写入 %d 个选中按键")
+        except Exception as exc:  # noqa: BLE001
+            self._say("多键行程写入失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot("QVariantList", int, result="QVariantMap")
+    def applyShaftMany(self, indices, shaft_type) -> dict:
+        try:
+            if not (0 <= shaft_type <= 31):
+                raise ValueError("轴体编码超出范围")
+            targets = self._normalize_indices(indices)
+            def patcher(old, idx):
+                new = bytearray(old)
+                new[0] = (new[0] & 0xE0) | (shaft_type & 0x1F)
+                return bytes(new)
+            return self._bulk_travel_indices(targets, patcher, "已把轴体写入 %d 个选中按键")
+        except Exception as exc:  # noqa: BLE001
+            self._say("多键轴体写入失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(result=int)
+    def loadThemeMode(self) -> int:
+        return load_theme_mode()
+
+    @Slot(int)
+    def saveThemeMode(self, mode):
+        try:
+            save_theme_mode(mode)
+        except Exception as exc:  # noqa: BLE001
+            self._say("保存主题设置失败：%s" % exc)
+
+    @Slot(result=str)
+    def appVersion(self) -> str:
+        return QCoreApplication.applicationVersion() or "—"
+
+    @Slot()
+    def openLogFolder(self):
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        path = os.path.join(base, "LibreLions", "logs")
+        try:
+            os.makedirs(path, exist_ok=True)
+            os.startfile(path)  # type: ignore[attr-defined]
+        except Exception as exc:  # noqa: BLE001
+            self._say("无法打开日志目录：%s" % exc)
+
+    @Slot("QVariantList", int, int, int, result="QVariantMap")
+    def setPerkeyMany(self, indices, r, g, b) -> dict:
+        try:
+            if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
+                raise ValueError("RGB 必须在 0..255")
+            targets = self._normalize_indices(indices)
+            with n68.Nano68() as kb:
+                kb.start()
+                kb.get_info()
+                for idx in targets:
+                    kb.set_perkey_light(idx, bytes([r, g, b]))
+                time.sleep(0.2)
+                block = kb.get_perkey_light()
+                kb.stop()
+            for idx in targets:
+                if bytes(block[idx * 3:idx * 3 + 3]) != bytes([r, g, b]):
+                    raise RuntimeError("键 %d 回读校验不一致" % idx)
+            self._refresh_after_write()
+            self._say("已把 %d 个选中键设为 #%02X%02X%02X" % (len(targets), r, g, b))
+            return {"ok": True, "count": len(targets)}
+        except Exception as exc:  # noqa: BLE001
+            self._say("多键颜色写入失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}

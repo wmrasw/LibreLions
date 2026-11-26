@@ -1,0 +1,528 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls.Basic
+import QtQuick.Dialogs
+import HuskarUI.Basic
+
+Item {
+    id: root
+    property var dev: ({})
+    property var profiles: []
+    property string draftName: ""
+    property string pendingId: ""
+    property string pendingName: ""
+    property bool onboardVisible: false
+
+    function reload() {
+        profiles = backend.profileList();
+        var active = false;
+        for (var i = 0; i < profiles.length; i++)
+            if (profiles[i].active) active = true;
+        onboardVisible = root.dev.ok === true && !active;
+    }
+
+    function openCreate() {
+        draftName = "配置 " + (profiles.length + 1);
+        createDialog.open();
+    }
+
+    function openRename(item) {
+        draftName = item.name;
+        pendingId = item.id;
+        renameDialog.open();
+    }
+
+    function beginApply(item) {
+        pendingId = item.id;
+        pendingName = item.name;
+        applyDialog.open();
+    }
+
+    function beginDelete(item) {
+        pendingId = item.id;
+        pendingName = item.name;
+        deleteDialog.open();
+    }
+
+    function suggestedExportName(name) {
+        var base = String(name || "配置").trim();
+        base = base.replace(/[\\/:*?"<>|]/g, "_");
+        if (/\.json$/i.test(base))
+            base = base.substring(0, base.length - 5);
+        if (!base)
+            base = "配置";
+        return base + ".json";
+    }
+
+    function beginExport(item) {
+        pendingId = item.id;
+        pendingName = item.name;
+        var fileName = suggestedExportName(item.name);
+        var folder = exportDialog.currentFolder ? exportDialog.currentFolder.toString() : "";
+        var prefix = "file:///";
+        if (folder.indexOf("file:///") === 0 && folder.length > 8)
+            prefix = folder.replace(/\/+$/, "") + "/";
+        exportDialog.currentFile = prefix + encodeURIComponent(fileName);
+        exportDialog.open();
+    }
+
+    function dismissForWork(dialog) {
+        var was = dialog.animationEnabled;
+        dialog.animationEnabled = false;
+        dialog.close();
+        dialog.animationEnabled = was;
+    }
+
+    Component.onCompleted: reload()
+    onDevChanged: reload()
+    onVisibleChanged: if (visible) { reload(); if (profileList) profileList.positionViewAtBeginning(); }
+
+    Connections {
+        target: backend
+        function onProfilesChanged() { root.reload(); }
+        function onUpdated() { root.reload(); }
+    }
+
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: 20
+        spacing: 14
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+
+            ColumnLayout {
+                spacing: 4
+                HusText {
+                    text: "本地配置"
+                    font.bold: true
+                    font.pixelSize: HusTheme.Primary.fontPrimarySizeHeading4
+                    color: HusTheme.Primary.colorTextPrimary
+                }
+                HusText {
+                    text: "配置保存在这台电脑上，不写入键盘板载存储。"
+                    font.pixelSize: 12
+                    color: HusTheme.Primary.colorTextTertiary
+                }
+            }
+
+            Item { Layout.fillWidth: true }
+
+            HusButton {
+                focusPolicy: Qt.NoFocus
+                text: "导入配置"
+                onClicked: importDialog.open()
+            }
+            HusButton {
+                focusPolicy: Qt.NoFocus
+                text: "新建配置"
+                type: HusButton.Type_Primary
+                enabled: root.dev.ok === true
+                onClicked: root.openCreate()
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            HusText {
+                text: "我的配置"
+                font.bold: true
+                font.pixelSize: 13
+                color: HusTheme.Primary.colorTextSecondary
+            }
+            HusText {
+                text: root.profiles.length > 0 ? ("（" + root.profiles.length + "）") : ""
+                font.pixelSize: 12
+                color: HusTheme.Primary.colorTextTertiary
+            }
+            Item { Layout.fillWidth: true }
+            HusText {
+                text: backend.deviceName
+                font.pixelSize: 11
+                color: HusTheme.Primary.colorTextTertiary
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            radius: 10
+            color: HusTheme.Primary.colorBgContainer
+            clip: true
+
+            Rectangle {
+                id: onboardRow
+                visible: root.onboardVisible
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                anchors.topMargin: 10
+                height: 70
+                radius: 8
+                color: HusTheme.Primary.colorFillQuaternary
+                border.color: HusTheme.Primary.colorPrimary
+                border.width: 1.4
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 10
+                    spacing: 12
+
+                    Rectangle {
+                        width: 38
+                        height: 38
+                        radius: 8
+                        color: HusTheme.Primary.colorPrimary
+                        HusText {
+                            anchors.centerIn: parent
+                            text: "板载"
+                            font.pixelSize: 10
+                            color: "white"
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 3
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            HusText {
+                                text: "板载配置"
+                                font.bold: true
+                                font.pixelSize: 14
+                                color: HusTheme.Primary.colorTextPrimary
+                            }
+                            Rectangle {
+                                width: 48
+                                height: 20
+                                radius: 4
+                                color: HusTheme.Primary.colorFillTertiary
+                                HusText {
+                                    anchors.centerIn: parent
+                                    text: "未备份"
+                                    color: HusTheme.Primary.colorTextTertiary
+                                    font.pixelSize: 10
+                                }
+                            }
+                            Item { Layout.fillWidth: true }
+                        }
+
+                        HusText {
+                            text: "当前键盘配置与所有本地配置都不同"
+                            font.pixelSize: 10
+                            color: HusTheme.Primary.colorTextTertiary
+                        }
+                    }
+
+                    HusButton {
+                        focusPolicy: Qt.NoFocus
+                        text: "保存当前配置"
+                        sizeHint: "small"
+                        Layout.alignment: Qt.AlignVCenter
+                        onClicked: root.openCreate()
+                    }
+                }
+            }
+
+            ListView {
+                id: profileList
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                anchors.topMargin: root.onboardVisible ? 88 : 10
+                anchors.bottomMargin: 10
+                clip: true
+                spacing: 8
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                model: root.profiles
+                visible: root.profiles.length > 0
+
+                delegate: Rectangle {
+                    width: ListView.view.width
+                    height: 70
+                    radius: 8
+                    color: HusTheme.Primary.colorFillQuaternary
+                    border.color: HusTheme.Primary.colorPrimary
+                    border.width: modelData.active ? 1.4 : 0
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 10
+                        spacing: 12
+
+                        Rectangle {
+                            width: 38
+                            height: 38
+                            radius: 8
+                            color: modelData.active ? HusTheme.Primary.colorPrimary
+                                                   : HusTheme.Primary.colorFillTertiary
+                            HusText {
+                                anchors.centerIn: parent
+                                text: (index + 1)
+                                color: modelData.active ? "white" : HusTheme.Primary.colorTextSecondary
+                                font.bold: true
+                                font.pixelSize: 15
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 3
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                HusText {
+                                    Layout.maximumWidth: 320
+                                    elide: Text.ElideRight
+                                    text: modelData.name
+                                    color: HusTheme.Primary.colorTextPrimary
+                                    font.pixelSize: 14
+                                    font.bold: true
+                                }
+                                Rectangle {
+                                    visible: modelData.active
+                                    width: activeLabel.implicitWidth + 14
+                                    height: 20
+                                    radius: 4
+                                    color: HusTheme.Primary.colorPrimary
+                                    HusText {
+                                        id: activeLabel
+                                        anchors.centerIn: parent
+                                        text: "应用中"
+                                        color: "white"
+                                        font.pixelSize: 10
+                                    }
+                                }
+                                Item { Layout.fillWidth: true }
+                            }
+
+                            HusText {
+                                text: modelData.created || "本地配置"
+                                color: HusTheme.Primary.colorTextTertiary
+                                font.pixelSize: 10
+                            }
+                        }
+
+                        HusButton {
+                            focusPolicy: Qt.NoFocus
+                            text: "应用"
+                            sizeHint: "small"
+                            type: HusButton.Type_Primary
+                            onClicked: root.beginApply(modelData)
+                        }
+                        HusButton {
+                            focusPolicy: Qt.NoFocus
+                            text: "重命名"
+                            sizeHint: "small"
+                            onClicked: root.openRename(modelData)
+                        }
+                        HusButton {
+                            focusPolicy: Qt.NoFocus
+                            text: "导出"
+                            sizeHint: "small"
+                            onClicked: root.beginExport(modelData)
+                        }
+                        HusButton {
+                            focusPolicy: Qt.NoFocus
+                            text: "删除"
+                            sizeHint: "small"
+                            onClicked: root.beginDelete(modelData)
+                        }
+                    }
+                }
+            }
+
+            Item {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 10
+                anchors.rightMargin: 10
+                anchors.topMargin: root.onboardVisible ? 88 : 10
+                anchors.bottomMargin: 10
+                visible: root.profiles.length === 0
+
+                ColumnLayout {
+                    anchors.centerIn: parent
+                    spacing: 10
+
+                    HusText {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: "本地无存储配置"
+                        color: HusTheme.Primary.colorTextSecondary
+                        font.pixelSize: 14
+                    }
+                    HusText {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: "点击右上角「新建配置」保存当前键盘设置"
+                        color: HusTheme.Primary.colorTextTertiary
+                        font.pixelSize: 12
+                    }
+                }
+            }
+        }
+
+        HusText {
+            Layout.fillWidth: true
+            text: "配置只保存在电脑本地；应用配置时会先读回当前键盘状态并做写入校验。"
+            color: HusTheme.Primary.colorTextTertiary
+            font.pixelSize: 11
+            wrapMode: Text.WordWrap
+        }
+    }
+
+    HusModal {
+        id: createDialog
+        modal: true
+        title: "新建配置"
+        confirmText: "保存"
+        cancelText: "取消"
+        onConfirm: {
+            var name = root.draftName;
+            root.dismissForWork(createDialog);
+            Qt.callLater(function() {
+                var r = backend.createProfile(name);
+                if (r && r.ok === true) root.reload();
+                else if (r && r.message) backend.showToast(r.message);
+            });
+        }
+        onCancel: close()
+        bodyDelegate: ColumnLayout {
+            width: 360
+            spacing: 10
+            HusText {
+                Layout.fillWidth: true
+                text: "保存当前键盘的全部配置，名称可以随时修改。"
+                color: HusTheme.Primary.colorTextTertiary
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+            }
+            HusInput {
+                id: createInput
+                Layout.fillWidth: true
+                placeholderText: "配置名称"
+                onTextChanged: root.draftName = text
+            }
+            Timer {
+                interval: 40
+                running: createDialog.visible
+                repeat: false
+                onTriggered: createInput.text = root.draftName
+            }
+        }
+    }
+
+    HusModal {
+        id: renameDialog
+        modal: true
+        title: "重命名配置"
+        confirmText: "保存"
+        cancelText: "取消"
+        onConfirm: {
+            var id = root.pendingId;
+            var name = root.draftName;
+            root.dismissForWork(renameDialog);
+            Qt.callLater(function() {
+                var r = backend.renameProfile(id, name);
+                if (r && r.ok === true) root.reload();
+                else if (r && r.message) backend.showToast(r.message);
+            });
+        }
+        onCancel: close()
+        bodyDelegate: ColumnLayout {
+            width: 360
+            spacing: 10
+            HusInput {
+                id: renameInput
+                Layout.fillWidth: true
+                placeholderText: "配置名称"
+                onTextChanged: root.draftName = text
+            }
+            Timer {
+                interval: 40
+                running: renameDialog.visible
+                repeat: false
+                onTriggered: renameInput.text = root.draftName
+            }
+        }
+    }
+
+    HusModal {
+        id: applyDialog
+        objectName: "applyProfileDialog"
+        modal: true
+        title: "应用配置"
+        description: "将把「" + root.pendingName + "」写入当前键盘，当前键盘状态会被覆盖。继续？"
+        confirmText: "应用"
+        cancelText: "取消"
+        onConfirm: {
+            var id = root.pendingId;
+            root.dismissForWork(applyDialog);
+            Qt.callLater(function() {
+                var r = backend.applyProfile(id);
+                if (r && r.ok === true) root.reload();
+                else if (r && r.message) backend.showToast(r.message);
+            });
+        }
+        onCancel: close()
+    }
+
+    HusModal {
+        id: deleteDialog
+        modal: true
+        title: "删除配置"
+        description: "确定删除「" + root.pendingName + "」？删除后无法恢复。"
+        confirmText: "删除"
+        cancelText: "取消"
+        onConfirm: {
+            var id = root.pendingId;
+            root.dismissForWork(deleteDialog);
+            Qt.callLater(function() {
+                var r = backend.deleteProfile(id);
+                if (r && r.ok === true) root.reload();
+                else if (r && r.message) backend.showToast(r.message);
+            });
+        }
+        onCancel: close()
+    }
+
+    FileDialog {
+        id: importDialog
+        title: "导入配置"
+        fileMode: FileDialog.OpenFile
+        nameFilters: ["配置 (*.json)", "所有文件 (*)"]
+        onAccepted: {
+            var r = backend.importProfile(selectedFile.toString());
+            if (r && r.ok === true) root.reload();
+            else if (r && r.message) backend.showToast(r.message);
+        }
+    }
+
+    FileDialog {
+        id: exportDialog
+        title: "导出配置"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "json"
+        nameFilters: ["配置 (*.json)"]
+        onAccepted: {
+            var r = backend.exportProfile(root.pendingId, selectedFile.toString());
+            if (r && r.ok === true) backend.showToast("已导出配置");
+            else if (r && r.message) backend.showToast(r.message);
+        }
+    }
+}

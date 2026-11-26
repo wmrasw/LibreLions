@@ -1,0 +1,215 @@
+> **历史文档（v0.38）**：保留用于追溯当时的审计发现；当前状态请看 [AUDIT.md](AUDIT.md) 与 [ROADMAP.md](ROADMAP.md)。
+
+# LibreLions 项目回顾与差距分析
+
+- 版本基线：v0.38（2026-11-24）
+- 范围：协议实现、驱动/CLI、GUI、测试、文档、工程化与发布准备
+- 方法：本地代码与文档审计 + 官方 WebHID bundle 字符串/逆向记录比对 + 公开资料调研（子代理并行审计与调研）；所有行号基于当前工作区
+- 说明：官方 bundle 是多产品共用包，固件升级/恢复出厂等字符串不一定只属于 NANO68
+
+## 0. 一句话结论
+
+核心逆向和日常配置已经可用，协议覆盖超过官方 UI 所需的主要部分；但工程化、发布安全性和文档一致性还达不到可发布标准，且发现一个 GUI 校准恢复的 P0 回归。
+
+## 1. 规模与结构
+
+| 项目 | 数字 |
+|---|---|
+| 驱动核心 n68.py | 2185 行，仅标准库（ctypes Win32 HID） |
+| GUI 后端 app/backend.py | 1141 行，33 个 Qt Slot |
+| GUI 入口 app/main.py | 130 行 |
+| QML | 9 个页面 + Main + 2 个组件，约 2.9k 行 |
+| CLI | 25 个子命令（info/dump/keys/set/remap/bind-*/macro/cal/restore 等） |
+| 协议命令 | CMD 表 27 项，实际使用 25 项 |
+| 离线测试 | tests/run_tests.py 165 行，28 个断言 |
+| 文档 | README 约 49KB / REPORT 约 34KB / PROJECT 约 6.6KB |
+
+## 2. 已实现功能
+
+| 类别 | 实现内容 | 状态 |
+|---|---|---|
+| 设备信息 | 版本/固件构建串、VID:PID、当前层、槽位占用、连接状态 | 已实现，真机验证 |
+| 灯效 | 主灯 0-22 共 23 种模式 + 255 熄灭；亮度、速度、全彩、颜色、箱灯 5 种模式 | 已实现，写入回读校验 |
+| 逐键 RGB | 384 字节块（128 键），键盘图涂色、取色器、全部填充/关闭、切换自定义模式；仅自定义模式生效 | 已实现，真机验证 |
+| 改键 | 68 键键盘图、4 层切换、130+ 选项（字母/数字/功能键/修饰键/媒体/鼠标/FN/清空）、恢复出厂 | 已实现，写入回读校验 |
+| 每键行程 | 触发点/按下 RT/抬起 RT/死区，按 8 字节/键编辑 | 已实现，CLI/GUI 均有 |
+| 高级键 | MT、DKS、TGL、RS、OKS、SOCD（4 模式）、宏绑定；三类各 32 槽；槽位占用显示、解除时释放 | 已实现，真机验证 |
+| DKS 编辑 | 4 个深度点、1-4 个动作、4 个区间拖选、掩码非标位保留、空掩码拦截 | 已实现，真机验证 |
+| 宏 | M1-M10 步骤编辑（按下/抬起、按键、延迟），增删/排序/保存/清空，回读校验 | 已实现，真机验证 |
+| 校准 | 开始/结束校准、二次确认、快照恢复设计、CLI cal status | 部分可用；GUI 结束有 P0 回归（见 7.1） |
+| 备份还原 | 全块 dump/restore、逐块回读、restore 前自动 pre-restore 快照 | 已实现，真机验证 |
+| 性能 | 轮询率 8K/4K/2K/1K、防抖 Low/Mid/High，USB 重枚举自动重连 | 已实现，1K/High 实测 |
+| CLI | 25 个子命令，默认 dry-run，写入后打印回读结果 | 已实现 |
+| GUI | 设备/灯效/键灯/按键/性能/高级键/宏/校准/备份 9 页 | 已实现 |
+| 文档 | README 使用+协议、REPORT 逆向记录、PROJECT 架构、截图、许可证文本 | 有，但存在漂移 |
+
+## 3. 协议覆盖
+
+| 命令 | 用途 | 状态 |
+|---|---|---|
+| 0x01 / 0x02 | 高速通信开始/结束 | 已用 |
+| 0x03 / 0x04 | 设备信息 / 配置档信息 | 已用；GetBase 对本机型返回空，无设备侧多档 |
+| 0x05 / 0x06 | 全局 func 块 | 已用；func[4] tick、func[11]/[13] 含义仍未明 |
+| 0x07 / 0x08 / 0x09 | 默认键位 / 当前键位读写 | 已用；默认键位只读，用于布局身份映射 |
+| 0x0A / 0x0B | 逐键 RGB | 已用 |
+| 0x0C / 0x0D | 宏区 | 已用；宏块 0x400 |
+| 0xA0 / 0xA1 | 行程/RT/死区 | 已用 |
+| 0xA2 / 0xA3 | DKS | 已用；10 位掩码全部可写 |
+| 0xA4 / 0xA5 | MT | 已用 |
+| 0xA6 / 0xA7 | TGL | 已用 |
+| 0xA8 / 0xA9 | 校准开始/结束 | 已用；0xA9 应答含义仍不完全确定 |
+| 0xAA | GetCalibration | 固件未实现（返回 unknown），无法读校准数据 |
+| 0xEE | 恢复出厂 | 协议已知，本驱动不调用（安全考虑） |
+| 0xF1 / 0xF2 | AppDefine 块 | 仅整块 dump/restore，未解析字段 |
+| bootloader PID 0x202B | 固件刷写 | 未实现、未尝试 |
+
+## 4. 与官方 Web 驱动对比
+
+| 能力 | 官方 Web 驱动 | 本项目 |
+|---|---|---|
+| 平台 | Chrome/Edge WebHID；官方支持 Windows/Mac | Windows 原生 Python GUI |
+| 设备/灯效/改键/性能 | 有 | 有（改键含键盘图与 4 层） |
+| 高级键 | MT/DKS/TGL/RS/OKS/SOCD | 有，且 DKS 支持自定义区间拖选、部分动作、非标掩码保留 |
+| 宏 | 有 | 有 M1-M10 步骤编辑 |
+| 校准 | 有引导流程 | 开始/结束 + 二次确认；数据不可读；GUI 结束有 P0 回归 |
+| 逐键 RGB | 有 | 有（仅自定义灯效模式生效） |
+| 配置档 | 网页端本地保存多份配置 | 硬件无设备侧多档；用整机备份文件模拟，无 GUI 档位管理 |
+| 固件升级 | 官方 bundle 含“固件升级”入口 | 不提供（bootloader 未研究，风险高） |
+| 恢复出厂 | 官方含入口 | 不调用 0xEE；仅提供单键恢复出厂 |
+| 额外 | 浏览器免安装、官方多语言 | CLI、离线测试、全量备份还原、协议文档、DKS 掩码编辑 |
+| 授权 | 闭源 | Apache-2.0 + CC BY 4.0 |
+
+结论：日常可配置能力已接近官方；差距集中在固件升级、恢复出厂、Mac 支持和配置档管理；本项目在可脚本化、备份、文档与高级键可玩性上更强。
+
+## 5. 与其他键盘配置项目对比
+
+| 项目 | 类型/许可 | 改键/多层 | 宏 | 灯效/逐键 | 磁轴特性 | 校准 | 配置档 | 固件升级 | 跨平台 |
+|---|---|---|---|---|---|---|---|---|---|
+| VIA / Vial | QMK Web/桌面，GPL | 有/有 | 有 | 有/有 | 无（依赖 QMK 固件） | 无 | 部分 | 无 | 有 |
+| QMK / ZMK | 开源固件，GPL/MIT | 有/有 | 有 | 有/有 | 社区库/分支，主线弱 | 无 | 无 | 有 | 固件 |
+| Wootility | Wooting 官方，闭源 | 有/有 | 部分 | 有/有 | 逐键 0.1-4mm、RT、Tachyon | 有 | 有 | 有 | Win/Mac/Linux |
+| SignalRGB | 灯效软件，闭源 | 部分 | 有 | 强/强 | 无 | 无 | 有 | 无 | Windows/Linux beta |
+| Keychron Launcher | 官方 WebHID，闭源 | 有/有 | 有 | 有/有 | HE Mode | 部分 | 部分 | 有 | Chromium |
+| MCHOSE / MonsGeek | 国产 HE 官方，闭源 | 有/有 | 有 | 有/有 | 有 | 有 | 有 | 有 | Windows 为主 |
+| libhmk/ReConf | 开源 HE 工具，GPL | 有/有 | 有 | 无 RGB | 有（DKS/DFU） | 有 | 部分 | 有 | Chromium/固件 |
+| LibreLions | 本项目，Apache-2.0 | 有/有 | 有 | 有/有 | MT/DKS/TGL/RS/OKS/SOCD | 部分 | 备份文件 | 无 | Windows |
+
+本项目定位：NANO68 专用、完全离线、开源可审计；优势是 CLI + 离线测试 + 全量备份 + 协议文档 + DKS 可定制；短板是不通用、无固件升级/配置档管理、Windows only、工程化不足。
+
+## 6. 工程质量与测试
+
+- 驱动核心为单文件 2.1k 行，职责多（协议/CLI/校验/备份），可维护性一般。
+- backend.py 存在 4 组重复方法定义（见 7.1），是回归来源。
+- 写操作普遍有回读校验；CLI 默认 dry-run；restore 有 pre-restore 快照与逐块校验，这是明显优点。
+- I/O 全部在主线程同步执行；每次写后 _read_state 全量读取约 100 帧，界面会冻结 0.3-2s。
+- 测试 28 个断言，覆盖帧/校验和/动作/travel/DKS 深度/宏 roundtrip/校准会话/部分 backend 解码辅助；无 HID mock、无 CLI 测试、无 QML 测试；无 PySide6 时 backend 辅助测试直接 SKIP。
+- 无 pyproject/CI/严格类型检查/lint；无 PyInstaller spec 或打包产物。
+- app/main.py 的 applicationVersion 为 0.1.0，与文档 v0.38 脱节。
+- app/qml/components/qmldir 声明 13 个类型，实际只有 KeyboardView/LColorPicker 存在，其余 11 个是 archive 里的旧组件。
+- 文档总体很有价值（协议、逆向过程、安全约定），但存在多处过期/矛盾陈述（见 7.3）。
+- 许可证：代码 Apache-2.0，文档 CC BY 4.0，第三方 NOTICE 与 LGPL 文本齐全；但项目目录内 archive 含官方 WebHID bundle（约 11MB），backups 4MB、captures 644KB，无 git 仓库却保留 .gitignore。
+
+## 7. 主要问题与风险
+
+### 7.1 P0（会影响实际使用或安全）
+
+1. GUI 校准结束没有按快照恢复，且文档与测试误以为已修复。
+   - backend.py 中 calFinish 定义了两次：第一处约 L998 是“按 pre-cal 快照恢复 + 回读校验”的正确实现；第二处约 L1123 是旧的“硬编码亮度 60 + 清 debugMode”实现。
+   - Python 类体后定义覆盖前定义，实际生效的是 L1123，第一处成为死代码；_cal_restore_target 只被死代码和测试引用。
+   - 结果：GUI 校准结束后可能把用户原亮度覆盖成 60，快照恢复设计没有生效；而 README v0.25 已宣称修复。
+2. backend.py 四个方法重复定义：backup、restore、calStart、calFinish 各 2 份（共 38 个方法）；后一份生效，前一份成死代码，属于明确回归来源，应删除旧份并加测试锁死。
+3. GUI 可以选到 FN“长按恢复出厂”（0x08）并直接写入。
+   - CLI 对 0x08 有明确拦截（n68.py 附近 L1153：dangerous，需 --force）。
+   - GUI 的 _key_options 直接包含 FN_FUNCS 全部项，setKey 无二次确认/无 --force，存在误绑后长按恢复出厂的风险。
+
+### 7.2 P1（可靠性/工程化）
+
+4. CLI 重绑高级键不释放旧槽位：_release_advanced 只在 cmd_adv、cmd_unbind 中调用；bind-mt/bind-tgl/bind-dks/bind-fn/bind-media/bind-macro 直接写新条目，旧 DKS/MT/TGL 槽位与交叉状态可能残留（GUI 后端有释放逻辑）。
+5. GUI 主线程同步 I/O + 写后全量刷新，长操作期间界面无响应；没有 worker 线程/进度/取消。
+6. 无单实例锁；GUI、CLI、官方网页驱动可能同时操作 HID；也没有固件版本/机型校验后再写入。
+7. 写入非原子：部分块写失败后没有自动回滚；restore-all 失败时也没有自动恢复原状态（只有 pre-restore 文件）。
+8. dump 无 schema/版本字段；load_dump 只校验块尺寸；restore-all 读回 0x400 宏区，短宏块 dump 存在校验不一致风险（需实测确认）。
+9. 校准生命周期不完整：GUI 没有 cal status/中止；重复点“开始”会用当前（已关背光/调试态）func 覆盖 pre-cal 快照；中途崩溃/拔线可能停留在校准模式；0xA9 应答语义仍不完全确定。
+
+### 7.3 P2（功能/文档/发布）
+
+10. 功能缺口：组合键改键、按键搜索、层复制/清空、宏录制、逐键 RGB 预设/效果预览、校准状态/中止、固件升级、恢复出厂、配置档管理、热插拔自动恢复提示、多语言/无障碍。
+11. 文档/UI 漂移：
+    - README 前文仍写“不提供校准（0xA8/0xA9）”，与后文和 GUI 矛盾；
+    - README 写“GUI 还原不会自动生成 pre-restore 备份”，实际 backend restore 会生成；
+    - README v0.25 宣称 GUI 校准按快照恢复，实际被重复定义覆盖；
+    - REPORT 仍写“高级键、宏当前为说明页”（已过时）；
+    - LightingPage 仍显示“逐键 RGB 编辑与灯效预览将在下一阶段加入”；
+    - PROJECT 状态与 README 版本记录存在时间差。
+12. 发布/知识产权卫生：archive 含官方 bundle、backups/captures 实体在交付目录；THIRD_PARTY_NOTICES 的表述需要与实际分发内容核对；无 git 历史/无 tag/无 CI。
+13. 测试与质量：无 HID mock、无 GUI/CLI 自动化；无 lint/类型检查；无覆盖率；无打包验证。
+14. 平台/生态：仅 Windows；无 Mac/Linux 计划；无设备定义体系（只支持 373B:1064 / NANO68）。
+
+## 8. 建议路线图
+
+### 阶段 0：修复回归与发布卫生（优先）
+- 删除 backend.py 重复方法，只保留带快照恢复的 calFinish；补一个“调用哪个实现”的回归测试/断言。
+- GUI 对 FN 0x08“长按恢复出厂”加确认或直接隐藏；保持与 CLI 的 --force 一致的防护。
+- CLI 的 bind-* 统一先 _release_advanced，再写新条目；补离线/真机回归测试。
+- 同步 README/REPORT/PROJECT/LightingPage 的过期描述；统一版本号（app 版本与文档一致）。
+- 清理 qmldir 幽灵类型；移除或隔离 archive/backups/captures；补 dump schema 版本字段；加单实例锁。
+
+### 阶段 1：健壮性与可发布
+- I/O 迁移到 QThread/worker，加忙碌状态与取消；写操作失败回滚/恢复。
+- PyInstaller onedir 打包（LGPL 动态 Qt 合规）+ 版本信息 + 首次运行检查。
+- GitHub CI：离线测试 + lint + QML 语法检查；补 HID mock 测试；加 LICENSE/NOTICE 检查。
+- 热插拔检测、掉线提示、自动重连；校准状态/中止流程。
+
+### 阶段 2：功能对齐与扩展
+- 改键增强：组合键、搜索、层复制/清空；宏录制与更完整编辑。
+- 灯效预览、逐键 RGB 预设、配置档文件管理 UI；校准数据可视化的可行性再评估。
+- 固件升级调研（0xEE / bootloader PID 0x202B）：仅在明确风险与用户确认下推进。
+- 跨平台 HID 后端（hidapi/libusb）与 macOS/Linux 验证；多语言；设备定义扩展。
+
+## 9. 结论
+
+| 维度 | 评价 |
+|---|---|
+| 逆向与协议文档 | A-：覆盖完整、有实测记录、命令表清晰 |
+| 日常配置功能 | B+：核心功能接近官方，高级键/备份是亮点 |
+| 校准/固件/配置档 | C：校准有回归与生命周期缺口，无固件升级，无设备侧配置档 |
+| 工程质量 | C+：写后回读与安全约定好，但重复定义、主线程 I/O、无 CI/打包 |
+| 文档一致性 | C：内容多但过期陈述会误导用户 |
+| 发布就绪度 | D：打包、版本、仓库卫生、P0 修复都未完成 |
+
+总体判断：这是一个“已经能日常用、协议价值很高”的项目，但目前更像可信的内部工具，而不是可直接发布的开源产品。先修 P0 与文档漂移，再做打包/线程化，最后谈功能对齐，性价比最高。
+
+## 10. 证据索引（关键行号）
+
+- backend.py:923 / 1048 backup 重复；940 / 1065 restore 重复；969 / 1094 calStart 重复；998 / 1123 calFinish 重复（后者生效，硬编码亮度 60）
+- backend.py:185 _cal_restore_target（仅死代码/测试使用）
+- n68.py:1153 CLI 对 0x08 恢复出厂的 --force 拦截
+- app/backend.py:53 _key_options：包含全部 FN_FUNCS（含 0x08）
+- backend.py:506 附近 setKey 无 FN 0x08 防护
+- n68.py:1407 _release_advanced 定义；1467 仅 cmd_adv 使用；命令 bind-mt/tgl/dks/等未释放
+- app/main.py:38 applicationVersion 0.1.0
+- app/qml/components/qmldir：13 条声明，实际 2 个文件
+- app/qml/pages/LightingPage.qml:254 过期文案
+- README.md:44 “不提供校准”；README.md:45 “GUI 还原不会自动 pre-restore”；REPORT.md:176/511 过时状态
+- tests/run_tests.py:165 行、28 个断言；:158 PySide6 缺失时 SKIP
+- 目录体积：archive 11MB / backups 4.0MB / captures 644KB
+
+## 11. 参考来源
+
+- VIA：https://github.com/the-via/app ；https://www.caniusevia.com/docs/whats_new
+- Vial：https://github.com/vial-kb/vial-gui ；https://get.vial.today/
+- QMK：https://docs.qmk.fm/ ；磁轴主线支持 issue：https://github.com/qmk/qmk_firmware/issues/25875 ；MAGDA：https://acheronproject.com/magda/porting/
+- ZMK：https://zmk.dev/docs ；Studio：https://zmk.dev/docs/features/studio ；HE 模块：https://github.com/cr3eperall/zmk-feature-hall-effect
+- Wootility：https://wooting.io/wootility ；Analog SDK：https://github.com/WootingKb/wooting-analog-sdk
+- SignalRGB：https://signalrgb.com/ ；开发者文档：https://docs.signalrgb.com/developer/
+- Keychron Launcher：https://launcher.keychron.com/ ；HE Mode 说明：https://www.keychron.com/blogs/news/how-to-use-he-mode-on-keychron-launcher
+- MCHOSE：https://support.mchose.store/ ；MonsGeek：https://monsgeek.eu/pages/download-center
+- 开源磁轴工具：https://github.com/peppapighs/libhmk ；https://github.com/peppapighs/hmkconf ；https://github.com/ReBotLab/ReConf
+- 官方 WebHID bundle 分析副本（本地）：archive/webdriver/webdriver/
+- 本项目协议与逆向记录：README.md、REPORT.md
+
+## 12. 修复进展（2026-11-24 晚）
+
+- 已修复 P0-1/P0-2：app/backend.py 中 backup/restore/calStart/calFinish 的重复定义已删除（原第二份 calFinish 会覆盖按快照恢复的版本）；离线测试新增“Backend 无重复槽位”回归断言。
+- 已完成官方式校准页：实时上报开关、开始/保存校准、键盘图实时按压深度（0xA0 调试帧，字段 keycode/ADC/行程/calibraCnt）；打开时按官方行为关背光，关闭时恢复。
+- 仍未处理：P0-3（GUI 可直接绑定 FN 0x08 长按恢复出厂，无确认）；P1 的 CLI 旧槽位释放、主线程 I/O、打包/CI、单实例锁等。

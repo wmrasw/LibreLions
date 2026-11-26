@@ -1,0 +1,140 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls.Basic
+import HuskarUI.Basic
+
+Item {
+    id: root
+    property var dev: ({})
+
+    property int rateIndex: 0
+    property int debIndex: 0
+    property var rateOptions: [
+        { label: "8K", value: 1 },
+        { label: "4K", value: 2 },
+        { label: "2K", value: 3 },
+        { label: "1K", value: 4 }
+    ]
+    property var debOptions: [
+        { label: "Low", value: 0 },
+        { label: "Middle", value: 1 },
+        { label: "High", value: 2 }
+    ]
+
+    function syncFromDev() {
+        if (!dev || dev.ok !== true) return;
+        rateIndex = Math.max(0, Math.min(3, dev.rate - 1));
+        debIndex = Math.max(0, Math.min(2, dev.debounce));
+    }
+
+    onDevChanged: syncFromDev()
+
+    Flickable {
+        id: pageFlick
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: col.height + 32
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar {}
+
+        ColumnLayout {
+            id: col
+            x: 20
+            y: 16
+            width: parent.width - 40
+            spacing: 14
+
+            HusCard {
+                Layout.fillWidth: true
+                title: "性能设置"
+                bodyDelegate: ColumnLayout {
+                    spacing: 14
+                    Row {
+                        id: perfSelectRow
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.topMargin: 12
+                        Layout.fillWidth: true
+                        spacing: 20
+
+                        HusSelect {
+                            id: rateSelect
+                            objectName: "rateSelect"
+                            width: (perfSelectRow.width - perfSelectRow.spacing) / 2
+                            model: root.rateOptions
+                            currentIndex: root.rateIndex
+                            onActivated: (index) => root.rateIndex = index
+                        }
+                        HusSelect {
+                            id: debSelect
+                            objectName: "debSelect"
+                            width: (perfSelectRow.width - perfSelectRow.spacing) / 2
+                            model: root.debOptions
+                            currentIndex: root.debIndex
+                            onActivated: (index) => root.debIndex = index
+                        }
+                    }
+                    Connections {
+                        target: root
+                        function onDevChanged() {
+                            rateSelect.currentIndex = root.rateIndex;
+                            debSelect.currentIndex = root.debIndex;
+                        }
+                    }
+                    RowLayout {
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.bottomMargin: 14
+                        spacing: 10
+                        HusButton {
+                            focusPolicy: Qt.NoFocus
+                            text: "应用性能设置"
+                            type: HusButton.Type_Primary
+                            onClicked: backend.applyPerf(root.rateIndex + 1, root.debIndex)
+                        }
+                        HusButton {
+                            focusPolicy: Qt.NoFocus
+                            text: "重新读取"
+                            onClicked: root.syncFromDev()
+                        }
+                        Item { Layout.fillWidth: true }
+                        HusText {
+                            text: "当前：" + (root.dev.ok ? (root.dev.rateName + " / " + root.dev.debounceName) : "—")
+                            color: HusTheme.Primary.colorTextSecondary
+                        }
+                    }
+                    HusText {
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.bottomMargin: 14
+                        Layout.fillWidth: true
+                        text: "修改轮询率会让键盘重新枚举 USB（设备短暂断开），程序会自动重连并校验，请耐心等待 1-3 秒。"
+                        color: HusTheme.Primary.colorTextTertiary
+                        wrapMode: Text.WordWrap
+                    }
+                }
+            }
+
+            HusCard {
+                Layout.fillWidth: true
+                title: "说明"
+                bodyDelegate: ColumnLayout {
+                    spacing: 8
+                    HusText {
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.topMargin: 12
+                        Layout.bottomMargin: 14
+                        Layout.fillWidth: true
+                        text: "轮询率越高键盘上报越快（8K 需要较高性能的 USB 控制器）；防抖等级越低触发越灵敏，遇到双击或断触问题可以升高一档。"
+                        color: HusTheme.Primary.colorTextSecondary
+                        wrapMode: Text.WordWrap
+                    }
+                }
+            }
+        }
+    }
+
+    onVisibleChanged: if (visible && pageFlick) pageFlick.contentY = 0
+}

@@ -1,0 +1,462 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Controls.Basic
+import HuskarUI.Basic
+import "../components"
+
+Item {
+    id: root
+    property var dev: ({})
+    signal perkeyRequested()
+
+    property int modeIndex: 0
+    property int brightness: 60
+    property int speed: 2
+    property int colorR: 114
+    property int colorG: 46
+    property int colorB: 209
+    property bool fullColor: false
+    property int sideIndex: 4
+    property int sideBrightness: 60
+    property int sideSpeed: 4
+    property int sideR: 255
+    property int sideG: 0
+    property int sideB: 0
+    property bool sideFullColor: false
+    property var modeOptions: []
+    property var sideOptions: []
+
+    readonly property bool mainForcedFullColor: modeIndex === 1 || modeIndex === 5
+    readonly property bool mainNoSpeed: modeIndex === 2 || modeIndex === 3
+    readonly property bool mainOff: modeIndex === 23
+    readonly property bool sideSpectrum: sideIndex === 1
+    readonly property bool sideOff: sideIndex === 4
+    readonly property bool sideUsesSpeed: sideIndex === 0 || sideIndex === 1 || sideIndex === 3
+    readonly property bool sideUsesColor: sideIndex === 0 || sideIndex === 2 || sideIndex === 3
+
+    function syncFromDev() {
+        if (!dev || dev.ok !== true) return;
+        modeIndex = (dev.mode === 255 ? 23 : dev.mode);
+        brightness = dev.brightness;
+        speed = dev.speed;
+        colorR = dev.color[0];
+        colorG = dev.color[1];
+        colorB = dev.color[2];
+        fullColor = dev.fullColor;
+        sideIndex = dev.sideMode;
+        sideBrightness = dev.sideBrightness;
+        sideSpeed = dev.sideSpeed;
+        sideR = dev.sideColor[0];
+        sideG = dev.sideColor[1];
+        sideB = dev.sideColor[2];
+        sideFullColor = dev.sideFullColor === true;
+    }
+
+    function applyAll() {
+        backend.applyLight(modeIndex === 23 ? 255 : modeIndex, brightness, speed,
+                           colorR, colorG, colorB, root.fullColor || root.mainForcedFullColor,
+                           sideIndex, sideBrightness, sideSpeed, sideR, sideG, sideB,
+                           root.sideFullColor || root.sideSpectrum);
+    }
+
+    onDevChanged: syncFromDev()
+
+    Component.onCompleted: {
+        var names = backend.modeNames();
+        var opts = [];
+        for (var i = 0; i < names.length; i++)
+            opts.push({ label: names[i], value: i === 23 ? 255 : i });
+        modeOptions = opts;
+
+        var sides = backend.sideNames();
+        var sopts = [];
+        for (var j = 0; j < sides.length; j++)
+            sopts.push({ label: sides[j], value: j });
+        sideOptions = sopts;
+
+        syncFromDev();
+    }
+
+    Flickable {
+        id: pageFlick
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: col.height + 32
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar {}
+
+        ColumnLayout {
+            id: col
+            x: 20
+            y: 16
+            width: parent.width - 40
+            spacing: 14
+
+            HusCard {
+                Layout.fillWidth: true
+                title: "背光灯"
+                bodyDelegate: ColumnLayout {
+                    spacing: 12
+
+                    RowLayout {
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.topMargin: 12
+                        Layout.fillWidth: true
+                        spacing: 12
+                        HusText {
+                            text: "选择模式"
+                            color: HusTheme.Primary.colorTextSecondary
+                            Layout.preferredWidth: 60
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Repeater {
+                                model: root.modeOptions
+                                delegate: HusButton {
+                                    focusPolicy: Qt.NoFocus
+                                    text: modelData.label
+                                    type: modelData.value === (root.modeIndex === 23 ? 255 : root.modeIndex)
+                                          ? HusButton.Type_Primary : HusButton.Type_Default
+                                    onClicked: root.modeIndex = modelData.value === 255 ? 23 : modelData.value
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.fillWidth: true
+                        spacing: 12
+                        visible: !root.mainOff && !root.mainForcedFullColor
+                        HusText {
+                            text: "全彩"
+                            color: HusTheme.Primary.colorTextSecondary
+                            Layout.preferredWidth: 60
+                        }
+                        HusSwitch {
+                            id: mainFullSwitch
+                            focusPolicy: Qt.NoFocus
+                            checked: root.fullColor
+                            onCheckedChanged: if (checked !== root.fullColor) root.fullColor = checked
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.fillWidth: true
+                        spacing: 16
+                        visible: !root.mainOff
+                        HusText {
+                            text: "亮度"
+                            color: HusTheme.Primary.colorTextSecondary
+                            Layout.preferredWidth: 60
+                        }
+                        HusSlider {
+                            id: mainBrightnessSlider
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 32
+                            min: 0
+                            max: 100
+                            value: root.brightness
+                            onFirstMoved: root.brightness = Math.round(currentValue)
+                            onFirstReleased: root.brightness = Math.round(currentValue)
+                            onValueChanged: if (root.brightness !== Math.round(value)) root.brightness = Math.round(value)
+                        }
+                        HusText { text: root.brightness + "%"; Layout.preferredWidth: 48; horizontalAlignment: Text.AlignRight }
+                    }
+
+                    HusText {
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.fillWidth: true
+                        visible: root.brightness > 60 && !root.mainOff
+                        text: "背光灯亮度高于 60%，可能出现断触等不稳定现象，请谨慎设置"
+                        color: HusTheme.Primary.colorWarning
+                        font.pixelSize: 11
+                        wrapMode: Text.WordWrap
+                    }
+
+                    RowLayout {
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.fillWidth: true
+                        spacing: 16
+                        visible: !root.mainOff && !root.mainNoSpeed
+                        HusText {
+                            text: "速度"
+                            color: HusTheme.Primary.colorTextSecondary
+                            Layout.preferredWidth: 60
+                        }
+                        HusSlider {
+                            id: mainSpeedSlider
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 32
+                            min: 0
+                            max: 4
+                            stepSize: 1
+                            snapMode: HusSlider.SnapAlways
+                            value: root.speed
+                            onFirstMoved: root.speed = Math.round(currentValue)
+                            onFirstReleased: root.speed = Math.round(currentValue)
+                            onValueChanged: if (root.speed !== Math.round(value)) root.speed = Math.round(value)
+                        }
+                        HusText { text: Math.round(root.speed / 4 * 100) + "%"; Layout.preferredWidth: 48; horizontalAlignment: Text.AlignRight }
+                    }
+
+                    RowLayout {
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.bottomMargin: 14
+                        Layout.fillWidth: true
+                        spacing: 16
+                        visible: !root.mainOff
+                        HusText {
+                            text: "颜色"
+                            color: HusTheme.Primary.colorTextSecondary
+                            Layout.preferredWidth: 60
+                        }
+                        LColorPicker {
+                            id: mainColorPicker
+                            enabled: !root.mainForcedFullColor
+                            value: Qt.rgba(root.colorR / 255, root.colorG / 255, root.colorB / 255, 1)
+                            alphaEnabled: false
+                            onChanged: (color) => {
+                                root.colorR = Math.round(color.r * 255);
+                                root.colorG = Math.round(color.g * 255);
+                                root.colorB = Math.round(color.b * 255);
+                            }
+                        }
+                    }
+
+                    Connections {
+                        target: root
+                        function onBrightnessChanged() { mainBrightnessSlider.value = root.brightness; }
+                        function onSpeedChanged() { mainSpeedSlider.value = root.speed; }
+                        function onFullColorChanged() { mainFullSwitch.checked = root.fullColor; }
+                        function syncMainColor() {
+                            mainColorPicker.value = Qt.rgba(root.colorR / 255, root.colorG / 255, root.colorB / 255, 1);
+                        }
+                        function onColorRChanged() { syncMainColor(); }
+                        function onColorGChanged() { syncMainColor(); }
+                        function onColorBChanged() { syncMainColor(); }
+                    }
+
+                    HusText {
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.bottomMargin: 14
+                        Layout.fillWidth: true
+                        visible: root.mainOff
+                        text: "背光灯已关闭。"
+                        color: HusTheme.Primary.colorTextTertiary
+                        font.pixelSize: 11
+                    }
+                }
+            }
+
+            HusCard {
+                Layout.fillWidth: true
+                title: "箱灯"
+                bodyDelegate: ColumnLayout {
+                    spacing: 12
+
+                    RowLayout {
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.topMargin: 12
+                        Layout.fillWidth: true
+                        spacing: 12
+                        HusText {
+                            text: "选择模式"
+                            color: HusTheme.Primary.colorTextSecondary
+                            Layout.preferredWidth: 60
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Repeater {
+                                model: root.sideOptions
+                                delegate: HusButton {
+                                    focusPolicy: Qt.NoFocus
+                                    text: modelData.label
+                                    type: modelData.value === root.sideIndex
+                                          ? HusButton.Type_Primary : HusButton.Type_Default
+                                    onClicked: root.sideIndex = modelData.value
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.fillWidth: true
+                        spacing: 12
+                        visible: !root.sideOff && !root.sideSpectrum
+                        HusText {
+                            text: "全彩"
+                            color: HusTheme.Primary.colorTextSecondary
+                            Layout.preferredWidth: 60
+                        }
+                        HusSwitch {
+                            id: sideFullSwitch
+                            focusPolicy: Qt.NoFocus
+                            checked: root.sideFullColor
+                            onCheckedChanged: if (checked !== root.sideFullColor) root.sideFullColor = checked
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.fillWidth: true
+                        spacing: 16
+                        visible: !root.sideOff
+                        HusText {
+                            text: "亮度"
+                            color: HusTheme.Primary.colorTextSecondary
+                            Layout.preferredWidth: 60
+                        }
+                        HusSlider {
+                            id: sideBrightnessSlider
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 32
+                            min: 0
+                            max: 100
+                            value: root.sideBrightness
+                            onFirstMoved: root.sideBrightness = Math.round(currentValue)
+                            onFirstReleased: root.sideBrightness = Math.round(currentValue)
+                            onValueChanged: if (root.sideBrightness !== Math.round(value)) root.sideBrightness = Math.round(value)
+                        }
+                        HusText { text: root.sideBrightness + "%"; Layout.preferredWidth: 48; horizontalAlignment: Text.AlignRight }
+                    }
+
+                    HusText {
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.fillWidth: true
+                        visible: root.sideBrightness > 60 && !root.sideOff
+                        text: "箱灯亮度高于 60%，可能出现不稳定现象，请谨慎设置"
+                        color: HusTheme.Primary.colorWarning
+                        font.pixelSize: 11
+                        wrapMode: Text.WordWrap
+                    }
+
+                    RowLayout {
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.fillWidth: true
+                        spacing: 16
+                        visible: root.sideUsesSpeed
+                        HusText {
+                            text: "速度"
+                            color: HusTheme.Primary.colorTextSecondary
+                            Layout.preferredWidth: 60
+                        }
+                        HusSlider {
+                            id: sideSpeedSlider
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 32
+                            min: 0
+                            max: 4
+                            stepSize: 1
+                            snapMode: HusSlider.SnapAlways
+                            value: root.sideSpeed
+                            onFirstMoved: root.sideSpeed = Math.round(currentValue)
+                            onFirstReleased: root.sideSpeed = Math.round(currentValue)
+                            onValueChanged: if (root.sideSpeed !== Math.round(value)) root.sideSpeed = Math.round(value)
+                        }
+                        HusText { text: Math.round(root.sideSpeed / 4 * 100) + "%"; Layout.preferredWidth: 48; horizontalAlignment: Text.AlignRight }
+                    }
+
+                    RowLayout {
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.bottomMargin: 14
+                        Layout.fillWidth: true
+                        spacing: 16
+                        visible: !root.sideOff
+                        HusText {
+                            text: "颜色"
+                            color: HusTheme.Primary.colorTextSecondary
+                            Layout.preferredWidth: 60
+                        }
+                        LColorPicker {
+                            id: sideColorPicker
+                            enabled: !root.sideSpectrum
+                            value: Qt.rgba(root.sideR / 255, root.sideG / 255, root.sideB / 255, 1)
+                            alphaEnabled: false
+                            onChanged: (color) => {
+                                root.sideR = Math.round(color.r * 255);
+                                root.sideG = Math.round(color.g * 255);
+                                root.sideB = Math.round(color.b * 255);
+                            }
+                        }
+                    }
+
+                    Connections {
+                        target: root
+                        function onSideBrightnessChanged() { sideBrightnessSlider.value = root.sideBrightness; }
+                        function onSideSpeedChanged() { sideSpeedSlider.value = root.sideSpeed; }
+                        function onSideFullColorChanged() { sideFullSwitch.checked = root.sideFullColor; }
+                        function syncSideColor() {
+                            sideColorPicker.value = Qt.rgba(root.sideR / 255, root.sideG / 255, root.sideB / 255, 1);
+                        }
+                        function onSideRChanged() { syncSideColor(); }
+                        function onSideGChanged() { syncSideColor(); }
+                        function onSideBChanged() { syncSideColor(); }
+                    }
+
+                    HusText {
+                        Layout.leftMargin: 15
+                        Layout.rightMargin: 15
+                        Layout.bottomMargin: 14
+                        Layout.fillWidth: true
+                        visible: root.sideOff
+                        text: "箱灯已关闭。"
+                        color: HusTheme.Primary.colorTextTertiary
+                        font.pixelSize: 11
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+                HusButton {
+                    focusPolicy: Qt.NoFocus
+                    text: "应用灯效"
+                    type: HusButton.Type_Primary
+                    onClicked: root.applyAll()
+                }
+                HusButton {
+                    focusPolicy: Qt.NoFocus
+                    text: "从设备重新读取"
+                    onClicked: root.syncFromDev()
+                }
+                Item { Layout.fillWidth: true }
+            }
+
+            HusText {
+                Layout.fillWidth: true
+                Layout.topMargin: 8
+                text: "相关设置"
+                color: HusTheme.Primary.colorTextTertiary
+                font.pixelSize: 12
+            }
+
+            SettingsLinkCard {
+                objectName: "perkeyLink"
+                Layout.fillWidth: true
+                iconSource: HusIcon.BulbOutlined
+                label: "自定义键灯"
+                onClicked: root.perkeyRequested()
+            }
+        }
+    }
+}
