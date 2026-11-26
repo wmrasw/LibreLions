@@ -260,9 +260,9 @@ Item {
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "恢复出厂"
+                        text: "恢复默认键值"
                         enabled: root.selectedIdx >= 0
-                        onClicked: backend.resetKey(root.currentLayer, root.selectedIdx)
+                        onClicked: resetKeyConfirm.open()
                     }
                     Item { Layout.fillWidth: true }
                 }
@@ -276,6 +276,17 @@ Item {
                 }
             }
         }
+    }
+
+    HusModal {
+        id: resetKeyConfirm
+        modal: true
+        title: "恢复默认键值"
+        description: "将把当前键恢复为出厂默认键值，确定继续？"
+        confirmText: "恢复"
+        cancelText: "取消"
+        onConfirm: { backend.resetKey(root.currentLayer, root.selectedIdx); close(); }
+        onCancel: close()
     }
 
     HusModal {

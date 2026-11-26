@@ -437,7 +437,7 @@ Item {
                 HusButton {
                     focusPolicy: Qt.NoFocus
                     text: "从设备重新读取"
-                    onClicked: root.syncFromDev()
+                    onClicked: backend.refresh()
                 }
                 Item { Layout.fillWidth: true }
             }

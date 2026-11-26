@@ -293,6 +293,7 @@ Item {
             return;
         }
         selectedItem = findLayoutEntry(selectedIdx);
+        resetForm();
         var b = currentBinding();
         // 点击普通键时保留当前选择的绑定类型；只有该键已有高级键绑定时才跟随切换
         if (b.kind !== "key")

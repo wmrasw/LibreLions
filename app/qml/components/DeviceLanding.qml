@@ -266,7 +266,7 @@ Item {
 
     RowLayout {
         id: refreshRow
-        visible: deviceCard.visible
+        visible: deviceCard.visible && !(root.dev && root.dev.ok === true)
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: deviceCard.bottom
         anchors.topMargin: 22

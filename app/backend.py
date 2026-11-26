@@ -947,8 +947,9 @@ class Backend(QObject):
             self._say("已保存配置：%s" % text)
             return {"ok": True, "id": pid, "name": text}
         except Exception as exc:  # noqa: BLE001
-            self._say("保存配置失败：%s" % exc)
-            return {"ok": False, "message": str(exc)}
+            msg = "保存配置失败：%s" % exc
+            self._say(msg)
+            return {"ok": False, "message": msg}
 
     def _profile_path(self, profile_id: str) -> str:
         if not self._device_uid:
@@ -2090,7 +2091,18 @@ class Backend(QObject):
                     time.sleep(0.2)
                     back = kb.get_func()
                     kb.stop()
+                ok = (back[7] & 0x08) == (snap[7] & 0x08) and back[9] == snap[9]
+            else:
+                # 无快照时按回退目标（调试模式关闭、亮度 60）校验
+                with n68.Nano68() as kb:
+                    kb.start()
+                    back = kb.get_func()
+                    kb.stop()
+                ok = (back[7] & 0x08) == 0 and back[9] == 60
             self._refresh_after_write()
+            if not ok:
+                self._say("校准已保存，但亮度/调试模式回读校验不一致")
+                return {"ok": False, "message": "回读校验不一致", "answered": bool(r)}
             self._say("校准已保存（0xA9 %s），实时上报已关闭" % ("已应答" if r else "无应答但已接受"))
             return {"ok": True, "answered": bool(r)}
         except Exception as exc:  # noqa: BLE001

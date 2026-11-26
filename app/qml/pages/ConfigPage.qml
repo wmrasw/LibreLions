@@ -21,6 +21,12 @@ Item {
         onboardVisible = root.dev.ok === true && !active;
     }
 
+    function notifyResult(r) {
+        if (!r || !r.message) return;
+        if (backend.message !== r.message)
+            backend.showToast(r.message);
+    }
+
     function openCreate() {
         draftName = "配置 " + (profiles.length + 1);
         createDialog.open();
@@ -398,7 +404,7 @@ Item {
             Qt.callLater(function() {
                 var r = backend.createProfile(name);
                 if (r && r.ok === true) root.reload();
-                else if (r && r.message) backend.showToast(r.message);
+                else root.notifyResult(r);
             });
         }
         onCancel: close()
@@ -440,7 +446,7 @@ Item {
             Qt.callLater(function() {
                 var r = backend.renameProfile(id, name);
                 if (r && r.ok === true) root.reload();
-                else if (r && r.message) backend.showToast(r.message);
+                else root.notifyResult(r);
             });
         }
         onCancel: close()
@@ -476,7 +482,7 @@ Item {
             Qt.callLater(function() {
                 var r = backend.applyProfile(id);
                 if (r && r.ok === true) root.reload();
-                else if (r && r.message) backend.showToast(r.message);
+                else root.notifyResult(r);
             });
         }
         onCancel: close()
@@ -495,7 +501,7 @@ Item {
             Qt.callLater(function() {
                 var r = backend.deleteProfile(id);
                 if (r && r.ok === true) root.reload();
-                else if (r && r.message) backend.showToast(r.message);
+                else root.notifyResult(r);
             });
         }
         onCancel: close()
@@ -509,7 +515,7 @@ Item {
         onAccepted: {
             var r = backend.importProfile(selectedFile.toString());
             if (r && r.ok === true) root.reload();
-            else if (r && r.message) backend.showToast(r.message);
+            else root.notifyResult(r);
         }
     }
 
@@ -522,7 +528,7 @@ Item {
         onAccepted: {
             var r = backend.exportProfile(root.pendingId, selectedFile.toString());
             if (r && r.ok === true) backend.showToast("已导出配置");
-            else if (r && r.message) backend.showToast(r.message);
+            else root.notifyResult(r);
         }
     }
 }
