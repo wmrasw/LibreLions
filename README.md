@@ -2,7 +2,7 @@
 
 美加狮 MADLIONS NANO68（USB 373B:1064）的原生离线配置工具，包含命令行 n68.py 与图形界面 app/（PySide6 + HuskarUI/QML，Ant Design 风格）。不依赖官方网页驱动、不需要联网、不需要管理员权限。协议由官方 WebHID 驱动的 bundle 逆向，并用实体键盘逐项验证，完整逆向记录见 [REPORT.md](REPORT.md)。
 
-- 文档版本：v1.80（2026-11-26，导出配置文件名预填）
+- 文档版本：v1.81（2026-11-26，文档同步与缺陷修复）
 - 审计与路线：[AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)
 - 当前状态与交接：[HANDOFF.md](HANDOFF.md)
 - 项目名：LibreLions（代码 Apache-2.0，文档 CC BY 4.0）
@@ -25,7 +25,7 @@
 - 命令行 n68.py 只用 Python 标准库，无需 pip 安装。
 - 图形界面（app/，PySide6 6.11+ + PyHuskarUI/QML）依赖安装：双击 install.bat（或 pip install -r requirements.txt）。启动：双击 start.bat，或 python run_app.py。
 - 界面截图：docs/ui-devices.png（设备选择）、ui-lighting.png、ui-remap.png（改键）、ui-keys.png（行程）、ui-performance.png、ui-calibration.png、ui-config.png（本地配置）、ui-settings.png（界面设置）、ui-empty.png（无设备）等。
-- 键盘图：改键页按 68 键物理布局显示，支持 4 层切换、多选、改键与恢复出厂；行程页复用键盘图多选后只调触发参数。
+- 键盘图：改键页按 68 键物理布局显示，支持 4 层切换、单键改键与「恢复默认键值」；行程页、自定义键灯页复用同一键盘图，多选后批量调参。
 - 键盘用原装 USB 线直连，尽量不经 Hub。
 - **同一时间只允许一个驱动进程**：官方网页驱动、n68.py、app/（图形界面）、其它 HID 工具会互相抢应答（HID 读是独占的），并发运行会表现为超时、读错帧或数据错乱。使用前请关闭官方网页驱动标签页。
 - 任何写入前先做完整备份：
@@ -45,7 +45,7 @@ python n68.py dump --out backup.json
    - 写入后重新连接设备并逐块回读校验；
    - func 块**最后写**：修改轮询率会触发 USB 重枚举，写到一半断开属正常，CLI 会自动重试重连读回。
 5. GUI 的完整还原也有确认对话框，并做逐块回读校验；还原前会自动把当前状态保存为 pre-restore-<时间戳>.json。
-6. 不提供：恢复出厂（0xEE）、固件刷写（bootloader PID 0x202B）。
+6. 不提供整机恢复出厂（0xEE）与固件刷写（bootloader PID 0x202B）：驱动不会主动调用 0xEE，也不进入 bootloader。FN 功能码 0x08「长按恢复出厂」只是可绑定的功能键，绑定需二次确认（GUI 弹确认框，CLI 需 --force），不等于驱动提供整机恢复功能。
 7. 改轴体后官方要求重新校准；本驱动提供 cal 命令与 GUI 校准页（流程与官方一致），但校准数据固件不可读取/备份。
 
 ## 3. 快速开始
@@ -91,6 +91,7 @@ python n68.py restore-all backup.json --apply --yes  # 全量还原（含自动�
 | macro list | 列出 M1-M10 及其步骤 |
 | macro write N --steps "down:KEY:ms,up:KEY:ms,..." [--layer L] [--apply] | 写第 N 个宏（N=1..10） |
 | bind-macro IDX N [--layer L] [--apply] | 把宏 N 绑到某个键 |
+| cal start\|finish\|status [--seconds N] [--apply] | 校准开始/结束/状态（status 汇总当前校准状态） |
 | restore-all FILE [--apply] [--yes] | 完整还原所有块 |
 | restore FILE [--apply] | 只还原行程块 |
 
@@ -186,7 +187,7 @@ python n68.py perkey 9 --color 255,0,0 --apply
 |---|---|
 | func[8] | 主灯模式（上表） |
 | func[9] | 亮度 0-100 |
-| func[10] | 速度 raw 0-4；官方界面显示值 = 4 - raw，百分比 = 100 - 25*raw（raw 2 = 50%，raw 3 = 25%）。CLI 的 --speed 直接写设备 raw 值 |
+| func[10] | 速度 raw 0-4；GUI 为 5 档吸附，显示百分比 = raw/4*100（0/25/50/75/100%）。CLI 的 --speed 直接写设备 raw 值 |
 | func[11] | direction；本机型无可见效果（v0.19 实测），驱动不暴露 |
 | func[12] | 全彩开关（bit0；1=全彩，固定颜色不生效；光谱循环/百花模式强制为 1） |
 | func[13] | monochromaticIndex；官方 UI 未使用，含义未知 |
@@ -204,7 +205,7 @@ python n68.py perkey 9 --color 255,0,0 --apply
 |---|---|
 | func[24] | 箱灯模式：0 波浪 / 1 光谱循环 / 2 常亮 / 3 呼吸 / 4 熄灭灯效 |
 | func[25] | 箱灯亮度 0-100 |
-| func[26] | 箱灯速度 raw 0-4，同样反向（界面显示 = 4 - raw） |
+| func[26] | 箱灯速度 raw 0-4；GUI 显示百分比 = raw/4*100（0/25/50/75/100%），CLI --sidelight-speed 直接写设备 raw 值 |
 | func[27] | 侧灯全彩开关 |
 | func[28] | 侧灯预设颜色索引 |
 | func[29:32] | 侧灯 RGB |
@@ -435,7 +436,8 @@ keymap 绑定条目为 70 <宏序号 0-9> 00。
 - **校验和 = sum(frame[4:64]) & 0xFF**：从 [4] 到 [63] 共 60 字节（含长度、地址和 payload），校验和字节本身 [3] 不参与。请求和应答都按同一规则计算。
 - 读多字节块按 ≤56 字节分帧；写块同样按 ≤56 字节分帧（官方 56 字节为 0x38）。
 - 常用命令：0x01 高速通信开始、0x02 结束、0x03 GetInfo、0x04 GetBase、0x05/0x06 Get/SetFunc、0x07/0x08 默认/当前键位矩阵、0x09 SetUseKeyMatrix、0x0A/0x0B 逐键灯效、0x0C/0x0D 宏、0xA0/0xA1 行程、0xA2/0xA3 DKS、0xA4/0xA5 MT、0xA6/0xA7 TGL、0xF1/0xF2 应用块。
-- keymap 条目固定 3 字节：[type, code, code1]。type=0x10 普通键（code 为修饰位、code1 为键码）；type=0x70 宏；0x90 DKS；0x91 TGL；0x92 MT；0x93 RS；0x94 SOCD；0x95 OKS；0xF0 功能键；0xFF 空。
+- **0xA0 有两种用途**：命令 0xA0/0xA1 是行程块读/写；设备主动推送的实时调试帧也以 0xA0 开头（payload[0]=0xA0，无 0xAA 应答头/命令回显），供校准页实时行程使用。
+- keymap 条目固定 3 字节：[type, code, code1]。type=0x10 普通键（code 为修饰位、code1 为键码）；0x20 鼠标键（[0x20, 按键位掩码, 按钮序号]，见 §12.2）；0x30 媒体/浏览器键（[0x30, usage 低字节, usage 高字节]，见 §12.1）；0x70 宏；0x90 DKS；0x91 TGL；0x92 MT；0x93 RS；0x94 SOCD；0x95 OKS；0xF0 功能键；0xFF 空。
 
 更完整的帧样本、命令表和历史勘误见 [REPORT.md](REPORT.md)。
 
@@ -453,19 +455,19 @@ install.bat       :: 首次安装依赖（PySide6-Essentials + PyHuskarUI + logu
 start.bat         :: 启动 LibreLions
 ~~~
 
-技术栈：PySide6（Qt for Python，LGPLv3）+ QML + PyHuskarUI 0.7（Ant Design 风格，Apache-2.0）。
-界面源码在 app/ 下（app/backend.py 桥接 n68.py，app/qml/ 为页面）。页面：
+技术栈：PySide6 6.11+（Qt for Python，LGPLv3，实测 6.12）+ QML + PyHuskarUI 0.7（Ant Design 风格，Apache-2.0）；界面源码在 app/ 下（app/backend.py 桥接 n68.py，app/qml/ 为页面，pages 10 个页面文件 + components 8 个组件）。当前结构：
 
-- **设备**：固件/轮询率/防抖/当前灯效，快捷跳转与刷新；
-- **改键**：68 键键盘图（4 层切换、单键选择）+ 右侧「键盘按键/系统/宏/灯效/扩展」分类键值网格 + 恢复出厂（默认值）；
-- **灯效**：主页面主灯模式/亮度/速度/全彩/自定义颜色/箱灯；子页「自定义键灯」逐键 RGB；
-- **行程**：主页面行程/RT/死区编辑 + 每键 RT 开关/连续 RT/换轴 + 全局断触优化 + 实时预览；子页「性能」轮询率/防抖；
-- **高级键**：键盘图上选键，图形化编辑 MT / DKS / TGL / RS / OKS / SOCD / 宏绑定；
-- **宏**：M1-M10 步骤编辑（按下/抬起、按键、延迟，支持增删/上下移动/保存/清空）；
-- **校准**：官方流程校准页；
-- **配置**：本地配置管理、整份备份/还原，还原前自动保存 pre-restore 快照。
+- **设备选择页（首页，v1.07 起）**：设备卡片与连接状态、刷新设备、进入配置；支持可选本地官方产品图与自定义设备名；无设备时显示空状态并每 5s 自动等待接入，配置页断连会提示并返回首页。右下角齿轮打开设置层。
+- **改键**：68 键键盘图（4 层切换、单键选择）+ 右侧「键盘按键/系统/宏/灯效/扩展」分类键值网格 +「恢复默认键值」（带确认框，只恢复当前键默认值）。
+- **灯效**：主页面主灯模式/亮度/速度（5 档吸附并显示百分比）/全彩/自定义颜色/箱灯；子页「自定义键灯」逐键 RGB（可多选）。
+- **行程**：主页面行程/RT/死区编辑 + 每键 RT 开关/连续 RT/换轴 + 全局断触优化 + 实时预览；子页「性能」轮询率/防抖。
+- **高级键**：键盘图上选键，图形化编辑 MT / DKS / TGL / RS / OKS / SOCD / 宏绑定。
+- **宏**：M1-M10 步骤编辑（按下/抬起、按键、延迟，支持增删/上下移动/保存/清空与键盘录制）。
+- **校准**：官方流程校准页（实时上报开关、开始/保存、键盘图实时按压深度）。
+- **配置**：本地配置管理（命名保存/应用/重命名/删除/导入导出）、板载配置匹配与「板载配置·未备份」提示、整份备份/还原（还原前自动保存 pre-restore 快照，restore 前做 VID/PID 校验并失败自动回滚）。
+- **设置（全屏层，不占侧栏）**：界面设置（主题浅色/深色/跟随系统、配色跟随系统/自定义强调色）与关于；每次打开都回到「界面设置」。
 
-界面截图见 docs/ui-devices.png、ui-lighting.png、ui-remap.png、ui-keys.png 等。
+本地配置档在 `%LOCALAPPDATA%\LibreLions\profiles\<设备 ID>\`，主题/强调色在 `ui-settings.json`（themeMode/accentMode/customAccent，默认深色）；pre-restore 快照与日志也在 `%LOCALAPPDATA%\LibreLions\` 下。界面截图见 docs/ui-devices.png、ui-lighting.png、ui-remap.png、ui-keys.png、ui-calibration.png、ui-settings.png 等。
 
 已知限制：设备 I/O 目前在 GUI 主线程同步执行，单次操作约 0.3-2s（期间界面无响应），后续版本会移到工作线程。
 
@@ -514,6 +516,8 @@ start.bat         :: 启动 LibreLions
 | v0.14 | DKS 深度与红条初探 |
 | v0.15 | DKS 完全解出（10 位区间掩码、官方标准掩码、实测行为） |
 | v0.16 | 安全加固（写命令默认 dry-run、restore-all 确认/自动 pre-restore、func 最后写）；按官方 bundle 审计重写轴体枚举、FN 码表、DKS、宏与多配置档说明；文档全量修订并与代码对齐 |
+
+自 v0.17 起改为下方逐条版本记录；v1.13 未单独记录（编号跳号）。
 
 ## v0.17 真机实测结论（2026-11-23 晚）
 
@@ -1843,3 +1847,12 @@ payload:
   - 自动去掉 Windows 不允许的文件名字符
   - 已有 .json 后缀不会重复添加
   - 保留上次选择的导出目录，文件名部分预先填好
+
+### v1.81 文档同步与缺陷修复（2026-11-26）
+
+- 文档与代码对齐：README/PROJECT/AUDIT/ROADMAP/HANDOFF/REVIEW 的规模数字、页面清单与版本号统一到 v1.81（n68.py 2420 行、backend.py 2473 行、QML 7228 行、离线测试 47 项）。
+- 6 项已验证缺陷修复：高级键切换按键时表单残留上一键 MT/DKS 参数；设备已连接仍显示「未识别到设备？请点击刷新设备」；改键页「恢复出厂」实为单键恢复并改为「恢复默认键值」+ 确认框；灯效/性能页「重新读取」未真正读设备；校准保存回读校验亮度/debugMode；配置页操作失败重复 toast。
+- 47 项离线测试保持全通过（帧/应答/高级键/宏/校准/焦点守卫等）。
+- git 仓库初始化：基线提交 5e9e50a；.gitignore 排除 archive/、backups/、captures/、*.bin、pre-cal-*.json、.cal-session.json 与可选官方产品图等本地材料。
+- 版本入口 app/main.py 的 setApplicationVersion 设为 1.81.0。
+- docs/ui-devices、lighting、perkey、remap、keys、performance、advanced、macro、calibration、config 共 10 张页面截图按 v1.81 重新生成（`python -m app --shots`，本机当前浅色主题）。

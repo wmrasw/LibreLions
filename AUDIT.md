@@ -1,8 +1,8 @@
-# LibreLions / NANO68 项目审计（v1.80）
+# LibreLions / NANO68 项目审计（v1.81）
 
-审计日期：2026-11-25
+审计日期：2026-11-25（v1.80），2026-11-26 同步到 v1.81
 设备：Madlions NANO68，VID:PID 373B:1064，固件 1.10（build Apr  7 2025,18:22:58）
-基线：func / travel / 4 层键位 / 宏 / 逐键 RGB / 高级键槽位均与 FULL-BACKUP6.json 一致
+基线：func / travel / 4 层键位 / 宏 / 逐键 RGB / 高级键槽位均与 FULL-BACKUP6.json 一致（v1.80 审计时）；当前设备 MT/TGL 存在无键位引用的孤儿槽位，详见 HANDOFF §5 与本文 §8
 
 ## 1. 审计方法
 
@@ -30,11 +30,12 @@
 
 | 项目 | 数值 |
 |---|---|
-| n68.py | 约 2280 行，Python 标准库 |
-| app/backend.py | 约 1850 行，48 个 @Slot |
-| QML | 设备选择页 + 7 个主导航页（灯效/行程含子页）+ 组件 |
-| 离线测试 | 46 项 check |
-| GUI | PySide6 6.11 + PyHuskarUI 0.7 |
+| n68.py | 2420 行，Python 标准库；27 个 CLI 子命令（CMD 表 27 项） |
+| app/backend.py | 2473 行，66 个 @Slot / 15 个 Signal / 7 个 @Property |
+| app/main.py | 178 行（入口、单实例锁、--selftest / --shots） |
+| QML | 7228 行：设备选择页 + 7 个主导航页（灯效/行程含子页）+ 设置层；10 个页面文件 4858 行 + 8 个组件 1694 行 + Main.qml 661 行 + qmldir 15 行 |
+| 离线测试 | tests/run_tests.py 238 行，47 项 check |
+| GUI | PySide6 6.11+（实测 6.12）+ PyHuskarUI 0.7 |
 
 ## 3. 已核对的结果
 
@@ -45,6 +46,8 @@
 - 基线：多轮测试后 restore-all 回基线。
 
 ## 4. 发现
+
+> 本节保留 v1.80 审计时的原始发现；其中「恢复失败无自动回滚」「无配置档管理」「无单实例锁」「无批量确认」等已在 v1.80 前修复，v1.81 又修了 6 项缺陷（见 §8 与 HANDOFF.md），历史条目不再逐条改写。
 
 ### P0
 
@@ -59,7 +62,7 @@
 4. 没有全键盘测试页。现在只有选中键的实时行程预览。
 5. 没有打包/CI/GUI 自动化。只有源码运行和离线协议测试。
 6. 亮色模式未系统回归。只修了键灯页；其余页面尚未逐页亮色截图审计。
-7. 文档版本漂移。PROJECT.md 仍列 9 页旧导航；REVIEW.md 停留在 v0.38；AUDIT 旧指标已过期。
+7. 文档版本漂移。v1.81 已同步 README / PROJECT / AUDIT / ROADMAP / HANDOFF；REVIEW.md 保留 v0.38 历史正文，文末新增 §13 修复状态。
 8. 选择逻辑在 KeysPage / RemapPage / PerKeyPage 各有一份，容易再次出现行为不一致。
 
 ### P2
@@ -104,3 +107,11 @@
 ## 7. 结论
 
 单机日常配置已经可用，数据写入有回读保护；下一阶段重点不是继续堆功能，而是**数据安全、配置档、全键盘测试、工程化与主题回归**。详细排期见 [ROADMAP.md](ROADMAP.md)。
+
+## 8. v1.81 变更（2026-11-26）
+
+- 文档同步：README / PROJECT / AUDIT / ROADMAP / HANDOFF / REVIEW 统一到 v1.81；规模数字、页面清单、速度公式、keymap 类型、cal 命令与安全说明按代码修正。
+- 6 项已验证缺陷修复：高级键切换按键时表单残留上一键 MT/DKS 参数；设备已连接仍显示「未识别到设备？请点击刷新设备」；改键页「恢复出厂」实为单键默认值（文案改为「恢复默认键值」并加确认框）；灯效/性能页「重新读取」未真正读设备；校准保存回读校验亮度/debugMode；配置页操作失败后端与页面各弹一次 toast 造成重复。
+- git 仓库初始化：基线提交 `5e9e50a`；`.gitignore` 覆盖 archive/、backups/、captures/、`__pycache__`、`*.bin`、`pre-cal-*.json`、`.cal-session.json`、可选官方产品图等本地材料。
+- 47 项离线测试保持全通过。
+- 仍未做：全键盘测试页、HID I/O 后台线程、打包/CI、亮色模式两套逐页回归（本轮未做两套主题）。

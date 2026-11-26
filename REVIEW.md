@@ -1,4 +1,4 @@
-> **历史文档（v0.38）**：保留用于追溯当时的审计发现；当前状态请看 [AUDIT.md](AUDIT.md) 与 [ROADMAP.md](ROADMAP.md)。
+> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.81 的修复状态见文末 §13。
 
 # LibreLions 项目回顾与差距分析
 
@@ -18,7 +18,7 @@
 | 驱动核心 n68.py | 2185 行，仅标准库（ctypes Win32 HID） |
 | GUI 后端 app/backend.py | 1141 行，33 个 Qt Slot |
 | GUI 入口 app/main.py | 130 行 |
-| QML | 9 个页面 + Main + 2 个组件，约 2.9k 行 |
+| QML | 9 个旧版页面 + Main + 2 个组件，约 2.9k 行（v0.38 时点） |
 | CLI | 25 个子命令（info/dump/keys/set/remap/bind-*/macro/cal/restore 等） |
 | 协议命令 | CMD 表 27 项，实际使用 25 项 |
 | 离线测试 | tests/run_tests.py 165 行，28 个断言 |
@@ -213,3 +213,18 @@
 - 已修复 P0-1/P0-2：app/backend.py 中 backup/restore/calStart/calFinish 的重复定义已删除（原第二份 calFinish 会覆盖按快照恢复的版本）；离线测试新增“Backend 无重复槽位”回归断言。
 - 已完成官方式校准页：实时上报开关、开始/保存校准、键盘图实时按压深度（0xA0 调试帧，字段 keycode/ADC/行程/calibraCnt）；打开时按官方行为关背光，关闭时恢复。
 - 仍未处理：P0-3（GUI 可直接绑定 FN 0x08 长按恢复出厂，无确认）；P1 的 CLI 旧槽位释放、主线程 I/O、打包/CI、单实例锁等。
+
+## 13. 后续修复状态（截至 v1.81，2026-11-26）
+
+| 原问题 | 当前状态 |
+|---|---|
+| P0-1 GUI 校准结束未按快照恢复 | 已修复：生效的 calFinish 按 pre-cal 快照恢复并回读校验；v1.81 起 calSave 再回读校验亮度/debugMode 是否恢复 |
+| P0-2 backend backup/restore/calStart/calFinish 重复定义 | 已删除旧份，只保留正确实现；离线测试新增「Backend 无重复槽位」回归断言 |
+| P0-3 GUI 可直接绑定 FN 0x08「长按恢复出厂」 | 已防护：后端 token 守卫（isFactoryResetToken，setKey/setKeyMany 默认拒绝）+ GUI 二次确认 + CLI 需 `--force` |
+| P1 CLI bind-* 重绑不释放旧槽位 | 已补：bind-mt/tgl/dks/fn/media/macro 等统一先释放旧槽位 |
+| P1 GUI 无单实例锁 | 已加 QLockFile 单实例锁；CLI/GUI/官方网页驱动并发仍靠文档约束 |
+| P1 restore 失败无自动回滚 | 已加 VID/PID 校验与失败自动回滚 pre-restore 快照 |
+| P1 qmldir 幽灵类型 | 已清理：components/qmldir 5 条 + pages/qmldir 10 条，与现有文件一致 |
+| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.81.0 |
+| 测试 | 离线测试 47 项，全通过 |
+| 仍开放 | 主线程同步 I/O（HID 线程化）、dump schema 校验、打包/CI、全键盘测试页、亮色模式两套逐页回归 |
