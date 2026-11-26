@@ -1,14 +1,14 @@
 # LibreLions 交接说明（HANDOFF）
 
-> 当前版本：**v1.82**（2026-11-26）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.82，审计/路线见 AUDIT.md / ROADMAP.md。
+> 当前版本：**v1.83**（2026-11-26）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.83，审计/路线见 AUDIT.md / ROADMAP.md。
 
 ## 1. 项目与运行
 
 - 项目：Madlions NANO68（USB `373B:1064`，固件 1.10）的第三方离线本地驱动。
 - 代码：Python 3.10+ / PySide6 / PyHuskarUI QML / `n68.py` HID 核心。
 - 启动：`python run_app.py` 或 `start.bat`。
-- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.82.0")`；离线测试 55 项。
-- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.82（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.82 的修复状态）。
+- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.83.0")`；离线测试 55 项。
+- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.83（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.83 的修复状态）。
 
 ### v1.81 改动（2026-11-26，历史）
 
@@ -25,7 +25,7 @@
 - 设备维护：清理 MT 0/1、TGL 0 三个历史孤儿槽位（清理前整机备份 + 写后逐块校验），定位为 v0.62 前 CLI 改键/重绑未释放旧槽位所致；清理后设备与 FULL-BACKUP6 完全一致。
 - 离线测试保持全通过。
 
-### 本轮 v1.82 改动（2026-11-26）
+### v1.82 改动（2026-11-26，历史）
 
 - 高级键绑定事务化：bindMT / bindDKS / bindTGL / bindPair 写入失败自动回滚旧 keymap、旧槽位、旧 travel；回滚失败时自动清理无引用孤儿槽位；失败信息附「已回滚／回滚失败」。
 - 孤儿槽位工具：n68.py 新增纯函数 `orphan_slots()` 与 CLI 子命令 `clean-orphans`（默认 dry-run，`--apply` 写 0 并回读校验）；app/backend.py 新增 `orphanReport()` / `cleanOrphanSlots()` 两个 Slot。GUI 一键清理按钮尚未做。
@@ -33,6 +33,14 @@
 - 数据安全：本地配置档 JSON 原子写（临时文件 + `os.replace`）；dump 新增 `schema=1`（旧备份兼容、未来 schema 被拒绝）；后端用 loguru 记录写失败 / 回滚 / 清理。
 - 主题对比度：KeyboardView 参数小字与悬停提示补亮色/深色两套；KeysPage 预览图例色与图表一致；warning 文字 token 成对（亮色 `colorWarningText` / 暗色 `colorWarning`，涉及 LightingPage / KeysPage / PerKeyPage / AdvancedPage / MacroPage）；搭档键黄框成对色。
 - 版本入口 `app/main.py` 设为 `setApplicationVersion("1.82.0")`；55 项离线测试全通过（新增孤儿槽位检测 4 项、dump schema 4 项）。
+
+### 本轮 v1.83 改动（2026-11-26）
+
+- 新增独立「键盘测试」页 `app/qml/pages/TestPage.qml`（562 行）：用 0xA0 实时调试帧驱动全键盘热力图与实时统计（已按下键数 / 最大行程 / 最近按键）；实时上报复用 startCalMonitor / stopCalMonitor（测试期间临时关闭背光，离开页面自动恢复）；不写任何键盘配置。
+- 入口与导航：主页（设备选择页）左下角、设置齿轮左侧新增「键盘测试」pill 按钮；页面为独立全屏覆盖层（不占侧栏），面包屑「首页 › 键盘测试」可返回，Esc 关闭；与设置层互斥，标题栏首页按钮在测试页时关闭测试页。
+- Main.qml 接入 testOpen；`python -m app --shots` 增加 test 页，现共 11 页截图（新增 docs/ui-test.png，其余 10 张同步重生成）。
+- 高级键页新增孤儿槽位检测与清理入口：检测到无 keymap 引用的 MT/TGL/DKS 槽位时显示 warning 提示 +「清理」按钮，确认弹窗后调用 `backend.cleanOrphanSlots()`，无孤儿时隐藏；P1-8 GUI 入口完成。
+- 版本入口 `app/main.py` 设为 `setApplicationVersion("1.83.0")`；55 项离线测试保持全通过。
 
 ## 2. 当前 UI 结构/约定
 
@@ -43,6 +51,10 @@
   - 左栏：界面设置 / 关于 LibreLions。
   - 每次打开设置都强制回到「界面设置」，即使上次停在「关于」。
   - 打开设置、切换设置子页都调用 Main 的 `resetFocus()`。
+- 键盘测试页是主页左下角（设置齿轮左侧）「键盘测试」pill 打开的独立全屏覆盖层，不占侧栏：
+  - 面包屑「首页 › 键盘测试」，Esc 或标题栏首页按钮关闭；
+  - 与设置层互斥（打开测试页会先关闭设置层），打开时重置焦点；
+  - 实时上报复用校准监视（临时关背光），离开页面自动停止并恢复，测试不写键盘配置。
 - 动画约定：
   - 配置页内部换页：页面区域淡入 + 上浮（180/220ms）。
   - 首页 ↔ 配置：整个 content 120ms 淡入；配置→首页为立即切换 + 首页 120ms 淡入，不带上浮。
@@ -69,9 +81,11 @@
 
 ## 3. 关键文件
 
-- `app/qml/Main.qml`：窗口、侧栏、页面栈、页面切换/首页过渡、设置层、焦点/滚动重置。
+- `app/qml/Main.qml`：窗口、侧栏、页面栈、页面切换/首页过渡、设置层、键盘测试覆盖层（testOpen/openTest/closeTest）、焦点/滚动重置。
 - `app/qml/pages/SettingsPage.qml`：设置页 UI、面包屑、主题/配色控件、关于页。
-- `app/qml/components/DeviceLanding.qml`：设备主页 + 右下角设置齿轮。
+- `app/qml/components/DeviceLanding.qml`：设备主页 + 左下角「键盘测试」入口 + 右下角设置齿轮。
+- `app/qml/pages/TestPage.qml`：键盘测试页（0xA0 实时热力图/统计、实时上报开关、Esc/面包屑关闭）。
+- `app/qml/pages/AdvancedPage.qml`：高级键编辑；v1.83 起含孤儿槽位检测 warning 与「清理」入口（确认后调 `backend.cleanOrphanSlots()`）。
 - `app/qml/pages/ConfigPage.qml`：本地配置、导入/导出（含导出文件名预填）。
 - `app/qml/components/LColorPicker.qml`：HusColorPicker 包装；禁用时变灰。
 - `app/theme_bridge.py`：系统强调色/自定义强调色桥接、应用主题主色、持久化。
@@ -85,7 +99,7 @@
 
 ```bash
 python tests/run_tests.py     # 55 项离线测试，无需设备
-python -m app --shots         # 10 个页面截图，需要设备连接
+python -m app --shots         # 11 个页面截图（含键盘测试页），需要设备连接
 ```
 
 - 当前测试结果：全通过。
@@ -101,24 +115,22 @@ python -m app --shots         # 10 个页面截图，需要设备连接
   - **成因：v0.62（2026-11-25）之前的 CLI 改键/重绑路径（remap 及部分 bind-*）在写新 keymap 前没有释放旧高级键槽位**（README v0.62 记录了该修复）。残留字节形态正好是“OKS 配对 + TGL 绑定”写过的槽位数据，而 keymap 已被改回普通键、槽位未清。
   - 时间线证据：`backups/` 里 11-23 23:32 之前的全部备份 MT/TGL 均为 0；11-24 22:19 的代码快照 `backups/code-before-cal-20261124.zip` 中 n68.py 仍只有 1 处 `_release_advanced`（CLI 未释放）；11-26 17:45 的两份 pre-restore 快照已带这 3 个孤儿槽位（与 FULL-BACKUP6 仅差 MT/TGL）。因此残留产生于 11-24～11-25 的高级键手工测试，v0.62 修复后该缺陷不再产生孤儿槽位。
   - 清理前的完整备份：`backups/pre-orphan-clean-20261126-202850.json`（本地材料，不入库）。
-- **残余风险（v1.82 更新）**：高级键绑定已事务化——失败自动回滚旧 keymap/槽位/travel，回滚失败还会自动清理无引用孤儿槽位；同时提供 `orphan_slots()` / `clean-orphans` / `orphanReport()` / `cleanOrphanSlots()` 供检测与清理。仍可能的残余：回滚本身也失败时只能尽力清理 + 提示重试，GUI 一键清理入口未做；遇到异常可先用 `python n68.py clean-orphans` 只读检查。
+- **残余风险（v1.83 更新）**：高级键绑定已事务化——失败自动回滚旧 keymap/槽位/travel，回滚失败还会自动清理无引用孤儿槽位；同时提供 `orphan_slots()` / `clean-orphans` / `orphanReport()` / `cleanOrphanSlots()` 供检测与清理。仍可能的残余：回滚本身也失败时只能尽力清理 + 提示重试；GUI 入口已在 v1.83 完成（高级键页检测 warning +「清理」按钮），遇到异常也可先用 `python n68.py clean-orphans` 只读检查。
 - **不要为了“校验基线”直接 restore-all / 覆盖用户设备配置**。当前设备已与 FULL-BACKUP6 一致，无还原必要；只有用户明确要求恢复时才写。
-- 本轮（v1.82）未写设备功能配置，设备状态仍如上（与 FULL-BACKUP6 完全一致）。
+- 本轮（v1.83）未写设备功能配置，设备状态仍如上（与 FULL-BACKUP6 完全一致）。
 - 设备读写仍可能被官方网页驱动/HID 工具抢占；同一时间只允许一个程序操作键盘。
 - 主题/强调色/设置页相关代码不要重新引入已撤回的“设置页自身进场动画/额外 stop 逻辑”。
 
 ## 6. 建议后续
 
-1. 孤儿清理 GUI 入口：backend 的 `orphanReport()` / `cleanOrphanSlots()` 已就绪，在配置页或高级键页加「检测 / 清理」按钮（带确认与回读结果展示）。
-2. 全键盘测试页：用 0xA0 实时帧驱动全键盘热力图/深度条，不写设备。
-3. 亮色/暗色逐页截图回归：设备选择页 + 9 个配置页（v1.82 只做了颜色 token 修复，尚未逐页截图）。
-4. HID I/O 迁到后台线程（优先级下调：当前连续遮罩 + 阶段文案已缓解观感，暂不阻塞日常使用）。
-5. 打包与 CI：暂缓（用户明确暂不考虑发布打包）；将来发布再评估 PyInstaller onedir（LGPL 可替换库）+ CI。
-6. 确认 GitHub 仓库地址是否需要修改/隐藏（SettingsPage 的 githubUrl 目前硬编码 `https://github.com/wmrasw/LibreLions`）。
-7. 手动验证 Windows 原生保存对话框中导出文件名预填是否生效（不同文件选择器后端可能表现不同）。
-8. 设置页截图可纳入 `--shots` 或单独生成脚本。
-9. 语言目前只有简体中文；若要英文需补 i18n。
-10. 发布前检查：版本已统一 v1.82；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；打包暂缓。
+1. 亮色/暗色逐页截图回归：设备选择页 + 9 个配置页 + 键盘测试页（v1.83 已完成功能，但尚未逐页做亮/暗截图回归）。
+2. HID I/O 迁到后台线程（优先级下调：当前连续遮罩 + 阶段文案已缓解观感，暂不阻塞日常使用）。
+3. 确认 GitHub 仓库地址是否需要修改/隐藏（SettingsPage 的 githubUrl 目前硬编码 `https://github.com/wmrasw/LibreLions`）。
+4. 手动验证 Windows 原生保存对话框中导出文件名预填是否生效（不同文件选择器后端可能表现不同）。
+5. 设置页截图可纳入 `--shots` 或单独生成脚本（键盘测试页已纳入 --shots）。
+6. 键盘测试页可扩展：记录最近 N 次按键、测试结果导出（当前只在内存中实时统计）。
+7. 语言目前只有简体中文；若要英文需补 i18n。
+8. 发布前检查：版本已统一 v1.83；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全。
 
 ## 7. 新对话开场建议
 

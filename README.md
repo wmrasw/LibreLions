@@ -2,7 +2,7 @@
 
 美加狮 MADLIONS NANO68（USB 373B:1064）的原生离线配置工具，包含命令行 n68.py 与图形界面 app/（PySide6 + HuskarUI/QML，Ant Design 风格）。不依赖官方网页驱动、不需要联网、不需要管理员权限。协议由官方 WebHID 驱动的 bundle 逆向，并用实体键盘逐项验证，完整逆向记录见 [REPORT.md](REPORT.md)。
 
-- 文档版本：v1.82（2026-11-26，数据安全加固与主题对比度修复）
+- 文档版本：v1.83（2026-11-26，键盘测试页与孤儿槽位清理入口）
 - 审计与路线：[AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)
 - 当前状态与交接：[HANDOFF.md](HANDOFF.md)
 - 项目名：LibreLions（代码 Apache-2.0，文档 CC BY 4.0）
@@ -24,7 +24,7 @@
 - Windows 10/11，Python 3.10+。
 - 命令行 n68.py 只用 Python 标准库，无需 pip 安装。
 - 图形界面（app/，PySide6 6.11+ + PyHuskarUI/QML）依赖安装：双击 install.bat（或 pip install -r requirements.txt）。启动：双击 start.bat，或 python run_app.py。
-- 界面截图：docs/ui-devices.png（设备选择）、ui-lighting.png、ui-remap.png（改键）、ui-keys.png（行程）、ui-performance.png、ui-calibration.png、ui-config.png（本地配置）、ui-settings.png（界面设置）、ui-empty.png（无设备）等。
+- 界面截图：docs/ui-devices.png（设备选择）、ui-lighting.png、ui-remap.png（改键）、ui-keys.png（行程）、ui-performance.png、ui-calibration.png、ui-config.png（本地配置）、ui-settings.png（界面设置）、ui-test.png（键盘测试）、ui-empty.png（无设备）等。
 - 键盘图：改键页按 68 键物理布局显示，支持 4 层切换、单键改键与「恢复默认键值」；行程页、自定义键灯页复用同一键盘图，多选后批量调参。
 - 键盘用原装 USB 线直连，尽量不经 Hub。
 - **同一时间只允许一个驱动进程**：官方网页驱动、n68.py、app/（图形界面）、其它 HID 工具会互相抢应答（HID 读是独占的），并发运行会表现为超时、读错帧或数据错乱。使用前请关闭官方网页驱动标签页。
@@ -457,7 +457,7 @@ install.bat       :: 首次安装依赖（PySide6-Essentials + PyHuskarUI + logu
 start.bat         :: 启动 LibreLions
 ~~~
 
-技术栈：PySide6 6.11+（Qt for Python，LGPLv3，实测 6.12）+ QML + PyHuskarUI 0.7（Ant Design 风格，Apache-2.0）；界面源码在 app/ 下（app/backend.py 桥接 n68.py，app/qml/ 为页面，pages 10 个页面文件 + components 8 个组件）。当前结构：
+技术栈：PySide6 6.11+（Qt for Python，LGPLv3，实测 6.12）+ QML + PyHuskarUI 0.7（Ant Design 风格，Apache-2.0）；界面源码在 app/ 下（app/backend.py 桥接 n68.py，app/qml/ 为页面，pages 11 个页面文件 + components 8 个组件）。当前结构：
 
 - **设备选择页（首页，v1.07 起）**：设备卡片与连接状态、刷新设备、进入配置；支持可选本地官方产品图与自定义设备名；无设备时显示空状态并每 5s 自动等待接入，配置页断连会提示并返回首页。右下角齿轮打开设置层。
 - **改键**：68 键键盘图（4 层切换、单键选择）+ 右侧「键盘按键/系统/宏/灯效/扩展」分类键值网格 +「恢复默认键值」（带确认框，只恢复当前键默认值）。
@@ -468,8 +468,9 @@ start.bat         :: 启动 LibreLions
 - **校准**：官方流程校准页（实时上报开关、开始/保存、键盘图实时按压深度）。
 - **配置**：本地配置管理（命名保存/应用/重命名/删除/导入导出）、板载配置匹配与「板载配置·未备份」提示、整份备份/还原（还原前自动保存 pre-restore 快照，restore 前做 VID/PID 校验并失败自动回滚）。
 - **设置（全屏层，不占侧栏）**：界面设置（主题浅色/深色/跟随系统、配色跟随系统/自定义强调色）与关于；每次打开都回到「界面设置」。
+- **键盘测试（全屏覆盖层，不占侧栏，v1.83）**：主页左下角（设置齿轮左侧）的「键盘测试」pill 按钮进入；用 0xA0 实时调试帧显示全键盘热力图与实时统计（已按下键数 / 最大行程 / 最近按键），实时上报开关复用校准监视（测试期间临时关闭背光，离开页面自动恢复），不写任何键盘配置；面包屑「首页 › 键盘测试」可返回，Esc 关闭；与设置层互斥，标题栏首页按钮在测试页时关闭测试页。
 
-本地配置档在 `%LOCALAPPDATA%\LibreLions\profiles\<设备 ID>\`，主题/强调色在 `ui-settings.json`（themeMode/accentMode/customAccent，默认深色）；pre-restore 快照与日志也在 `%LOCALAPPDATA%\LibreLions\` 下。界面截图见 docs/ui-devices.png、ui-lighting.png、ui-remap.png、ui-keys.png、ui-calibration.png、ui-settings.png 等。
+本地配置档在 `%LOCALAPPDATA%\LibreLions\profiles\<设备 ID>\`，主题/强调色在 `ui-settings.json`（themeMode/accentMode/customAccent，默认深色）；pre-restore 快照与日志也在 `%LOCALAPPDATA%\LibreLions\` 下。界面截图见 docs/ui-devices.png、ui-lighting.png、ui-remap.png、ui-keys.png、ui-calibration.png、ui-settings.png、ui-test.png 等。
 
 已知限制：设备 I/O 目前在 GUI 主线程同步执行，单次操作约 0.3-2s（期间界面无响应），后续版本会移到工作线程。
 
@@ -1867,3 +1868,11 @@ payload:
 - 数据安全：本地配置档 JSON 改为原子写（临时文件 + `os.replace`）；dump 新增 `schema=1`（旧备份兼容、未来 schema 被拒绝）；后端用 loguru 记录写失败 / 回滚 / 清理。
 - 主题对比度修复：键盘图参数小字与悬停提示补亮色/深色两套；行程页预览图例色与图表一致；warning 文字改用成对 token（亮色 `colorWarningText` / 暗色 `colorWarning`，涉及灯效/行程/键灯/高级键/宏页）；搭档键黄框使用成对色。
 - 55 项离线测试全通过（新增孤儿槽位检测 4 项、dump schema 4 项）；版本入口 app/main.py 的 setApplicationVersion 设为 1.82.0。
+
+### v1.83 键盘测试页与孤儿槽位清理入口（2026-11-26）
+
+- 新增独立「键盘测试」页 `app/qml/pages/TestPage.qml`（562 行）：用 0xA0 实时调试帧驱动全键盘热力图与实时统计（已按下键数 / 最大行程 / 最近按键）；实时上报复用 startCalMonitor / stopCalMonitor，测试期间临时关闭背光，关闭页面自动恢复；只读不写，不改动任何键盘配置。
+- 入口与导航：主页（设备选择页）左下角、设置齿轮左侧新增「键盘测试」pill 按钮；页面为独立全屏覆盖层（不占侧栏），面包屑「首页 › 键盘测试」可返回，Esc 关闭；与设置层互斥，标题栏首页按钮在测试页时关闭测试页。
+- Main.qml 接入 testOpen；`python -m app --shots` 增加 test 页，现共 11 页截图（新增 docs/ui-test.png，其余 10 张同步重生成）。
+- 高级键页新增孤儿槽位检测与清理入口：检测到无 keymap 引用的 MT/TGL/DKS 槽位时显示 warning 提示 +「清理」按钮，确认弹窗后调用 backend.cleanOrphanSlots()，无孤儿时隐藏（P1-8 GUI 入口完成）。
+- 55 项离线测试保持全通过；版本入口 app/main.py 的 setApplicationVersion 设为 1.83.0。

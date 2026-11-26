@@ -1,6 +1,6 @@
 # LibreLions — NANO68 控制中心
 
-> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.82（2026-11-26）** 的架构与现状。
+> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.83（2026-11-26）** 的架构与现状。
 
 Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软件，包含命令行 `n68.py` 与 PySide6 + QML 图形界面 `app/`。协议由官方网页驱动逆向并实机验证，完全离线运行、不需要管理员权限。本项目为非官方工具，与 Madlions（美加狮）无关联。
 
@@ -10,24 +10,24 @@ Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软
 - **GUI**：PySide6 6.11+（Qt for Python，LGPLv3；本机实测 6.12）+ QML
 - **组件库**：PyHuskarUI 0.7（Ant Design for QML，Apache-2.0）/ HuskarUI（MIT）
 - **键盘图**：68 键 65% 物理布局（16×5 单位），自绘 QML 键帽，支持 4 层切换、多选、参数小字与悬浮提示
-- **驱动核心**：`n68.py`，2507 行，仅 Python 标准库（ctypes Win32 HID）；CLI 28 个子命令、CMD 表 27 项、改键选项 149 个
+- **驱动核心**：`n68.py`，2517 行，仅 Python 标准库（ctypes Win32 HID）；CLI 28 个子命令、CMD 表 27 项、改键选项 149 个
 - **测试**：`tests/run_tests.py` 305 行、55 项离线 check，不需要连接键盘
 
 ## 目录结构
 
 ```text
 nano68/
-├─ app/                     # PySide6 + QML 图形界面（QML 共 7265 行）
-│  ├─ main.py               # 入口（178 行）：QGuiApplication + HuskarUI 主题 + 引擎（--selftest / --shots）、单实例锁、日志
-│  ├─ backend.py            # QObject 桥接：QML <-> n68.py（2813 行，68 个 @Slot / 15 个 Signal / 7 个 @Property）
+├─ app/                     # PySide6 + QML 图形界面（QML 共 8034 行）
+│  ├─ main.py               # 入口（181 行）：QGuiApplication + HuskarUI 主题 + 引擎（--selftest / --shots）、单实例锁、日志
+│  ├─ backend.py            # QObject 桥接：QML <-> n68.py（2878 行，68 个 @Slot / 15 个 Signal / 7 个 @Property）
 │  ├─ theme_bridge.py       # 系统强调色/自定义强调色桥接与持久化
 │  ├─ ui_settings.py        # ui-settings.json 读写（themeMode/accentMode/customAccent）
 │  ├─ layout.json           # 68 键物理布局
 │  └─ qml/
-│     ├─ Main.qml           # HusWindow（无边框标题栏）+ HusMenu 侧边栏 + 页面栈 + 设置层（661 行）
-│     ├─ pages/             # 10 个页面文件，共 4894 行（7 主导航页 + 2 子页 + 设置页）
-│     └─ components/        # 8 个组件文件，共 1695 行（键盘图、设备页、胶囊/折线图、取色器等）
-├─ n68.py                   # 驱动核心 + CLI（2507 行，仅标准库；含 clean-orphans 等维护子命令）
+│     ├─ Main.qml           # HusWindow（无边框标题栏）+ HusMenu 侧边栏 + 页面栈 + 设置层/键盘测试覆盖层（694 行）
+│     ├─ pages/             # 11 个页面文件，共 5581 行（7 主导航页 + 2 子页 + 设置页 + 键盘测试页）
+│     └─ components/        # 8 个组件文件，共 1743 行（键盘图、设备页、胶囊/折线图、取色器等）
+├─ n68.py                   # 驱动核心 + CLI（2517 行，仅标准库；含 clean-orphans 等维护子命令）
 ├─ run_app.py / start.bat   # 图形界面启动
 ├─ install.bat              # 一次性安装依赖
 ├─ requirements.txt         # PySide6-Essentials / PyHuskarUI / loguru
@@ -60,18 +60,19 @@ NANO68 键盘
 - backend 通过 `@Slot` 暴露设备读写、备份/还原、本地配置档、主题设置等接口；QML 只依赖 dev 快照与 `backend.*`，不直接碰 HID。
 - 离线测试直接 import `n68` 与（有 PySide6 时）backend 的纯逻辑部分，不访问设备。
 
-## 图形界面结构（v1.82）
+## 图形界面结构（v1.83）
 
 - **设备选择页（首页，v1.07 起）**：设备卡片与连接状态、刷新设备、进入配置；支持可选本地官方产品图与自定义设备名；无设备时显示空状态并每 5s 自动等待接入，配置页断连会提示并返回首页；右下角齿轮打开设置层。
 - **7 个主导航页**（侧栏顺序）：
   1. **改键**：68 键键盘图 4 层切换 + 右侧「键盘按键/系统/宏/灯效/扩展」分类键值网格 +「恢复默认键值」（确认框，只恢复当前键默认值）。
   2. **灯效**：主灯模式/亮度/速度（5 档吸附、显示百分比）/全彩/自定义颜色/箱灯；子页「自定义键灯」逐键 RGB（可多选）。
   3. **行程**：行程/RT/死区编辑 + 每键 RT 开关/连续 RT/换轴 + 全局断触优化 + 实时预览；子页「性能」轮询率/防抖。
-  4. **高级键**：键盘图选键，图形化编辑 MT / DKS / TGL / RS / OKS / SOCD / 宏绑定，槽位占用显示与解除；写入失败自动回滚（后端已提供孤儿槽位检测/清理，GUI 一键清理入口待做）。
+  4. **高级键**：键盘图选键，图形化编辑 MT / DKS / TGL / RS / OKS / SOCD / 宏绑定，槽位占用显示与解除；写入失败自动回滚；检测到无 keymap 引用的孤儿槽位时显示 warning +「清理」按钮（确认后调用 backend.cleanOrphanSlots()，无孤儿时隐藏）。
   5. **宏**：M1-M10 步骤编辑（按下/抬起、按键、延迟），支持键盘录制、增删/上下移动/保存/清空与回读校验。
   6. **校准**：官方流程校准页（实时上报开关、开始/保存、键盘图实时按压深度）。
   7. **配置**：本地配置档管理与整机备份/还原。
 - **设置全屏层（不占侧栏）**：界面设置（主题浅色/深色/跟随系统、配色跟随系统/自定义强调色）与关于；每次打开都回到「界面设置」。主题/强调色持久化到 `%LOCALAPPDATA%\LibreLions\ui-settings.json`，主题默认深色。
+- **键盘测试（独立全屏覆盖层，不占侧栏，v1.83）**：主页左下角（设置齿轮左侧）「键盘测试」pill 按钮进入；用 0xA0 实时调试帧驱动全键盘热力图与实时统计（已按下键数 / 最大行程 / 最近按键）；实时上报复用 startCalMonitor / stopCalMonitor（测试期间临时关背光，离开页面自动恢复），不写任何键盘配置；面包屑「首页 › 键盘测试」可返回，Esc 关闭；与设置层互斥，标题栏首页按钮在测试页时关闭测试页。
 
 ## 本地配置与备份
 
@@ -87,7 +88,7 @@ install.bat                       :: 一次性安装依赖（PySide6-Essentials 
 start.bat                         :: 启动 LibreLions（或 python run_app.py）
 python n68.py -h                  :: CLI 帮助（28 个子命令，默认 dry-run）
 python -m app --selftest          :: 启动并截图到 docs/ui-main.png 后退出
-python -m app --shots             :: 依次切换 10 个页面（设备选择 + 9 个配置页面）截图到 docs/ui-<page>.png，需设备
+python -m app --shots             :: 依次切换 11 个页面（设备选择 + 9 个配置页面 + 键盘测试）截图到 docs/ui-<page>.png，需设备
 python tests/run_tests.py         :: 55 项离线测试（无需设备），当前全通过
 ```
 
@@ -108,7 +109,7 @@ python n68.py clean-orphans --apply  # 写 0 清理并回读校验
 - 任何显示设备当前值的控件（滑条/开关/输入框/下拉/取色器）在 dev 变化后必须显式同步一次；不能只依赖初次绑定，否则用户拖动过控件后绑定会失效。
 - 所有设备读写自动触发布局顶层的忙碌遮罩；页面不需要自己再做全屏 loading。
 - 多键/全部写入必须保留确认框；危险绑定必须先经 `backend.isFactoryResetToken` 判断。
-- 新增或移动页面时同步更新：Main.qml 的 pageIndex/pageTitle/StackLayout、app/main.py 的 PAGE_KEYS、README 页面列表、docs/ui-*.png。
+- 新增或移动页面（含全屏覆盖层）时同步更新：pages/qmldir、Main.qml 的 pageIndex/pageTitle/StackLayout 与覆盖层状态、app/main.py 的 PAGE_KEYS（--shots）、README 页面列表、docs/ui-*.png。
 - 颜色优先用 HusTheme；Canvas 用明暗两套调色板，并在主题切换时 requestPaint。warning 文字用成对 token（暗色 `colorWarning` / 亮色 `colorWarningText`）；键盘图参数小字、悬停提示、行程图例、搭档键黄框等硬编码色必须给明暗两套值。
 - 文本与按钮不要依赖空格键触发；交互控件默认 `focusPolicy: Qt.NoFocus`，除非明确需要键盘输入。
 - 可滚动区域统一 `ScrollBar.vertical` + `boundsBehavior: Flickable.StopAtBounds`，重进页面重置到顶部。
@@ -118,7 +119,6 @@ python n68.py clean-orphans --apply  # 写 0 清理并回读校验
 - 仅 Windows；基于固件 1.10（其它固件版本字段可能不同）。
 - GUI 设备 I/O 在主线程同步执行，单次操作 0.3-2s（长操作期间界面无响应），后续迁移到工作线程（优先级下调：v1.82 连续遮罩与阶段文案已缓解观感）。
 - 未打包发布（用户明确暂不考虑发布打包）；若将来发布需 PyInstaller --onedir 满足 LGPL 可替换库要求，CI 亦暂缓。
-- GUI 尚无孤儿槽位一键清理入口（`orphanReport()`/`cleanOrphanSlots()` 后端已就绪，可用 `python n68.py clean-orphans` 临时替代）。
 - 校准数据固件不可读取/备份，误校准只能重新校准；校准原始数据不可导出。
 - 不提供整机恢复出厂（0xEE）与固件刷写（bootloader PID 0x202B）；FN 0x08「长按恢复出厂」只是可绑定的功能键，绑定需二次确认（CLI 需 `--force`）。
 - 无设备侧多配置档，配置档以本地文件模拟。
