@@ -173,7 +173,7 @@ def _key_options():
 
     for number in range(1, 11):
         add("M%d" % number, "macro:%d" % number, "宏", "M%d" % number)
-    add("重置（无功能）", "NONE", "扩展", "Reset")
+    add("写空键（无功能）", "NONE", "扩展", "写空键")
     return out
 
 
