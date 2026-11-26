@@ -2,7 +2,7 @@
 
 美加狮 MADLIONS NANO68（USB 373B:1064）的原生离线配置工具，包含命令行 n68.py 与图形界面 app/（PySide6 + HuskarUI/QML，Ant Design 风格）。不依赖官方网页驱动、不需要联网、不需要管理员权限。协议由官方 WebHID 驱动的 bundle 逆向，并用实体键盘逐项验证，完整逆向记录见 [REPORT.md](REPORT.md)。
 
-- 文档版本：v1.81（2026-11-26，文档同步与缺陷修复）
+- 文档版本：v1.82（2026-11-26，数据安全加固与主题对比度修复）
 - 审计与路线：[AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)
 - 当前状态与交接：[HANDOFF.md](HANDOFF.md)
 - 项目名：LibreLions（代码 Apache-2.0，文档 CC BY 4.0）
@@ -92,6 +92,7 @@ python n68.py restore-all backup.json --apply --yes  # 全量还原（含自动�
 | macro write N --steps "down:KEY:ms,up:KEY:ms,..." [--layer L] [--apply] | 写第 N 个宏（N=1..10） |
 | bind-macro IDX N [--layer L] [--apply] | 把宏 N 绑到某个键 |
 | cal start\|finish\|status [--seconds N] [--apply] | 校准开始/结束/状态（status 汇总当前校准状态） |
+| clean-orphans [--apply] | 检测并清理无 keymap 引用的 MT/TGL/DKS 孤儿槽位（默认 dry-run，--apply 写 0 并回读校验） |
 | restore-all FILE [--apply] [--yes] | 完整还原所有块 |
 | restore FILE [--apply] | 只还原行程块 |
 
@@ -100,6 +101,7 @@ python n68.py restore-all backup.json --apply --yes  # 全量还原（含自动�
 - bind-fn 默认写到 FN 层（层号 1），其它 bind-* 与 remap/unbind 默认层 0。
 - bind-socd / bind-rs / bind-oks 的第一个 IDX 参数目前只是兼容占位；实际两个按键由 KEY1、KEY2 在所选层里定位。
 - 宏步骤的延迟单位是毫秒；最后一步会自动带"结束"标志，不需要额外写法。
+- clean-orphans 默认只做检测；加 --apply 才把无引用的 MT/TGL/DKS 槽位写 0，写后回读校验并打印 RESULT。
 
 ## 5. 常用示例
 
@@ -487,7 +489,7 @@ start.bat         :: 启动 LibreLions
 - 逐键 RGB 只在自定义灯效模式下生效。
 - DKS 区间用 4 个深度区间拖选（对应官方 UI）；深度按「开下 / 下底 / 开上 / 上顶」标注，动作区支持只填 1-4 个（未填的动作不触发），未填动作或区间时提示且不保存。
 - GUI 设备 I/O 在主线程同步执行，长操作期间界面会无响应（下一阶段线程化）。
-- 未提供打包好的 exe（计划 PyInstaller --onedir，满足 LGPL 可替换库要求）。
+- 未打包发布（用户明确暂不考虑发布打包；若将来发布需 PyInstaller --onedir，满足 LGPL 可替换库要求）。
 
 ### 18.3 未解 / 不确定清单
 
@@ -1856,3 +1858,12 @@ payload:
 - git 仓库初始化：基线提交 5e9e50a；.gitignore 排除 archive/、backups/、captures/、*.bin、pre-cal-*.json、.cal-session.json 与可选官方产品图等本地材料。
 - 版本入口 app/main.py 的 setApplicationVersion 设为 1.81.0。
 - docs/ui-devices、lighting、perkey、remap、keys、performance、advanced、macro、calibration、config 共 10 张页面截图按 v1.81 重新生成（`python -m app --shots`，本机当前浅色主题）。
+
+### v1.82 数据安全加固与主题对比度修复（2026-11-26）
+
+- 高级键绑定事务化：bindMT / bindDKS / bindTGL / bindPair 写入失败会自动回滚旧 keymap、旧槽位与旧 travel；回滚失败时自动清理无引用的孤儿槽位，失败信息附带「已回滚／回滚失败」提示。
+- 孤儿槽位工具：n68.py 新增纯函数 `orphan_slots()` 与 CLI 子命令 `clean-orphans`（默认 dry-run，`--apply` 写 0 并回读校验）；app/backend.py 新增 `orphanReport()` / `cleanOrphanSlots()` 两个 Slot（GUI 一键清理入口尚未做）。
+- restore / applyPerf 的忙碌遮罩全程连续、不再闪断，并新增阶段文案：读取当前配置 / 保存 pre-restore 快照 / 写入设备 / 等待设备重连 / 回读校验 / 回滚；长操作在阶段间泵事件保持遮罩动画，不引入线程。
+- 数据安全：本地配置档 JSON 改为原子写（临时文件 + `os.replace`）；dump 新增 `schema=1`（旧备份兼容、未来 schema 被拒绝）；后端用 loguru 记录写失败 / 回滚 / 清理。
+- 主题对比度修复：键盘图参数小字与悬停提示补亮色/深色两套；行程页预览图例色与图表一致；warning 文字改用成对 token（亮色 `colorWarningText` / 暗色 `colorWarning`，涉及灯效/行程/键灯/高级键/宏页）；搭档键黄框使用成对色。
+- 55 项离线测试全通过（新增孤儿槽位检测 4 项、dump schema 4 项）；版本入口 app/main.py 的 setApplicationVersion 设为 1.82.0。

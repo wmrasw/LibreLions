@@ -1,18 +1,18 @@
 # LibreLions 交接说明（HANDOFF）
 
-> 当前版本：**v1.81**（2026-11-26）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.81，审计/路线见 AUDIT.md / ROADMAP.md。
+> 当前版本：**v1.82**（2026-11-26）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.82，审计/路线见 AUDIT.md / ROADMAP.md。
 
 ## 1. 项目与运行
 
 - 项目：Madlions NANO68（USB `373B:1064`，固件 1.10）的第三方离线本地驱动。
 - 代码：Python 3.10+ / PySide6 / PyHuskarUI QML / `n68.py` HID 核心。
 - 启动：`python run_app.py` 或 `start.bat`。
-- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.81.0")`；离线测试 47 项。
-- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.81（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.81 的修复状态）。
+- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.82.0")`；离线测试 55 项。
+- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.82（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.82 的修复状态）。
 
-### 本轮 v1.81 改动（2026-11-26）
+### v1.81 改动（2026-11-26，历史）
 
-- 文档同步：README / PROJECT / AUDIT / ROADMAP / HANDOFF / REVIEW 统一到 v1.81（行数、@Slot/信号数、页面清单、测试数 47、速度公式、keymap 类型、cal 命令等）。
+- 文档同步：README / PROJECT / AUDIT / ROADMAP / HANDOFF / REVIEW 统一到 v1.81（行数、@Slot/信号数、页面清单、速度公式、keymap 类型、cal 命令等）。
 - 6 项已验证缺陷修复：
   1. 高级键页切换按键时表单残留上一键的 MT/DKS 参数（refreshSelected 未 resetForm）。
   2. 设备已连接时设备页仍显示「未识别到设备？请点击刷新设备」。
@@ -23,7 +23,16 @@
 - git 仓库初始化：基线提交 `5e9e50a`（本地身份 wmrasw <wmrasw@users.noreply.github.com>）；`.gitignore` 排除 archive/、backups/、captures/、`__pycache__`、`*.bin`、`pre-cal-*.json`、`.cal-session.json`、可选官方产品图等本地材料。
 - `python -m app --shots` 重新生成 docs/ui-*.png 共 10 张页面截图（v1.81，当前本机浅色主题）；设置页/空态等其余截图仍为历史版本。
 - 设备维护：清理 MT 0/1、TGL 0 三个历史孤儿槽位（清理前整机备份 + 写后逐块校验），定位为 v0.62 前 CLI 改键/重绑未释放旧槽位所致；清理后设备与 FULL-BACKUP6 完全一致。
-- 47 项离线测试保持全通过。
+- 离线测试保持全通过。
+
+### 本轮 v1.82 改动（2026-11-26）
+
+- 高级键绑定事务化：bindMT / bindDKS / bindTGL / bindPair 写入失败自动回滚旧 keymap、旧槽位、旧 travel；回滚失败时自动清理无引用孤儿槽位；失败信息附「已回滚／回滚失败」。
+- 孤儿槽位工具：n68.py 新增纯函数 `orphan_slots()` 与 CLI 子命令 `clean-orphans`（默认 dry-run，`--apply` 写 0 并回读校验）；app/backend.py 新增 `orphanReport()` / `cleanOrphanSlots()` 两个 Slot。GUI 一键清理按钮尚未做。
+- restore / applyPerf 忙碌遮罩全程连续、不再闪断，新增阶段文案：读取当前配置 / 保存 pre-restore 快照 / 写入设备 / 等待设备重连 / 回读校验 / 回滚；长操作在阶段间泵事件保持遮罩动画，不引入线程。
+- 数据安全：本地配置档 JSON 原子写（临时文件 + `os.replace`）；dump 新增 `schema=1`（旧备份兼容、未来 schema 被拒绝）；后端用 loguru 记录写失败 / 回滚 / 清理。
+- 主题对比度：KeyboardView 参数小字与悬停提示补亮色/深色两套；KeysPage 预览图例色与图表一致；warning 文字 token 成对（亮色 `colorWarningText` / 暗色 `colorWarning`，涉及 LightingPage / KeysPage / PerKeyPage / AdvancedPage / MacroPage）；搭档键黄框成对色。
+- 版本入口 `app/main.py` 设为 `setApplicationVersion("1.82.0")`；55 项离线测试全通过（新增孤儿槽位检测 4 项、dump schema 4 项）。
 
 ## 2. 当前 UI 结构/约定
 
@@ -68,13 +77,14 @@
 - `app/theme_bridge.py`：系统强调色/自定义强调色桥接、应用主题主色、持久化。
 - `app/ui_settings.py`：`ui-settings.json` 读写（themeMode/accentMode/customAccent）。
 - `app/main.py`：版本、启动、主题初始化、`themeBridge` context property。
-- `app/backend.py`：QML ↔ n68.py；新增 `appVersion()`、`openLogFolder()`、主题设置槽。
+- `app/backend.py`：QML ↔ n68.py；`appVersion()`、`openLogFolder()`、主题设置槽；v1.82 起高级键绑定事务化回滚（`_adv_undo_*` / `_adv_failure_message`）、孤儿槽位 `orphanReport()` / `cleanOrphanSlots()`、restore/applyPerf 连续遮罩与阶段文案。
+- `n68.py`：驱动核心 + CLI；v1.82 新增纯函数 `orphan_slots()` 与子命令 `clean-orphans`（默认 dry-run），dump 增加 `schema=1`。
 - `app/qml/pages/SettingsPage.qml` 的 `githubUrl` 目前硬编码为 `https://github.com/wmrasw/LibreLions`，发布前请和用户确认。
 
 ## 4. 验证命令
 
 ```bash
-python tests/run_tests.py     # 47 项离线测试，无需设备
+python tests/run_tests.py     # 55 项离线测试，无需设备
 python -m app --shots         # 10 个页面截图，需要设备连接
 ```
 
@@ -91,24 +101,25 @@ python -m app --shots         # 10 个页面截图，需要设备连接
   - **成因：v0.62（2026-11-25）之前的 CLI 改键/重绑路径（remap 及部分 bind-*）在写新 keymap 前没有释放旧高级键槽位**（README v0.62 记录了该修复）。残留字节形态正好是“OKS 配对 + TGL 绑定”写过的槽位数据，而 keymap 已被改回普通键、槽位未清。
   - 时间线证据：`backups/` 里 11-23 23:32 之前的全部备份 MT/TGL 均为 0；11-24 22:19 的代码快照 `backups/code-before-cal-20261124.zip` 中 n68.py 仍只有 1 处 `_release_advanced`（CLI 未释放）；11-26 17:45 的两份 pre-restore 快照已带这 3 个孤儿槽位（与 FULL-BACKUP6 仅差 MT/TGL）。因此残留产生于 11-24～11-25 的高级键手工测试，v0.62 修复后该缺陷不再产生孤儿槽位。
   - 清理前的完整备份：`backups/pre-orphan-clean-20261126-202850.json`（本地材料，不入库）。
-- **残余风险**：高级键绑定不是事务性的——先写槽位块、再写 keymap（restore 则先写 4 层 keymap、再写 MT/TGL 块）；中途超时/断连/进程被杀仍可能留下孤儿槽位，目前没有自动检测/清理。建议后续加“绑定失败自动回滚 + 孤儿槽位检测/一键清理”。
+- **残余风险（v1.82 更新）**：高级键绑定已事务化——失败自动回滚旧 keymap/槽位/travel，回滚失败还会自动清理无引用孤儿槽位；同时提供 `orphan_slots()` / `clean-orphans` / `orphanReport()` / `cleanOrphanSlots()` 供检测与清理。仍可能的残余：回滚本身也失败时只能尽力清理 + 提示重试，GUI 一键清理入口未做；遇到异常可先用 `python n68.py clean-orphans` 只读检查。
 - **不要为了“校验基线”直接 restore-all / 覆盖用户设备配置**。当前设备已与 FULL-BACKUP6 一致，无还原必要；只有用户明确要求恢复时才写。
-- 本轮（v1.81）只改 UI/本地设置/文档，并对设备做了上述一次性清理；未改动任何功能配置。
+- 本轮（v1.82）未写设备功能配置，设备状态仍如上（与 FULL-BACKUP6 完全一致）。
 - 设备读写仍可能被官方网页驱动/HID 工具抢占；同一时间只允许一个程序操作键盘。
 - 主题/强调色/设置页相关代码不要重新引入已撤回的“设置页自身进场动画/额外 stop 逻辑”。
 
 ## 6. 建议后续
 
-1. 全键盘测试页：用 0xA0 实时帧驱动全键盘热力图/深度条，不写设备。
-2. HID I/O 迁到后台线程：备份/恢复/轮询率切换时界面不冻结，错误回传主线程。
-3. 打包与 CI：PyInstaller onedir（LGPL 可替换库）、离线测试 + QML 冒烟。
-4. 亮色模式逐页回归：设备选择页 + 9 个配置页亮色截图（本轮未做两套主题）。
-5. 确认 GitHub 仓库地址是否需要修改/隐藏（SettingsPage 的 githubUrl 目前硬编码 `https://github.com/wmrasw/LibreLions`）。
-6. 手动验证 Windows 原生保存对话框中导出文件名预填是否生效（不同文件选择器后端可能表现不同）。
-7. 设置页截图可纳入 `--shots` 或单独生成脚本。
-8. 语言目前只有简体中文；若要英文需补 i18n。
-9. 发布前检查：LICENSE/NOTICE/THIRD_PARTY_NOTICES、PyInstaller onedir（LGPL 可替换库）；版本已统一 v1.81。
+1. 孤儿清理 GUI 入口：backend 的 `orphanReport()` / `cleanOrphanSlots()` 已就绪，在配置页或高级键页加「检测 / 清理」按钮（带确认与回读结果展示）。
+2. 全键盘测试页：用 0xA0 实时帧驱动全键盘热力图/深度条，不写设备。
+3. 亮色/暗色逐页截图回归：设备选择页 + 9 个配置页（v1.82 只做了颜色 token 修复，尚未逐页截图）。
+4. HID I/O 迁到后台线程（优先级下调：当前连续遮罩 + 阶段文案已缓解观感，暂不阻塞日常使用）。
+5. 打包与 CI：暂缓（用户明确暂不考虑发布打包）；将来发布再评估 PyInstaller onedir（LGPL 可替换库）+ CI。
+6. 确认 GitHub 仓库地址是否需要修改/隐藏（SettingsPage 的 githubUrl 目前硬编码 `https://github.com/wmrasw/LibreLions`）。
+7. 手动验证 Windows 原生保存对话框中导出文件名预填是否生效（不同文件选择器后端可能表现不同）。
+8. 设置页截图可纳入 `--shots` 或单独生成脚本。
+9. 语言目前只有简体中文；若要英文需补 i18n。
+10. 发布前检查：版本已统一 v1.82；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；打包暂缓。
 
 ## 7. 新对话开场建议
 
-> 先读 HANDOFF.md、README.md 和要改的 QML/Python 文件；不要覆盖设备配置，尤其不要直接 restore FULL-BACKUP6（当前设备已与基线一致，见 §5）；UI 改动后跑 tests/run_tests.py 和 app --shots，需要时生成设置页截图。
+> 先读 HANDOFF.md、README.md 和要改的 QML/Python 文件；不要覆盖设备配置，尤其不要直接 restore FULL-BACKUP6（当前设备已与基线一致，见 §5）；UI 改动后跑 tests/run_tests.py（55 项）和 app --shots，需要时生成设置页截图。
