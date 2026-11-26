@@ -803,12 +803,14 @@ def resolve_key(tok: str) -> int:
     t = tok.strip()
     if t.lower().startswith("0x"):
         return int(t, 16)
-    if t.isdigit():
-        return int(t)
     up = t.upper().replace(" ", "_")
+    # NOTE: 名字优先于数字回退。像 "4" 这样的单个数字必须解析成 KC_4，
+    # 否则会被当作十进制键码 4（= KC_A）——这是数字键改键变成 A 的根因。
     for cand in (up, "KC_" + up):
         if cand in KC:
             return KC[cand]
+    if t.isdigit():
+        return int(t)
     raise SystemExit("unknown key name: %r" % tok)
 
 # ---------------------------------------------------------------- editing helpers

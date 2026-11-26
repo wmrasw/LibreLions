@@ -51,6 +51,12 @@ check("reply bad checksum rejected", n68.parse_reply(bytes(bad)) is None)
 check("action letter", n68.action_bytes("Q") == bytes([0x10, 0x00, 0x14]))
 check("action modifier", n68.action_bytes("LCTRL") == bytes([0x10, 0x01, 0x00]))
 check("action modifier alias", n68.action_bytes("ctrl") == n68.action_bytes("LCTRL"))
+# 回归：裸数字 token 是数字键（KC_0..KC_9），不是十进制键码（4 曾被解析成 KC_A）
+check("digit token 4 is keycode 0x21", n68.action_bytes("4") == bytes([0x10, 0x00, 0x21]))
+check("digit token 0 is keycode 0x27", n68.action_bytes("0") == bytes([0x10, 0x00, 0x27]))
+check("digit tokens match KC_ names",
+      all(n68.action_bytes(str(d)) == n68.action_bytes("KC_" + str(d)) for d in range(10)))
+check("hex keycode still raw", n68.resolve_key("0x04") == 0x04)
 
 # ---- travel entry validation ----
 raw8 = bytes(8)
