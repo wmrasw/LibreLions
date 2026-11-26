@@ -22,6 +22,7 @@
   6. 配置页操作失败时后端与页面各弹一次 toast 造成重复，已去重。
 - git 仓库初始化：基线提交 `5e9e50a`（本地身份 wmrasw <wmrasw@users.noreply.github.com>）；`.gitignore` 排除 archive/、backups/、captures/、`__pycache__`、`*.bin`、`pre-cal-*.json`、`.cal-session.json`、可选官方产品图等本地材料。
 - `python -m app --shots` 重新生成 docs/ui-*.png 共 10 张页面截图（v1.81，当前本机浅色主题）；设置页/空态等其余截图仍为历史版本。
+- 设备维护：清理 MT 0/1、TGL 0 三个历史孤儿槽位（清理前整机备份 + 写后逐块校验），定位为 v0.62 前 CLI 改键/重绑未释放旧槽位所致；清理后设备与 FULL-BACKUP6 完全一致。
 - 47 项离线测试保持全通过。
 
 ## 2. 当前 UI 结构/约定
@@ -84,15 +85,15 @@ python -m app --shots         # 10 个页面截图，需要设备连接
 ## 5. 设备状态/风险（重要）
 
 - 完整备份基线：`backups/FULL-BACKUP6.json`（func/travel/4 层键位/宏/灯效等）。
-- 设备实测：固件 1.10（build Apr  7 2025,18:22:58）；func / app / travel / 4 层键位 / 宏 / DKS / 逐键 RGB 与 FULL-BACKUP6 一致。
-- **MT / TGL 块存在孤儿残留，导致整机指纹与备份不一致**（`python n68.py adv` 实测）：
-  - MT 块 slot0 = `10 00 06 14 00 19`（前 3 字节 tap=C，后 3 字节为 0x14 类型动作）；
-  - MT 块 slot1 = `10 00 19 14 00 06`（tap=V，同样带 0x14 类型动作）；
-  - TGL 块 slot0 = `10 00 41`（动作=F8）；
-  - 这三个槽位没有任何 keymap 条目引用（`python n68.py adv` 显示 `keymap entries with advanced types: 0`），属孤儿槽位；备份 FULL-BACKUP6 里 MT/TGL 全 0。
-  - 因此 UI 高级键页显示 MT 2/32、TGL 1/32，配置页显示「板载配置·未备份」。
-- **不要为了“校验基线”直接 restore-all / 覆盖用户设备配置**。新对话应先读当前设备状态并与用户确认；只有用户明确要求恢复时才写。
-- 本轮只改 UI/本地设置/文档，没有主动写设备配置。
+- **2026-11-26 20:28 已清理历史孤儿槽位，当前设备与基线完全一致**：固件 1.10（build Apr  7 2025,18:22:58）；func / app / travel / 4 层键位 / 宏 / DKS / 逐键 RGB / MT / TGL 全部与 FULL-BACKUP6 相同（整机指纹 `8e152910…`）；高级键占用 MT 0/32、DKS 0/32、TGL 0/32。
+- 清理前状态与成因（2026-11-26 复核）：
+  - 清理前 MT slot0=`10 00 06 14 00 19`、slot1=`10 00 19 14 00 06`（OKS C↔V 的槽位结构：本方动作 + `0x14 00 对方键码`），TGL slot0=`10 00 41`（动作=F8）；三者均无 keymap 条目引用（`python n68.py adv` 显示 `keymap entries with advanced types: 0`），但 UI 高级键页按槽位占用显示 MT 2/32、TGL 1/32，且整机指纹与 FULL-BACKUP6 不同。
+  - **成因：v0.62（2026-11-25）之前的 CLI 改键/重绑路径（remap 及部分 bind-*）在写新 keymap 前没有释放旧高级键槽位**（README v0.62 记录了该修复）。残留字节形态正好是“OKS 配对 + TGL 绑定”写过的槽位数据，而 keymap 已被改回普通键、槽位未清。
+  - 时间线证据：`backups/` 里 11-23 23:32 之前的全部备份 MT/TGL 均为 0；11-24 22:19 的代码快照 `backups/code-before-cal-20261124.zip` 中 n68.py 仍只有 1 处 `_release_advanced`（CLI 未释放）；11-26 17:45 的两份 pre-restore 快照已带这 3 个孤儿槽位（与 FULL-BACKUP6 仅差 MT/TGL）。因此残留产生于 11-24～11-25 的高级键手工测试，v0.62 修复后该缺陷不再产生孤儿槽位。
+  - 清理前的完整备份：`backups/pre-orphan-clean-20261126-202850.json`（本地材料，不入库）。
+- **残余风险**：高级键绑定不是事务性的——先写槽位块、再写 keymap（restore 则先写 4 层 keymap、再写 MT/TGL 块）；中途超时/断连/进程被杀仍可能留下孤儿槽位，目前没有自动检测/清理。建议后续加“绑定失败自动回滚 + 孤儿槽位检测/一键清理”。
+- **不要为了“校验基线”直接 restore-all / 覆盖用户设备配置**。当前设备已与 FULL-BACKUP6 一致，无还原必要；只有用户明确要求恢复时才写。
+- 本轮（v1.81）只改 UI/本地设置/文档，并对设备做了上述一次性清理；未改动任何功能配置。
 - 设备读写仍可能被官方网页驱动/HID 工具抢占；同一时间只允许一个程序操作键盘。
 - 主题/强调色/设置页相关代码不要重新引入已撤回的“设置页自身进场动画/额外 stop 逻辑”。
 
@@ -110,4 +111,4 @@ python -m app --shots         # 10 个页面截图，需要设备连接
 
 ## 7. 新对话开场建议
 
-> 先读 HANDOFF.md、README.md 和要改的 QML/Python 文件；不要覆盖设备配置，尤其不要直接 restore FULL-BACKUP6（设备上有 MT/TGL 孤儿槽位，见 §5）；UI 改动后跑 tests/run_tests.py 和 app --shots，需要时生成设置页截图。
+> 先读 HANDOFF.md、README.md 和要改的 QML/Python 文件；不要覆盖设备配置，尤其不要直接 restore FULL-BACKUP6（当前设备已与基线一致，见 §5）；UI 改动后跑 tests/run_tests.py 和 app --shots，需要时生成设置页截图。
