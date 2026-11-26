@@ -4,17 +4,17 @@ import QtQuick.Controls.Basic
 import HuskarUI.Basic
 import "../components"
 
-// v1.84 键盘测试页：只捕获本机窗口的按键事件，不使用设备实时按键/监测数据，
-// 仅使用设备布局信息（dev.layout / boardW / boardH），也不向键盘发送任何命令。
-// 按键按 dev.layout 的 match 字段映射到矩阵 idx。
+// v1.85 键盘测试页：键盘图使用 backend.testLayout() 的固定物理布局（只读读取
+// app/layout.json），与设备 keymap / labels / 连接状态无关，未连接设备也能正常测试。
+// 按键只在本机窗口捕获，不向键盘发送任何命令；布局 idx 即固定布局数组下标。
 Item {
     id: root
     objectName: "testPage"
     signal closeRequested()
 
-    property var dev: ({})
+    property var dev: ({})   // 仅为兼容 Main.qml 的 dev 绑定保留；本页布局不依赖设备数据
 
-    // 本地按键测试状态：map 的 key 为矩阵 idx
+    // 本地按键测试状态：map 的 key 为固定布局的数组下标
     property var testPressed: ({})   // idx -> true，当前按住
     property var testTested: ({})    // idx -> true，至少按下过一次（已释放状态）
     property int totalPresses: 0
@@ -23,21 +23,26 @@ Item {
     property var apmTimes: []        // 最近按键的时间戳（毫秒），APM 直接由它计算
     property int apm: 0
 
-    readonly property bool devOk: !!(root.dev && root.dev.ok === true)
     readonly property int pressedCount: root.countKeys(root.testPressed)
     readonly property int testedCount: root.countKeys(root.testTested)
-    // 无设备时无法映射键位，可测键数必须显示 0
-    readonly property int testableCount: root.devOk ? root.countMapKeys(root.vkMap) : 0
+    // 固定布局 68 键，去掉由硬件处理的 FN 键后固定可测 67 键
+    readonly property int testableCount: root.countMapKeys(root.vkMap)
     readonly property bool isWindows: Qt.platform.os === "windows"
 
     // 窗口切到后台时 activeFocus 可能丢失，这里同时监听窗口激活状态，
     // 保证“按住键切走”不会在键帽上留下卡键。
     readonly property bool windowActive: root.Window.window ? root.Window.window.active : true
 
-    // 依据 dev.layout 的 match 字段生成的 VK -> 矩阵 idx 映射。
-    readonly property var vkMap: root.buildVkMap(root.devOk ? root.dev.layout : [])
+    // 固定物理布局：来自 backend.testLayout()（只读读取 app/layout.json），
+    // 与设备 keymap / labels / 连接状态无关，未连接设备也能完整显示并测试。
+    readonly property var fixedLayout: root.normalizeLayout(backend.testLayout())
+    // KeyboardView 固定显示第 0 层，为每个键提供 4 层相同的固定物理键名
+    readonly property var keyLayout: root.buildKeyLayout(root.fixedLayout)
 
-    // 特殊键 VK 表（dev.layout 项的 match 字段 -> Windows 虚拟键码）。
+    // 依据固定布局 match 字段生成的 VK -> 布局 idx 映射；@FN 不参与按键映射。
+    readonly property var vkMap: root.buildVkMap(root.fixedLayout)
+
+    // 特殊键 VK 表（固定布局项的 match 字段 -> Windows 虚拟键码）。
     // 字母/数字由 matchToVk() 按 ASCII 范围生成（A-Z: 0x41-0x5A，0-9: 0x30-0x39）。
     readonly property var specialVk: ({
         "ESCAPE": 0x1B, "TAB": 0x09, "CAPSLOCK": 0x14, "ENTER": 0x0D,
@@ -77,7 +82,7 @@ Item {
         return n;
     }
 
-    // 统计条目数量（vkMap 的 value 是 idx，不是 true）
+    // 统计条目数量（map 的 value 是 idx，不是 true）
     function countMapKeys(map) {
         var n = 0;
         if (map) {
@@ -89,7 +94,51 @@ Item {
         return n;
     }
 
-    // ---- dev.layout match -> VK ----
+    // backend.testLayout() 的固定布局条目 -> KeyboardView 需要的条目：
+    // idx 直接用数组下标，labels 提供 4 层同名物理键名（KeyboardView 取 labels[currentLayer]）。
+    function normalizeLayout(src) {
+        var out = [];
+        if (!src)
+            return out;
+        for (var i = 0; i < src.length; i++) {
+            var e = src[i];
+            if (!e)
+                continue;
+            var name = e.display;
+            if (name === undefined || name === null || name === "")
+                name = String(e.match);
+            out.push({
+                match: String(e.match),
+                display: String(name),
+                idx: out.length,
+                x: e.x,
+                y: e.y,
+                w: e.w
+            });
+        }
+        return out;
+    }
+
+    function buildKeyLayout(src) {
+        var out = [];
+        if (!src)
+            return out;
+        for (var i = 0; i < src.length; i++) {
+            var e = src[i];
+            out.push({
+                match: e.match,
+                display: e.display,
+                idx: e.idx,
+                x: e.x,
+                y: e.y,
+                w: e.w,
+                labels: [e.display, e.display, e.display, e.display]
+            });
+        }
+        return out;
+    }
+
+    // ---- 固定布局 match -> VK ----
     function matchToVk(match) {
         if (!match || match.length === 0)
             return -1;
@@ -103,7 +152,7 @@ Item {
         return (typeof vk === "number") ? vk : -1;
     }
 
-    // ---- VK -> dev.layout 矩阵 idx ----
+    // ---- VK -> 固定布局 idx ----
     function buildVkMap(layout) {
         var map = root.emptyMap();
         if (!layout || !layout.length)
@@ -297,18 +346,15 @@ Item {
     }
 
     function keyName(idx) {
-        var layout = (root.dev && root.dev.layout) ? root.dev.layout : [];
+        var layout = root.fixedLayout;
         for (var i = 0; i < layout.length; i++) {
             var entry = layout[i];
             if (!entry || entry.idx !== idx)
                 continue;
             // 缺失只按空串/undefined 判断：MINUS 的 display 是 "-"，属于正常按键名
-            var name = entry.display;
-            if (name === undefined || name === null || name === "")
-                name = (entry.labels && entry.labels.length) ? entry.labels[0] : "";
-            if (name === undefined || name === null || name === "")
+            if (entry.display === undefined || entry.display === null || entry.display === "")
                 return "#" + idx;
-            return String(name);
+            return String(entry.display);
         }
         return "#" + idx;
     }
@@ -363,11 +409,11 @@ Item {
         root.takeFocus();
     }
 
-    // APM = 最近 10 秒内的按下次数 × 6；按键/焦点变化时按时间戳数组重算，
-    // 另由页面可见时运行的 1s 低频 Timer 兜底刷新（空闲超 10s 归 0），不做逐帧刷新。
+    // APM = 最近 3 秒内的按下次数 × 20；按键/焦点变化时按时间戳数组重算，
+    // 另由页面可见时运行的 500ms 低频 Timer 兜底刷新（空闲超 3s 归 0），不做逐帧刷新。
     function refreshApm() {
         var now = Date.now();
-        var cutoff = now - 10000;
+        var cutoff = now - 3000;
         var src = root.apmTimes ? root.apmTimes : [];
         var kept = [];
         for (var i = 0; i < src.length; i++) {
@@ -376,7 +422,7 @@ Item {
         }
         if (kept.length !== src.length)
             root.apmTimes = kept;
-        root.apm = kept.length * 6;
+        root.apm = kept.length * 20;
     }
 
     function takeFocus() {
@@ -413,13 +459,11 @@ Item {
             root.clearPressed();
     }
 
-    onDevChanged: root.clearPressed()
-
-    // APM 兜底刷新：只在页面可见时每秒重算一次时间戳窗口，
-    // 保证空闲超过 10 秒后显示 0；不是逐帧/高频定时器。
+    // APM 兜底刷新：只在页面可见时每 500ms 重算一次 3 秒时间戳窗口，
+    // 保证空闲超过 3 秒后显示 0；不是逐帧/高频定时器。
     Timer {
         objectName: "testApmTimer"
-        interval: 1000
+        interval: 500
         repeat: true
         running: root.visible
         onTriggered: root.refreshApm()
@@ -439,8 +483,8 @@ Item {
         event.accepted = true;
     }
 
-    // 注意：本页不再注册 Esc Shortcut。Esc 也属于可测键位（layout 中 ESCAPE），
-    // 必须作为普通按键事件计入统计；退出请用左上角「首页」/ 标题栏首页按钮 / 「返回首页」。
+    // 注意：本页不再注册 Esc Shortcut。Esc 也属于可测键位（固定布局中 ESCAPE），
+    // 必须作为普通按键事件计入统计；退出请用左上角「首页」或标题栏首页按钮。
 
     Rectangle {
         anchors.fill: parent
@@ -513,14 +557,6 @@ Item {
                 Layout.alignment: Qt.AlignVCenter
             }
 
-            HusButton {
-                objectName: "testBackButton"
-                focusPolicy: Qt.NoFocus
-                text: "返回首页"
-                sizeHint: "small"
-                Layout.alignment: Qt.AlignVCenter
-                onClicked: root.closeRequested()
-            }
         }
 
         RowLayout {
@@ -538,8 +574,7 @@ Item {
                 }
                 HusText {
                     Layout.fillWidth: true
-                    text: "按下键盘上的按键测试（Esc 也计入统计）；本页不使用设备实时按键/监测数据，仅使用设备布局信息。"
-                          + " 退出请点左上角「首页」、标题栏首页按钮或右上角「返回首页」。"
+                    text: "按下键盘上的按键进行测试。"
                     font.pixelSize: 13
                     color: HusTheme.Primary.colorTextTertiary
                 }
@@ -591,13 +626,8 @@ Item {
 
                     HusText {
                         Layout.fillWidth: true
-                        text: root.devOk
-                              ? "三态：按下（主色高亮 + 轻微缩小）、已释放（浅主色）、未测试（默认键帽）。"
-                              : "未连接设备，无法映射键位，请连接后使用。"
-                        color: root.devOk
-                               ? HusTheme.Primary.colorTextTertiary
-                               : (HusTheme.isDark ? HusTheme.Primary.colorWarning
-                                                  : HusTheme.Primary.colorWarningText)
+                        text: "三态：按下（主色高亮 + 轻微缩小）、已释放（浅主色）、未测试（默认键帽）。"
+                        color: HusTheme.Primary.colorTextTertiary
                         font.pixelSize: 11
                         wrapMode: Text.WordWrap
                     }
@@ -611,21 +641,13 @@ Item {
                             id: kbView
                             objectName: "testKbView"
                             anchors.fill: parent
-                            layout: root.devOk ? root.dev.layout : []
-                            boardW: root.devOk ? root.dev.boardW : 16
-                            boardH: root.devOk ? root.dev.boardH : 5
+                            layout: root.keyLayout
+                            boardW: 16
+                            boardH: 5
                             currentLayer: 0
                             selectedIdx: -1
                             testPressed: root.testPressed
                             testTested: root.testTested
-                        }
-
-                        HusText {
-                            anchors.centerIn: parent
-                            visible: !root.devOk
-                            text: "未连接设备，无法映射键位"
-                            color: HusTheme.Primary.colorTextTertiary
-                            font.pixelSize: 15
                         }
                     }
                 }
@@ -651,7 +673,7 @@ Item {
                         spacing: 8
 
                         HusText {
-                            text: "本地统计"
+                            text: "统计"
                             font.bold: true
                             font.pixelSize: 16
                             color: HusTheme.Primary.colorTextPrimary
@@ -667,14 +689,6 @@ Item {
                             sizeHint: "small"
                             onClicked: root.clearAll()
                         }
-                    }
-
-                    HusText {
-                        Layout.fillWidth: true
-                        text: "数据全部来自本机按键事件，不使用设备实时按键/监测数据（仅使用设备布局信息），也不向键盘发送任何内容。"
-                        font.pixelSize: 11
-                        color: HusTheme.Primary.colorTextTertiary
-                        wrapMode: Text.WordWrap
                     }
 
                     HusRectangle {
@@ -774,7 +788,7 @@ Item {
                             }
 
                             HusText {
-                                text: "APM（10 秒）"
+                                text: "APM（3 秒）"
                                 font.pixelSize: 12
                                 color: HusTheme.Primary.colorTextSecondary
                                 Layout.alignment: Qt.AlignVCenter

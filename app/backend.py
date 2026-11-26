@@ -1105,6 +1105,21 @@ class Backend(QObject):
     def current(self) -> dict:
         return self._info or {"ok": False}
 
+    @Slot(result="QVariantList")
+    def testLayout(self) -> list:
+        """静态物理键位布局（只读，来自 app/layout.json）。
+
+        仅用于键盘测试页的固定键盘图；不访问设备、不发送 HID 数据，
+        也不依赖当前连接状态或设备 keymap/labels。每项返回
+        {match, display, x, y, w}，@FN 固定显示为 "FN"。
+        """
+        display = LAYOUT.get("display", {})
+        out = []
+        for match, x, y, w in LAYOUT.get("keys", []):
+            name = "FN" if match == "@FN" else display.get(match, match)
+            out.append({"match": match, "display": name, "x": x, "y": y, "w": w})
+        return out
+
     # ---------------- local profiles (computer-side only) ----------------
     @Slot(result="QVariantList")
     def profileList(self):
