@@ -1,14 +1,14 @@
 # LibreLions 交接说明（HANDOFF）
 
-> 当前版本：**v1.83**（2026-11-26）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.83，审计/路线见 AUDIT.md / ROADMAP.md。
+> 当前版本：**v1.84**（2026-11-26）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.84，审计/路线见 AUDIT.md / ROADMAP.md。
 
 ## 1. 项目与运行
 
 - 项目：Madlions NANO68（USB `373B:1064`，固件 1.10）的第三方离线本地驱动。
 - 代码：Python 3.10+ / PySide6 / PyHuskarUI QML / `n68.py` HID 核心。
 - 启动：`python run_app.py` 或 `start.bat`。
-- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.83.0")`；离线测试 55 项。
-- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.83（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.83 的修复状态）。
+- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.84.0")`；离线测试 55 项。
+- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.84（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.84 的修复状态）。
 
 ### v1.81 改动（2026-11-26，历史）
 
@@ -34,13 +34,24 @@
 - 主题对比度：KeyboardView 参数小字与悬停提示补亮色/深色两套；KeysPage 预览图例色与图表一致；warning 文字 token 成对（亮色 `colorWarningText` / 暗色 `colorWarning`，涉及 LightingPage / KeysPage / PerKeyPage / AdvancedPage / MacroPage）；搭档键黄框成对色。
 - 版本入口 `app/main.py` 设为 `setApplicationVersion("1.82.0")`；55 项离线测试全通过（新增孤儿槽位检测 4 项、dump schema 4 项）。
 
-### 本轮 v1.83 改动（2026-11-26）
+### v1.83 改动（2026-11-26，历史）
 
-- 新增独立「键盘测试」页 `app/qml/pages/TestPage.qml`（562 行）：用 0xA0 实时调试帧驱动全键盘热力图与实时统计（已按下键数 / 最大行程 / 最近按键）；实时上报复用 startCalMonitor / stopCalMonitor（测试期间临时关闭背光，离开页面自动恢复）；不写任何键盘配置。
-- 入口与导航：主页（设备选择页）左下角、设置齿轮左侧新增「键盘测试」pill 按钮；页面为独立全屏覆盖层（不占侧栏），面包屑「首页 › 键盘测试」可返回，Esc 关闭；与设置层互斥，标题栏首页按钮在测试页时关闭测试页。
+- 新增独立「键盘测试」页 `app/qml/pages/TestPage.qml`（562 行）：用 0xA0 实时调试帧驱动全键盘热力图与实时统计（已按下键数 / 最大行程 / 最近按键）；实时上报复用 startCalMonitor / stopCalMonitor（测试期间临时关闭背光，离开页面自动恢复）；不写任何键盘配置。（该实现已于 v1.84 重构为本地按键事件版本）
+- 入口与导航：主页（设备选择页）左下角、设置齿轮左侧新增「键盘测试」pill 按钮；页面为独立全屏覆盖层（不占侧栏），面包屑「首页 › 键盘测试」可返回，Esc 关闭；与设置层互斥，标题栏首页按钮在测试页时关闭测试页。（v1.84 起已移除 Esc Shortcut，改为点「首页」面包屑或标题栏首页按钮关闭）
 - Main.qml 接入 testOpen；`python -m app --shots` 增加 test 页，现共 11 页截图（新增 docs/ui-test.png，其余 10 张同步重生成）。
 - 高级键页新增孤儿槽位检测与清理入口：检测到无 keymap 引用的 MT/TGL/DKS 槽位时显示 warning 提示 +「清理」按钮，确认弹窗后调用 `backend.cleanOrphanSlots()`，无孤儿时隐藏；P1-8 GUI 入口完成。
 - 版本入口 `app/main.py` 设为 `setApplicationVersion("1.83.0")`；55 项离线测试保持全通过。
+
+### 本轮 v1.84 改动（2026-11-26）
+
+- 重构原因：用户否定 v1.83 键盘测试页的「设备实时上报（0xA0 / 临时关背光）」方案（卡顿、方向错误）；v1.84 改为本地 Qt 按键事件捕获，不产生任何设备 I/O、不与键盘通信。
+- TestPage.qml 重写（904 行）：本地按键事件（过滤自动重复）→ 键位映射 → 界面状态；按下键帽缩小（scale 0.93）并高亮、松开回弹；三态（按下 / 已释放 / 未测试）；焦点丢失 / 窗口切后台时自动清空按下态，避免卡键。
+- 本地统计：当前按下、最大同时按下、累计按键次数、已测试 N/67、最近按键、APM（10 秒），支持「清空」。
+- 提示：Fn 键由硬件处理无法捕获；需窗口在前台；页面只读本地按键。
+- 修复：移除 Esc Shortcut（与按键测试冲突，Esc 无法被测试）；关闭方式改为点左上角「首页」面包屑或标题栏首页按钮，Esc 作为可测试按键会被捕获并计入统计。
+- KeyboardView.qml 新增可选 `testPressed` / `testTested` 三态可视化参数（按下缩放/回弹动画），不传参数时其它页面外观与交互不变。
+- 入口与页面位置不变（主页左下角 / 独立全屏覆盖层 / 与设置层互斥）；`--shots` 仍为 11 页并重新生成 docs/ui-test.png 等截图。
+- 版本入口 `app/main.py` 设为 `setApplicationVersion("1.84.0")`；55 项离线测试保持全通过。
 
 ## 2. 当前 UI 结构/约定
 
@@ -52,9 +63,10 @@
   - 每次打开设置都强制回到「界面设置」，即使上次停在「关于」。
   - 打开设置、切换设置子页都调用 Main 的 `resetFocus()`。
 - 键盘测试页是主页左下角（设置齿轮左侧）「键盘测试」pill 打开的独立全屏覆盖层，不占侧栏：
-  - 面包屑「首页 › 键盘测试」，Esc 或标题栏首页按钮关闭；
+  - 点左上角「首页」面包屑或标题栏首页按钮关闭；Esc 作为可测试按键会被捕获并计入统计（Esc Shortcut 已移除）；
   - 与设置层互斥（打开测试页会先关闭设置层），打开时重置焦点；
-  - 实时上报复用校准监视（临时关背光），离开页面自动停止并恢复，测试不写键盘配置。
+  - 只捕获本机窗口的按键事件，不产生设备 I/O、不与键盘通信；按下缩放/回弹、三态显示、本地统计（含 APM/清空）；
+  - 需窗口在前台，Fn 键由硬件处理无法捕获；焦点丢失/切后台自动清空按下态。
 - 动画约定：
   - 配置页内部换页：页面区域淡入 + 上浮（180/220ms）。
   - 首页 ↔ 配置：整个 content 120ms 淡入；配置→首页为立即切换 + 首页 120ms 淡入，不带上浮。
@@ -84,7 +96,8 @@
 - `app/qml/Main.qml`：窗口、侧栏、页面栈、页面切换/首页过渡、设置层、键盘测试覆盖层（testOpen/openTest/closeTest）、焦点/滚动重置。
 - `app/qml/pages/SettingsPage.qml`：设置页 UI、面包屑、主题/配色控件、关于页。
 - `app/qml/components/DeviceLanding.qml`：设备主页 + 左下角「键盘测试」入口 + 右下角设置齿轮。
-- `app/qml/pages/TestPage.qml`：键盘测试页（0xA0 实时热力图/统计、实时上报开关、Esc/面包屑关闭）。
+- `app/qml/pages/TestPage.qml`：键盘测试页（904 行；本地按键事件捕获、按下缩放/回弹、三态与本地统计/APM/清空、面包屑/标题栏首页按钮关闭（Esc 计入按键统计），无设备通信）。
+- `app/qml/components/KeyboardView.qml`：键盘图组件（426 行）；v1.84 新增可选 `testPressed` / `testTested` 三态参数与按下缩放/回弹动画，其它页面不受影响。
 - `app/qml/pages/AdvancedPage.qml`：高级键编辑；v1.83 起含孤儿槽位检测 warning 与「清理」入口（确认后调 `backend.cleanOrphanSlots()`）。
 - `app/qml/pages/ConfigPage.qml`：本地配置、导入/导出（含导出文件名预填）。
 - `app/qml/components/LColorPicker.qml`：HusColorPicker 包装；禁用时变灰。
@@ -117,20 +130,20 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
   - 清理前的完整备份：`backups/pre-orphan-clean-20261126-202850.json`（本地材料，不入库）。
 - **残余风险（v1.83 更新）**：高级键绑定已事务化——失败自动回滚旧 keymap/槽位/travel，回滚失败还会自动清理无引用孤儿槽位；同时提供 `orphan_slots()` / `clean-orphans` / `orphanReport()` / `cleanOrphanSlots()` 供检测与清理。仍可能的残余：回滚本身也失败时只能尽力清理 + 提示重试；GUI 入口已在 v1.83 完成（高级键页检测 warning +「清理」按钮），遇到异常也可先用 `python n68.py clean-orphans` 只读检查。
 - **不要为了“校验基线”直接 restore-all / 覆盖用户设备配置**。当前设备已与 FULL-BACKUP6 一致，无还原必要；只有用户明确要求恢复时才写。
-- 本轮（v1.83）未写设备功能配置，设备状态仍如上（与 FULL-BACKUP6 完全一致）。
+- 本轮（v1.84）未写设备功能配置，设备状态仍如上（与 FULL-BACKUP6 完全一致）。
 - 设备读写仍可能被官方网页驱动/HID 工具抢占；同一时间只允许一个程序操作键盘。
 - 主题/强调色/设置页相关代码不要重新引入已撤回的“设置页自身进场动画/额外 stop 逻辑”。
 
 ## 6. 建议后续
 
-1. 亮色/暗色逐页截图回归：设备选择页 + 9 个配置页 + 键盘测试页（v1.83 已完成功能，但尚未逐页做亮/暗截图回归）。
+1. 亮色/暗色逐页截图回归：设备选择页 + 9 个配置页 + 键盘测试页（v1.84 重构已完成，但尚未逐页做亮/暗截图回归）。
 2. HID I/O 迁到后台线程（优先级下调：当前连续遮罩 + 阶段文案已缓解观感，暂不阻塞日常使用）。
 3. 确认 GitHub 仓库地址是否需要修改/隐藏（SettingsPage 的 githubUrl 目前硬编码 `https://github.com/wmrasw/LibreLions`）。
 4. 手动验证 Windows 原生保存对话框中导出文件名预填是否生效（不同文件选择器后端可能表现不同）。
 5. 设置页截图可纳入 `--shots` 或单独生成脚本（键盘测试页已纳入 --shots）。
-6. 键盘测试页可扩展：记录最近 N 次按键、测试结果导出（当前只在内存中实时统计）。
+6. 键盘测试页可扩展：记录按键历史、测试结果导出（当前只有实时统计，关闭页面即清空）。
 7. 语言目前只有简体中文；若要英文需补 i18n。
-8. 发布前检查：版本已统一 v1.83；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全。
+8. 发布前检查：版本已统一 v1.84；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全。
 
 ## 7. 新对话开场建议
 
