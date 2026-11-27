@@ -1,6 +1,6 @@
 # LibreLions — NANO68 控制中心
 
-> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.104（2026-11-27）** 的架构与现状。
+> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.105（2026-11-27）** 的架构与现状。
 
 Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软件，包含命令行 `n68.py` 与 PySide6 + QML 图形界面 `app/`。协议由官方网页驱动逆向并实机验证，完全离线运行、不需要管理员权限。本项目为非官方工具，与 Madlions（美加狮）无关联。
 
@@ -17,14 +17,14 @@ Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软
 
 ```text
 nano68/
-├─ app/                     # PySide6 + QML 图形界面（QML 共 9709 行）
+├─ app/                     # PySide6 + QML 图形界面（QML 共 9710 行）
 │  ├─ main.py               # 入口（184 行）：QGuiApplication + HuskarUI 主题 + 引擎（--selftest / --shots）、单实例锁、日志
 │  ├─ backend.py            # QObject 桥接：QML <-> n68.py（3028 行，71 个 @Slot / 15 个 Signal / 7 个 @Property）
 │  ├─ theme_bridge.py       # 强调色桥接与持久化（v1.104 新增 default 模式 #722ED1；setAccentMode 允许 default/system/custom）
 │  ├─ ui_settings.py        # ui-settings.json 读写（themeMode/accentMode/customAccent；v1.104 起 accentMode 校验允许 default/system/custom）
 │  ├─ layout.json           # 68 键物理布局
 │  └─ qml/
-│     ├─ Main.qml           # HusWindow（无边框标题栏）+ HusMenu 侧边栏 + 页面栈 + 设置层/键盘测试覆盖层 + 未保存拦截 + 外观应用遮罩（861 行）
+│     ├─ Main.qml           # HusWindow（无边框标题栏）+ HusMenu 侧边栏 + 页面栈 + 设置层/键盘测试覆盖层 + 未保存拦截 + 外观应用遮罩（862 行）
 │     ├─ pages/             # 11 个页面文件，共 6691 行（7 主导航页 + 2 子页 + 设置页 + 键盘测试页）
 │     └─ components/        # 11 个组件文件，共 2138 行（键盘图、设备页、LModal 统一弹窗、BusyOverlay 全窗遮罩（含「应用中…」无转圈模式）、LSelect、LSegmented、LColorPicker committed 信号等）
 ├─ n68.py                   # 驱动核心 + CLI（2519 行，仅标准库；含 clean-orphans 等维护子命令）
@@ -114,7 +114,7 @@ python n68.py clean-orphans --apply  # 写 0 清理并回读校验
 - 新增或移动页面（含全屏覆盖层）时同步更新：pages/qmldir、Main.qml 的 pageIndex/pageTitle/StackLayout 与覆盖层状态、app/main.py 的 PAGE_KEYS（--shots）、README 页面列表、docs/ui-*.png。
 - 颜色优先用 HusTheme；Canvas 用明暗两套调色板，并在主题切换时 requestPaint。warning 文字用成对 token（暗色 `colorWarning` / 亮色 `colorWarningText`）；键盘图参数小字、悬停提示、行程图例、搭档键黄框等硬编码色必须给明暗两套值。
 - 弹窗统一使用 `components/LModal.qml`（继承 HusModal，全项目唯一弹窗外壳）：tone 决定标题图标（none 无 / info 蓝 i / warning 黄 ! / danger 红 ×），副标题只用 `description`（bodyDelegate 只放输入控件），底部按钮顺序 [取消][次操作][确认(主色)] 且全部 `focusPolicy: Qt.NoFocus`；输入型弹窗 tone=none；确认后先 `closeForWork()` 无动画关闭弹窗，再 `Qt.callLater` 执行设备写入/跳转，避免与忙碌遮罩重叠。
-- 全局忙碌遮罩使用 Overlay 层 Popup（覆盖整个窗口含自绘标题栏），忙碌期间拦截标题栏/窗口按钮的 QML 点击；初始加载同样覆盖整窗；原生标题栏空白拖动受 HusWindow WM_NCHITTEST 限制。
+- 全局忙碌遮罩使用 Overlay 层 Popup（覆盖整个窗口含自绘标题栏），忙碌期间拦截标题栏/窗口按钮的 QML 点击；初始加载同样覆盖整窗；原生标题栏空白拖动受 HusWindow WM_NCHITTEST 限制。转圈规则（v1.105）：只有主题/配色「应用中…」遮罩无转圈，设备读写等常规忙碌与初始加载均保留转圈（`showSpinner = !applyingAppearance || initialLoading`）。
 - 下拉框清除规范（v1.102 起；v1.103 加大命中区）：16 个 HusSelect 按「空状态是否合法」区分——可清空/未选合法的保留 ×，必须有值的加 `clearEnabled:false`（只显示向下箭头）；8 个可清除下拉改用 LSelect（右侧透明命中层，整行高、约 30px/自适应宽，仅悬停有值时生效，点击等价 currentIndex=-1 + clickClear）；HusSegmented 用于 2-3 段互斥选择（如主题 3 段、配色 2 段），`block:true` 让每段等宽铺满，currentIndex 与外部状态双向同步时用 onXxxChanged 命令式回写、只在用户点击且值变化时保存一次。
 - 文本与按钮不要依赖空格键触发；交互控件默认 `focusPolicy: Qt.NoFocus`，除非明确需要键盘输入。
 - 可滚动区域统一 `ScrollBar.vertical` + `boundsBehavior: Flickable.StopAtBounds`，重进页面重置到顶部。

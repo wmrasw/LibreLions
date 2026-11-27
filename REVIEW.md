@@ -1,4 +1,4 @@
-> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.104 的修复状态见文末 §13。
+> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.105 的修复状态见文末 §13。
 
 # LibreLions 项目回顾与差距分析
 
@@ -214,7 +214,7 @@
 - 已完成官方式校准页：实时上报开关、开始/保存校准、键盘图实时按压深度（0xA0 调试帧，字段 keycode/ADC/行程/calibraCnt）；打开时按官方行为关背光，关闭时恢复。
 - 仍未处理：P0-3（GUI 可直接绑定 FN 0x08 长按恢复出厂，无确认）；P1 的 CLI 旧槽位释放、主线程 I/O、打包/CI、单实例锁等。
 
-## 13. 后续修复状态（截至 v1.104，2026-11-27）
+## 13. 后续修复状态（截至 v1.105，2026-11-27）
 
 | 原问题 | 当前状态 |
 |---|---|
@@ -225,7 +225,8 @@
 | P1 GUI 无单实例锁 | 已加 QLockFile 单实例锁；CLI/GUI/官方网页驱动并发仍靠文档约束 |
 | P1 restore 失败无自动回滚 | 已加 VID/PID 校验与失败自动回滚 pre-restore 快照 |
 | P1 qmldir 幽灵类型 | 已清理：components/qmldir 6 条 + pages/qmldir 11 条，与现有文件一致 |
-| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.104.0 |
+| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.105.0 |
+| v1.104 回归：常规忙碌遮罩丢失转圈 | 已修正（v1.105）：v1.104 的 showSpinner 绑定为 initialLoading，导致除初始加载外的设备读取/写入遮罩都无转圈；改为 `!applyingAppearance || initialLoading`——仅主题/配色「应用中…」无转圈，常规设备忙碌与初始加载保留转圈；其余遮罩样式/文案/覆盖/拦截不变 |
 | 配色无默认紫 / 取色器拖动卡顿 / 主题切换像卡死 / DKS 区间缺底色 | 已调整（v1.104）：配色分段改 3 段（默认紫/跟随系统/自定义），ThemeBridge 新增 default 模式 #722ED1 并持久化 accentMode=default；LColorPicker 新增 committed（关闭后提交，拖动不重算主题）；Main 新增 applyAppearance（BusyOverlay 无转圈「应用中…」，30ms 后重算、40ms 后关闭），SettingsPage 与标题栏主题按钮统一走该路径；DKS 区间恢复 colorFillQuaternary 浅灰底、仅去掉边框 |
 | 清除 × 命中区小 / DKS 区间常驻外框 / 宏页停留上次槽位 / 分段配色不统一 | 已细化（v1.103）：新增 LSelect（右侧透明命中层整行高、约 30px/自适应，仅悬停有值生效）替换 8 个可清除下拉；DKS 区间 1-4 格未选中透明、选中/拖选主色块+白字；MacroPage 每次进入先重置 M1 再静默重读；新增 LSegmented（灰轨道 + colorPrimary 选中胶囊/白字）替换设置页两个分段选择器 |
 | 下拉框清除语义混乱 / 主题配色按钮分散 | 已处理（v1.102）：16 个 HusSelect 按空状态合法性分 8 保留 × / 8 clearEnabled:false（只显示箭头）；修复 AdvancedPage 点选后 currentIndex 绑定断开（syncFormSelects 命令式回写）；设置页 5 个 HusButton 改为两个 HusSegmented（主题 3 段/配色 2 段、block 等宽、双向同步且仅用户点击保存一次），LColorPicker 保留、语言下拉不可清除 |
