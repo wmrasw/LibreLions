@@ -566,6 +566,14 @@ Item {
                     textFormat: TextEdit.PlainText
                     font.family: "Consolas"
                     font.pixelSize: 12
+                    // 亮色下选中文字反白，提高蓝/紫选区上的可读性；暗色保持主题默认选中文字色。
+                    colorSelectedText: HusTheme.isDark
+                                       ? licenseTextArea.themeSource.colorTextSelected
+                                       : "#ffffff"
+                    // 边框始终使用主题灰色，hover/focus/选中文本时不再变为主色高亮。
+                    borderBg: HusBorder {
+                        color: HusTheme.Primary.colorBorder
+                    }
 
                     Component.onCompleted: {
                         licenseTextArea.textArea.wrapMode = TextEdit.Wrap;
