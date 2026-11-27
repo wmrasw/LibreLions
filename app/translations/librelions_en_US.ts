@@ -1,5 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!DOCTYPE TS>
+<?xml version='1.0' encoding='utf-8'?>
 <TS version="2.1" language="en_US">
     <context>
         <name>AdvancedPage</name>
@@ -2469,19 +2468,19 @@
             <translation> (Rollback error: %s)</translation>
         </message>
         <message>
-            <location filename="app/i18n.py" line="356" />
+            <location filename="app/i18n.py" line="373" />
             <source>语言已保存，但 %s 翻译文件加载失败，界面将保持中文。</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Language saved, but the %s translation file failed to load; the interface will stay in Chinese.</translation>
         </message>
         <message>
-            <location filename="app/i18n.py" line="329" />
+            <location filename="app/i18n.py" line="346" />
             <source>不支持的语言：%s</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Unsupported language: %s</translation>
         </message>
         <message>
-            <location filename="app/i18n.py" line="339" />
+            <location filename="app/i18n.py" line="356" />
             <source>保存语言设置失败：%s</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Failed to save language settings: %s</translation>
@@ -3007,23 +3006,23 @@
             <translation>Release RT</translation>
         </message>
         <message>
-            <location line="+19" />
+            <location line="+23" />
             <source>轴体</source>
             <translation>Switch type</translation>
         </message>
         <message>
-            <location line="+22" />
+            <location line="+24" />
             <source>应用轴体（</source>
             <translation>Apply Switch Type (</translation>
         </message>
         <message>
             <location line="+0" />
-            <location line="+39" />
+            <location line="+40" />
             <source> 键）</source>
             <translation> keys)</translation>
         </message>
         <message>
-            <location line="-39" />
+            <location line="-40" />
             <source>应用轴体</source>
             <translation>Apply Switch Type</translation>
         </message>
@@ -3033,7 +3032,7 @@
             <translation>Bottom-out optimization (global): the key always triggers at bottom-out.</translation>
         </message>
         <message>
-            <location line="+22" />
+            <location line="+23" />
             <source>写入触发/RT 参数（</source>
             <translation>Write Trigger/RT Parameters (</translation>
         </message>
@@ -3043,7 +3042,7 @@
             <translation>Write Trigger/RT Parameters</translation>
         </message>
         <message>
-            <location line="+13" />
+            <location line="+14" />
             <source>行程应用到全部</source>
             <translation>Apply Travel to All</translation>
         </message>
@@ -3058,7 +3057,7 @@
             <translation>Apply Deadzone to All</translation>
         </message>
         <message>
-            <location line="+11" />
+            <location line="+10" />
             <source>行程写入后自动回读校验。</source>
             <translation>Travel is read back and verified after writing.</translation>
         </message>
@@ -3971,23 +3970,23 @@
         <name>SettingsPage</name>
         <message>
             <location filename="../qml/pages/SettingsPage.qml" line="+13" />
-            <location line="+256" />
+            <location line="+255" />
             <source>界面设置</source>
             <translation>Interface Settings</translation>
         </message>
         <message>
-            <location line="-256" />
-            <location line="+393" />
+            <location line="-255" />
+            <location line="+380" />
             <source>关于 LibreLions</source>
             <translation>About LibreLions</translation>
         </message>
         <message>
-            <location line="-388" />
-            <source>语言已切换，重启 LibreLions 后生效。</source>
-            <translation>Language changed. Restart LibreLions to apply.</translation>
+            <location line="-354" />
+            <source>自动重启失败，请手动重新启动 LibreLions。</source>
+            <translation>Failed to restart automatically. Please start LibreLions manually.</translation>
         </message>
         <message>
-            <location line="+106" />
+            <location line="+84" />
             <source>首页</source>
             <translation>Home</translation>
         </message>
@@ -4002,7 +4001,7 @@
             <translation>Language</translation>
         </message>
         <message>
-            <location line="+34" />
+            <location line="+22" />
             <source>主题</source>
             <translation>Theme</translation>
         </message>

@@ -654,32 +654,38 @@ Item {
                     }
                 }
 
-                RowLayout {
+                // 英文标签较长：轴体选择占一行，应用按钮另起一行占满宽度，避免右侧截断。
+                ColumnLayout {
                     Layout.fillWidth: true
                     visible: root.hasTravel && root.selectedKey !== null
-                    spacing: 8
-                    HusText {
-                        text: qsTr("轴体")
-                        color: HusTheme.Primary.colorTextSecondary
-                    }
-                    HusSelect {
-                        id: shaftSelect
-                        objectName: "shaftSelect"
+                    spacing: 6
+                    RowLayout {
                         Layout.fillWidth: true
-                        model: root.shaftOptions
-                        currentIndex: root.shaftIndex()
-                        // 轴体是每键必有的固定型号（写设备时按 fShaft 写入），不存在「未选择」状态。
-                        clearEnabled: false
-                        onActivated: (index) => {
-                            if (index >= 0 && index < root.shaftOptions.length) {
-                                var info = root.shaftOptions[index];
-                                root.fShaft = info.value;
-                                root.fShaftName = info.label;
-                                root.fShaftTotal = info.travel || 4.0;
+                        spacing: 8
+                        HusText {
+                            text: qsTr("轴体")
+                            color: HusTheme.Primary.colorTextSecondary
+                        }
+                        HusSelect {
+                            id: shaftSelect
+                            objectName: "shaftSelect"
+                            Layout.fillWidth: true
+                            model: root.shaftOptions
+                            currentIndex: root.shaftIndex()
+                            // 轴体是每键必有的固定型号（写设备时按 fShaft 写入），不存在「未选择」状态。
+                            clearEnabled: false
+                            onActivated: (index) => {
+                                if (index >= 0 && index < root.shaftOptions.length) {
+                                    var info = root.shaftOptions[index];
+                                    root.fShaft = info.value;
+                                    root.fShaftName = info.label;
+                                    root.fShaftTotal = info.travel || 4.0;
+                                }
                             }
                         }
                     }
                     HusButton {
+                        Layout.fillWidth: true
                         focusPolicy: Qt.NoFocus
                         text: root.selectionCount() > 1 ? (qsTr("应用轴体（") + root.selectionCount() + qsTr(" 键）")) : qsTr("应用轴体")
                         sizeHint: "small"
@@ -701,6 +707,7 @@ Item {
                         text: qsTr("断触优化（全局）：触底始终视为触发")
                         color: HusTheme.Primary.colorTextTertiary
                         font.pixelSize: 11
+                        wrapMode: Text.WordWrap
                     }
                     HusSwitch {
                         focusPolicy: Qt.NoFocus
@@ -727,7 +734,8 @@ Item {
                     Item { Layout.fillWidth: true }
                 }
 
-                RowLayout {
+                // 英文按钮较长：用 Flow 自动换行，避免三个按钮超出右栏被截断。
+                Flow {
                     Layout.fillWidth: true
                     spacing: 8
                     visible: root.hasTravel && root.selectedKey !== null
@@ -752,7 +760,6 @@ Item {
                         enabled: root.selectedKey !== null
                         onClicked: root.beginApplyDeadzoneAll()
                     }
-                    Item { Layout.fillWidth: true }
                 }
 
                 HusText {

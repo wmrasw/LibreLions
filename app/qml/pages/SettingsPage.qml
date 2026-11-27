@@ -13,10 +13,6 @@ Item {
     property var sectionNames: [qsTr("界面设置"), qsTr("关于 LibreLions")]
     readonly property string githubUrl: "https://github.com/wmrasw/LibreLions"
 
-    // 语言切换本版保存后需重启才能让全部界面（模型数组、已缓存文案等）生效。
-    // 切换成功的 toast 与语言行下方提示共用同一文案；留给后续 i18n 任务翻译。
-    readonly property string languageRestartHint: qsTr("语言已切换，重启 LibreLions 后生效。")
-
     function showToast(text) {
         var win = root.Window.window;
         if (win && win.showToast)
@@ -37,7 +33,10 @@ Item {
         }
         if (!result.changed)
             return;
-        root.showToast(root.languageRestartHint);
+        // 语言变化必须重启才能让 backend 常量、模型数组等全部更新：
+        // 直接释放单实例锁、拉起新进程（打开主页），然后退出当前进程。
+        if (!i18n.restartApplication())
+            root.showToast(qsTr("自动重启失败，请手动重新启动 LibreLions。"));
     }
 
     // 界面设置的分段选择器与外部状态双向同步：
@@ -293,18 +292,6 @@ Item {
                                     // onActivated 只在用户选择时触发；初始化绑定不会误触发切换。
                                     onActivated: (index) => root.applyLanguage(index)
                                 }
-                            }
-
-                            // 本版语言切换需重启才能让全部界面（模型数组等）生效：切换成功后常驻提示。
-                            HusText {
-                                objectName: "languageRestartHint"
-                                visible: i18n.restartRequired
-                                Layout.leftMargin: 98
-                                Layout.fillWidth: true
-                                text: root.languageRestartHint
-                                font.pixelSize: 12
-                                color: HusTheme.Primary.colorTextTertiary
-                                wrapMode: Text.WordWrap
                             }
 
                             RowLayout {

@@ -291,6 +291,11 @@ class I18n(QObject):
         self._startup_language = current_language()
         self._language = self._startup_language
         self._restart_required = False
+        self._restart_handler = None
+
+    def set_restart_handler(self, handler) -> None:
+        """由 app.main 注册：释放单实例锁、拉起新进程并退出当前进程。"""
+        self._restart_handler = handler
 
     @Property(str, notify=languageChanged)
     def language(self) -> str:
@@ -306,6 +311,18 @@ class I18n(QObject):
     def restartRequired(self) -> bool:
         """切换语言后是否需要重启才能完整生效。"""
         return self._restart_required
+
+    @Slot(result=bool)
+    def restartApplication(self) -> bool:
+        """保存语言后立即重启到主页；失败返回 False，由 QML 提示手动重启。"""
+        try:
+            if self._restart_handler is None:
+                logger.warning("未注册重启处理器，请手动重启 LibreLions")
+                return False
+            return bool(self._restart_handler())
+        except Exception as exc:  # noqa: BLE001
+            logger.opt(exception=True).warning("自动重启失败：{}", exc)
+            return False
 
     @Slot(str, result=int)
     def indexOfLanguage(self, code: str) -> int:

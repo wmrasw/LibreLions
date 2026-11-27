@@ -10,7 +10,7 @@ import tempfile
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
-from PySide6.QtCore import QLockFile, QTimer  # noqa: E402
+from PySide6.QtCore import QLockFile, QProcess, QTimer  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QGuiApplication  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
 from loguru import logger  # noqa: E402
@@ -64,7 +64,7 @@ def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -
     app.setApplicationName("LibreLions")
     app.setApplicationDisplayName("LibreLions")
     app.setOrganizationName("LibreLions")
-    app.setApplicationVersion("1.110.0")
+    app.setApplicationVersion("1.110.1")
     log_path = setup_logging()
     logger.info("version {}, log {}", app.applicationVersion(), log_path)
     app.setFont(QFont("Microsoft YaHei UI", 10))
@@ -79,8 +79,50 @@ def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -
     # GUI 的同步设备会话发生在主线程：设备锁争用时应尽快失败而不是无遮罩冻结 4s。
     # CLI 不设置该变量，仍保留较宽松的默认等待。
     os.environ.setdefault("N68_DEVICE_LOCK_TIMEOUT", "1.0")
+    def restart_application() -> bool:
+        """Language changed: release the single-instance lock, start a fresh
+        process (which loads the saved language and opens the home page), then
+        quit this one.  Returns False without quitting if the new process
+        cannot be started, so the caller can show a manual-restart hint."""
+        global _GUI_LOCK
+        unlocked = False
+        if _GUI_LOCK is not None:
+            try:
+                _GUI_LOCK.unlock()
+                unlocked = True
+            except Exception:  # noqa: BLE001
+                pass
+        frozen = bool(getattr(sys, "frozen", False))
+        if frozen:
+            program = sys.executable
+            args = []
+            workdir = os.path.dirname(os.path.abspath(sys.executable))
+        else:
+            program = sys.executable
+            args = ["-m", "app"]
+            workdir = os.path.dirname(HERE)
+        try:
+            started = QProcess.startDetached(program, args, workdir)
+            if isinstance(started, tuple):
+                started = bool(started[0])
+        except Exception as exc:  # noqa: BLE001
+            logger.opt(exception=True).warning("拉起新进程失败：{}", exc)
+            started = False
+        if not started:
+            logger.error("自动重启失败，请手动重新启动 LibreLions")
+            if unlocked and _GUI_LOCK is not None:
+                try:
+                    _GUI_LOCK.tryLock(100)
+                except Exception:  # noqa: BLE001
+                    pass
+            return False
+        logger.info("语言已切换，正在重启应用")
+        QTimer.singleShot(0, app.quit)
+        return True
+
     engine = QQmlApplicationEngine()
     i18n = I18n(engine)
+    i18n.set_restart_handler(restart_application)
     engine.rootContext().setContextProperty("i18n", i18n)
     backend = Backend()
     app.aboutToQuit.connect(backend.shutdown)
