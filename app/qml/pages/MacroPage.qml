@@ -307,7 +307,7 @@ Item {
         root.refreshDirty();
         var win = root.Window.window;
         if (win && win.showToast)
-            win.showToast("列表已清空，要保存再点一下");
+            win.showToast("已清空编辑列表（未写入设备），点「保存宏」后生效");
     }
 
     function doBeginRecord() {
