@@ -1,14 +1,14 @@
 # LibreLions 交接说明（HANDOFF）
 
-> 当前版本：**v1.94**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.94，审计/路线见 AUDIT.md / ROADMAP.md。
+> 当前版本：**v1.95**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.95，审计/路线见 AUDIT.md / ROADMAP.md。
 
 ## 1. 项目与运行
 
 - 项目：Madlions NANO68（USB `373B:1064`，固件 1.10）的第三方离线本地驱动。
 - 代码：Python 3.10+ / PySide6 / PyHuskarUI QML / `n68.py` HID 核心。
 - 启动：`python run_app.py` 或 `start.bat`。
-- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.94.0")`；离线测试 59 项。
-- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.94（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.94 的修复状态）。
+- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.95.0")`；离线测试 59 项。
+- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.95（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.95 的修复状态）。
 
 ### v1.81 改动（2026-11-26，历史）
 
@@ -130,13 +130,21 @@
 - 已知限制：HusWindow 原生 WM_NCHITTEST 使标题栏空白处仍可拖动窗口（QML Overlay 拦不到原生命中），按钮点击已被拦截。
 - 纯 UI 结构/样式调整，未写入/改动设备配置；components/BusyOverlay.qml 114 行、components 9 个文件 2023 行、QML 9077 行；59 项离线测试保持全通过；版本入口 1.93.0。
 
-### 本轮 v1.94 改动（2026-11-27）
+### v1.94 改动（2026-11-27，历史）
 
 - 功能：关于页版权卡文案「Apache-2.0」改为「项目许可证：Apache License 2.0」；按钮行新增「开源许可声明」按钮，点击打开独立 LModal（tone info，标题「开源许可声明」，约 940 宽，左侧 9 个第三方项目列表、右侧只读等宽许可证全文，可滚动，单按钮「关闭」），复用统一弹窗规范与亮/暗主题。
 - 数据：backend 新增只读 Slot `licenseCatalog()`（无设备 IO），从仓库文件读取并返回 9 项：LibreLions 本项目（Apache-2.0）、PySide6/Qt for Python（LGPL-3.0，附 GPL-3.0 引用文本）、PyHuskarUI（Apache-2.0）、HuskarUI（MIT）、loguru（MIT）、colorama（BSD-3-Clause）、win32-setctime（MIT）、Python（PSF License）、LibreLions 文档（CC BY 4.0）；版本尽量用 importlib.metadata 检测，文件缺失时给提示不抛错。
 - 文件：新增 licenses/colorama-BSD-3-Clause.txt、licenses/win32-setctime-MIT.txt、licenses/Python-PSF-LICENSE.txt（licenses/ 现共 8 份文本）；THIRD_PARTY_NOTICES.md 增加 colorama 条目、补齐 win32/Python 文件引用，并注明应用内许可窗口展示这些文本。
 - 取舍：调研过网上现成 Qt/QML 许可展示组件，未找到许可兼容（MIT/Apache/BSD）且可直接嵌入、无 KDE/Silica/WebEngine 依赖的项目（最接近的 Mozilla VPN 为 MPL-2.0 且需重写其自研组件），因此采用最小实现：Qt/HuskarUI 现有组件 + 仓库许可证文本。
 - 规模：app/backend.py 3003 行（71 个 @Slot，新增 licenseCatalog）、SettingsPage.qml 534 行、QML 9249 行；59 项离线测试保持全通过；版本入口 1.94.0。
+
+### 本轮 v1.95 改动（2026-11-27）
+
+- 关于页（SettingsPage aboutCard）新增醒目声明：「本软件使用 Qt / PySide6（© The Qt Company Ltd. 及贡献者，LGPL-3.0，动态链接）。随包分发的 Qt/PySide6 共享库保持为独立可替换文件，可用接口兼容版本替换；完整许可证全文与源码获取方式见「开源许可声明」。」
+- 开源许可声明的 Qt/PySide6 条目正文前增加「合规提示（LGPL-3.0 动态链接）」块：库及其使用受 LGPL-3.0 约束、共享库独立可替换、The Qt Company Ltd. 及贡献者版权声明、LGPL-3.0+GPL-3.0 全文、Qt 许可与源码获取链接（qt.io/qt-licensing、code.qt.io）。
+- THIRD_PARTY_NOTICES.md §1 合规要点扩充：分发包需带 LICENSE/licenses/THIRD_PARTY_NOTICES；onedir 不用 onefile；应用内需有醒目声明与版权/许可/源码指引；不得加限制修改/替换 Qt 库或反向调试的条款。
+- 对应 LGPLv3 §4 的 a/b/c/d1 要点补齐应用内与分发说明（非法律意见）；其它许可条目不变；无设备 IO。
+- 规模：app/backend.py 3017 行、SettingsPage.qml 542 行、QML 9257 行；59 项离线测试保持全通过；版本入口 1.95.0。
 
 ## 2. 当前 UI 结构/约定
 
@@ -196,7 +204,7 @@
 - `app/qml/Main.qml`：窗口、侧栏、页面栈、页面切换/首页过渡、设置层、键盘测试覆盖层（testOpen/openTest/closeTest）、焦点/滚动重置；v1.89 起含统一未保存拦截 `requestGuardedNavigation` 与「配置未保存」对话框；v1.91 起弹窗统一为 LModal，v1.92 起保存并离开先 closeForWork 再执行写入；v1.93 起 BusyOverlay 不再放在 content 内（821 行）。
 - `app/qml/pages/LightingPage.qml`：灯效页（552 行）；v1.89 起含未保存保护（表单快照 dirty、`savePending`/`discardPending`、进入 `syncFromDev` 重置）。
 - `app/qml/pages/MacroPage.qml`：宏页（796 行）；v1.89 起含未保存保护（步骤快照 dirty、宏槽位切换 guard、`savePending`/`discardPending`、进入重新读取）；v1.90 起进入自动重读改用 `readMacrosQuiet()` 静默读取。
-- `app/qml/pages/SettingsPage.qml`：设置页 UI、面包屑、主题/配色控件、关于页（534 行）；v1.94 起关于页含版权卡「项目许可证：Apache License 2.0」与「开源许可声明」LModal（info tone、940 宽、左侧 9 项列表 + 右侧只读等宽全文）。
+- `app/qml/pages/SettingsPage.qml`：设置页 UI、面包屑、主题/配色控件、关于页（542 行）；v1.94 起关于页含版权卡「项目许可证：Apache License 2.0」与「开源许可声明」LModal（info tone、940 宽、左侧 9 项列表 + 右侧只读等宽全文）；v1.95 起关于卡新增 Qt/PySide6（LGPL-3.0 动态链接）醒目声明。
 - `app/qml/components/DeviceLanding.qml`：设备主页 + 右下角设置齿轮左侧 12px 的「键盘测试」入口（同一行，pill 样式不变）。
 - `app/qml/pages/TestPage.qml`：键盘测试页（923 行；固定物理布局（backend.testLayout()，无设备也可用、@FN 显示 FN）、本地按键事件捕获、按下缩放/回弹、三态与「统计」（APM 3 秒/清空）、重进清空、三行提示、面包屑/标题栏首页按钮关闭（Esc 计入按键统计），无设备通信）。
 - `app/qml/components/KeyboardView.qml`：键盘图组件（426 行）；v1.84 新增可选 `testPressed` / `testTested` 三态参数与按下缩放/回弹动画，其它页面不受影响。
@@ -208,7 +216,7 @@
 - `app/theme_bridge.py`：系统强调色/自定义强调色桥接、应用主题主色、持久化。
 - `app/ui_settings.py`：`ui-settings.json` 读写（themeMode/accentMode/customAccent）。
 - `app/main.py`：版本、启动、主题初始化、`themeBridge` context property。
-- `app/backend.py`：QML ↔ n68.py；`appVersion()`、`openLogFolder()`、主题设置槽；v1.82 起高级键绑定事务化回滚（`_adv_undo_*` / `_adv_failure_message`）、孤儿槽位 `orphanReport()` / `cleanOrphanSlots()`、restore/applyPerf 连续遮罩与阶段文案；v1.85 新增只读静态布局槽 `testLayout()`；v1.90 新增静默读取槽 `readMacrosQuiet()`；v1.94 新增只读许可目录槽 `licenseCatalog()`（无设备 IO，71 个 @Slot，3003 行）。
+- `app/backend.py`：QML ↔ n68.py；`appVersion()`、`openLogFolder()`、主题设置槽；v1.82 起高级键绑定事务化回滚（`_adv_undo_*` / `_adv_failure_message`）、孤儿槽位 `orphanReport()` / `cleanOrphanSlots()`、restore/applyPerf 连续遮罩与阶段文案；v1.85 新增只读静态布局槽 `testLayout()`；v1.90 新增静默读取槽 `readMacrosQuiet()`；v1.94 新增只读许可目录槽 `licenseCatalog()`（无设备 IO）；v1.95 在 Qt/PySide6 条目正文前生成「合规提示（LGPL-3.0 动态链接）」块（71 个 @Slot，3017 行）。
 - `licenses/`：8 份许可证文本；v1.94 新增 `colorama-BSD-3-Clause.txt`、`win32-setctime-MIT.txt`、`Python-PSF-LICENSE.txt`，与 THIRD_PARTY_NOTICES.md 及关于页许可窗口对应。
 - `n68.py`：驱动核心 + CLI；v1.82 新增纯函数 `orphan_slots()` 与子命令 `clean-orphans`（默认 dry-run），dump 增加 `schema=1`；v1.87 修复 `resolve_key()` 裸数字解析（KC 名字优先，0-9 → KC_0..KC_9，原始键码用 0x 前缀）。
 - `app/qml/pages/SettingsPage.qml` 的 `githubUrl` 目前硬编码为 `https://github.com/wmrasw/LibreLions`，发布前请和用户确认。
@@ -235,7 +243,7 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
   - 清理前的完整备份：`backups/pre-orphan-clean-20261126-202850.json`（本地材料，不入库）。
 - **残余风险（v1.83 更新）**：高级键绑定已事务化——失败自动回滚旧 keymap/槽位/travel，回滚失败还会自动清理无引用孤儿槽位；同时提供 `orphan_slots()` / `clean-orphans` / `orphanReport()` / `cleanOrphanSlots()` 供检测与清理。仍可能的残余：回滚本身也失败时只能尽力清理 + 提示重试；GUI 入口已在 v1.83 完成（高级键页检测 warning +「清理」按钮），遇到异常也可先用 `python n68.py clean-orphans` 只读检查。
 - **不要为了“校验基线”直接 restore-all / 覆盖用户设备配置**。当前设备已与 FULL-BACKUP6 一致，无还原必要；只有用户明确要求恢复时才写。
-- 本轮（v1.94）仅新增关于页许可窗口与仓库许可证文本（无设备 IO），未写入/改动设备配置；设备键位仍与 FULL-BACKUP6 一致。
+- 本轮（v1.95）仅新增 LGPL/Qt 合规标注与分发说明（无设备 IO），未写入/改动设备配置；设备键位仍与 FULL-BACKUP6 一致。
 - 设备读写仍可能被官方网页驱动/HID 工具抢占；同一时间只允许一个程序操作键盘。
 - 主题/强调色/设置页相关代码不要重新引入已撤回的“设置页自身进场动画/额外 stop 逻辑”。
 
@@ -248,7 +256,7 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
 5. 设置页截图可纳入 `--shots` 或单独生成脚本（键盘测试页已纳入 --shots）。
 6. 键盘测试页可扩展：记录按键历史、测试结果导出（当前只有实时统计，关闭页面即清空）。
 7. 语言目前只有简体中文；若要英文需补 i18n。
-8. 发布前检查：版本已统一 v1.94；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全。
+8. 发布前检查：版本已统一 v1.95；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；分发包携带 `LICENSE`、`licenses/`、`THIRD_PARTY_NOTICES.md`；二进制分发用 PyInstaller `--onedir`（不要 onefile 隐藏 Qt）；应用内关于页/「开源许可声明」窗口的 LGPL-3.0 声明可见（版权、许可证全文、源码获取方式），不得添加限制替换 Qt 库/反向调试的条款。
 
 ## 7. 新对话开场建议
 

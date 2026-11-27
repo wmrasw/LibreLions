@@ -1,4 +1,4 @@
-# LibreLions 路线图（v1.94，2026-11-27）
+# LibreLions 路线图（v1.95，2026-11-27）
 
 基于 AUDIT.md 的审计结果。原则：先保证配置不丢/不写坏，再增加功能，最后才碰固件升级。
 
@@ -36,6 +36,7 @@
 - v1.92 弹窗先关闭再执行写入：LModal 新增 closeForWork()（无动画立即关闭），「保存并离开」及 10 个会触发设备写入的确认弹窗统一改为先关闭弹窗、再 Qt.callLater 执行写入/跳转，避免与全局忙碌遮罩重叠；AdvancedPage 冗余私有项删除。
 - v1.93 忙碌遮罩覆盖标题栏：BusyOverlay 改为 Overlay 层 T.Popup（覆盖整个窗口含自绘标题栏 + 全屏 MouseArea），忙碌期间拦截标题栏/窗口按钮 QML 点击；Main 去掉 anchors.fill/z，行为/颜色/文案不变；已知原生 WM_NCHITTEST 使标题栏空白处仍可拖动窗口。
 - v1.94 关于页开源许可声明窗口：版权卡改「项目许可证：Apache License 2.0」，新增「开源许可声明」LModal（info tone、940 宽、左侧 9 个第三方项目 + 右侧只读等宽全文、可滚动、单按钮关闭）；backend 新增只读 licenseCatalog()（无设备 IO）；新增 colorama/win32-setctime/Python 三份许可证文本并更新 THIRD_PARTY_NOTICES。
+- v1.95 LGPL 动态链接合规标注：关于页新增 Qt/PySide6（LGPL-3.0 动态链接）醒目声明，许可窗口 Qt 条目增加「合规提示」块（版权/可替换库/LGPL+GPL 全文/源码链接），THIRD_PARTY_NOTICES §1 补充分发要点（携带许可证文件、onedir、in-app 声明、不得限制替换/反向调试），按 LGPLv3 §4 a/b/c/d1 对齐。
 - 59 项离线测试全通过。
 
 ## P1：下一步优先做
@@ -49,7 +50,7 @@
 | P1-4 | HID I/O 移后台线程 | 备份/恢复/轮询率切换时 UI 不冻结；错误回传主线程 | L |
 | P1-5 | 打包与 CI | 暂缓：用户明确暂不考虑发布打包；将来发布再评估 PyInstaller onedir + CI | 暂缓 |
 | P1-6 | 亮色模式逐页回归 | 部分完成：v1.82 已修硬编码色与 warning token（亮暗成对）；设备选择页 + 9 配置页亮色/暗色截图回归未做 | S/M |
-| P1-7 | 文档同步 | 已完成（v1.81，v1.82/v1.83/v1.84/v1.85/v1.86/v1.87/v1.88/v1.89/v1.90/v1.91/v1.92/v1.93/v1.94 再次同步）：PROJECT/REVIEW/AUDIT/README/HANDOFF/ROADMAP 的页数、行数、版本一致 | 已完成 |
+| P1-7 | 文档同步 | 已完成（v1.81，v1.82/v1.83/v1.84/v1.85/v1.86/v1.87/v1.88/v1.89/v1.90/v1.91/v1.92/v1.93/v1.94/v1.95 再次同步）：PROJECT/REVIEW/AUDIT/README/HANDOFF/ROADMAP 的页数、行数、版本一致 | 已完成 |
 | P1-8 | 高级键写入事务化 + 孤儿槽位清理 | 已完成（v1.82 后端 + v1.83 GUI）：失败自动回滚、孤儿槽位检测/清理、高级键页检测 warning +「清理」按钮；离线测试覆盖 | 已完成 |
 
 ## P2：之后考虑
