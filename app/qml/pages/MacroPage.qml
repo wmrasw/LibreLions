@@ -658,14 +658,18 @@ Item {
                             }
 
                             HusSelect {
+                                objectName: "macroDirSelect"
                                 Layout.preferredWidth: root.colDir
                                 enabled: !root.recording
                                 model: root.dirOptions
                                 currentIndex: modelData.down ? 0 : 1
+                                // 每一步必须有按下/抬起方向，清除会产生无方向的步骤。
+                                clearEnabled: false
                                 onActivated: (i) => root.updateStep(index, "down", i === 0)
                             }
 
                             HusSelect {
+                                objectName: "macroKeySelect"
                                 Layout.preferredWidth: root.colKey
                                 enabled: !root.recording
                                 placeholderText: "请选择按键"

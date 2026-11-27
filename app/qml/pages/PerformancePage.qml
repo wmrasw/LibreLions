@@ -64,6 +64,8 @@ Item {
                             width: (perfSelectRow.width - perfSelectRow.spacing) / 2
                             model: root.rateOptions
                             currentIndex: root.rateIndex
+                            // 轮询率是固定枚举，必须选一项后「应用」；清除只会留下空显示和过期的 rateIndex。
+                            clearEnabled: false
                             onActivated: (index) => root.rateIndex = index
                         }
                         HusSelect {
@@ -72,6 +74,8 @@ Item {
                             width: (perfSelectRow.width - perfSelectRow.spacing) / 2
                             model: root.debOptions
                             currentIndex: root.debIndex
+                            // 防抖等级同样是固定枚举，界面始终要显示当前档位，无空状态。
+                            clearEnabled: false
                             onActivated: (index) => root.debIndex = index
                         }
                     }

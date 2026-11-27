@@ -664,9 +664,12 @@ Item {
                     }
                     HusSelect {
                         id: shaftSelect
+                        objectName: "shaftSelect"
                         Layout.fillWidth: true
                         model: root.shaftOptions
                         currentIndex: root.shaftIndex()
+                        // 轴体是每键必有的固定型号（写设备时按 fShaft 写入），不存在「未选择」状态。
+                        clearEnabled: false
                         onActivated: (index) => {
                             if (index >= 0 && index < root.shaftOptions.length) {
                                 var info = root.shaftOptions[index];

@@ -295,16 +295,34 @@ Item {
         macroNumber = 1;
     }
 
+    // 用户点选或清除后，HusSelect.currentIndex 上原有的绑定会被断开；
+    // 切换按键 / 重新读取绑定（refreshSelected）时用命令式回写，保证下拉框始终显示页面状态。
+    // 回写与 onCurrentIndexChanged 的守卫配合，不会反向触发保存或死循环。
+    function syncFormSelects() {
+        if (mtTapSelect && mtTapSelect.currentIndex !== mtTapIndex)
+            mtTapSelect.currentIndex = mtTapIndex;
+        if (mtHoldSelect && mtHoldSelect.currentIndex !== mtHoldIndex)
+            mtHoldSelect.currentIndex = mtHoldIndex;
+        if (tglSelect && tglSelect.currentIndex !== tglIndex)
+            tglSelect.currentIndex = tglIndex;
+        var dksSelects = [dksAction0, dksAction1, dksAction2, dksAction3];
+        var dksIndices = [dksA1, dksA2, dksA3, dksA4];
+        for (var i = 0; i < dksSelects.length; ++i) {
+            if (dksSelects[i] && dksSelects[i].currentIndex !== dksIndices[i])
+                dksSelects[i].currentIndex = dksIndices[i];
+        }
+    }
+
     function refreshSelected() {
         if (selectedIdx < 0) {
             selectedItem = null;
             resetForm();
+            syncFormSelects();
             return;
         }
         selectedItem = findLayoutEntry(selectedIdx);
         resetForm();
         var b = currentBinding();
-        // 点击普通键时保留当前选择的绑定类型；只有该键已有高级键绑定时才跟随切换
         if (b.kind !== "key")
             bindType = kindToBindType(b.kind);
         if (bindTypeSelect)
@@ -345,6 +363,7 @@ Item {
         } else if (b.kind === "macro") {
             macroNumber = b.number;
         }
+        syncFormSelects();
     }
 
     function onKeyClicked(idx) {
@@ -743,6 +762,8 @@ Item {
                         visible: root.selectedItem !== null
                         model: root.bindTypes
                         currentIndex: root.bindType
+                        // 高级键必须属于 7 种绑定类型之一，类型决定下方表单；清除会造成「无类型」的模糊状态。
+                        clearEnabled: false
                         onActivated: (index) => root.bindType = index
                     }
 
@@ -771,7 +792,7 @@ Item {
                         rowSpacing: 8
                         visible: root.selectedItem !== null && root.bindType === 0
                         HusText { text: "单击"; color: HusTheme.Primary.colorTextSecondary }
-                        HusSelect { objectName: "mtTapSelect"
+                        HusSelect { id: mtTapSelect; objectName: "mtTapSelect"
                             Layout.fillWidth: true
                             placeholderText: "请选择按键"
                             model: root.generalOptions
@@ -780,7 +801,7 @@ Item {
                             onActivated: (index) => root.mtTapIndex = index
                         }
                         HusText { text: "按住"; color: HusTheme.Primary.colorTextSecondary }
-                        HusSelect { objectName: "mtHoldSelect"
+                        HusSelect { id: mtHoldSelect; objectName: "mtHoldSelect"
                             Layout.fillWidth: true
                             placeholderText: "请选择按键"
                             model: root.generalOptions
@@ -841,10 +862,10 @@ Item {
                             Layout.fillWidth: true
                             spacing: 6
                             HusText { text: "动作"; color: HusTheme.Primary.colorTextTertiary; Layout.preferredWidth: 32 }
-                            HusSelect { objectName: "dksAction0"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA1; onCurrentIndexChanged: if (currentIndex !== root.dksA1) root.dksA1 = currentIndex; onActivated: (index) => root.dksA1 = index }
-                            HusSelect { objectName: "dksAction1"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA2; onCurrentIndexChanged: if (currentIndex !== root.dksA2) root.dksA2 = currentIndex; onActivated: (index) => root.dksA2 = index }
-                            HusSelect { objectName: "dksAction2"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA3; onCurrentIndexChanged: if (currentIndex !== root.dksA3) root.dksA3 = currentIndex; onActivated: (index) => root.dksA3 = index }
-                            HusSelect { objectName: "dksAction3"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA4; onCurrentIndexChanged: if (currentIndex !== root.dksA4) root.dksA4 = currentIndex; onActivated: (index) => root.dksA4 = index }
+                            HusSelect { id: dksAction0; objectName: "dksAction0"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA1; onCurrentIndexChanged: if (currentIndex !== root.dksA1) root.dksA1 = currentIndex; onActivated: (index) => root.dksA1 = index }
+                            HusSelect { id: dksAction1; objectName: "dksAction1"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA2; onCurrentIndexChanged: if (currentIndex !== root.dksA2) root.dksA2 = currentIndex; onActivated: (index) => root.dksA2 = index }
+                            HusSelect { id: dksAction2; objectName: "dksAction2"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA3; onCurrentIndexChanged: if (currentIndex !== root.dksA3) root.dksA3 = currentIndex; onActivated: (index) => root.dksA3 = index }
+                            HusSelect { id: dksAction3; objectName: "dksAction3"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA4; onCurrentIndexChanged: if (currentIndex !== root.dksA4) root.dksA4 = currentIndex; onActivated: (index) => root.dksA4 = index }
                         }
 
                         
@@ -1013,6 +1034,8 @@ Item {
                         visible: root.selectedItem !== null && root.bindType === 2
                         HusText { text: "切换目标"; color: HusTheme.Primary.colorTextSecondary }
                         HusSelect {
+                            id: tglSelect
+                            objectName: "tglSelect"
                             Layout.fillWidth: true
                             placeholderText: "请选择按键"
                             model: root.generalOptions
@@ -1055,6 +1078,8 @@ Item {
                             Layout.fillWidth: true
                             visible: root.bindType === 5
                             model: root.socdModes
+                            // SOCD 必须从 4 种模式里选一种（默认第 1 种），没有可清除的空状态。
+                            clearEnabled: false
                             onActivated: (index) => root.socdModeIndex = index
                         }
                     }
@@ -1066,6 +1091,7 @@ Item {
                         visible: root.selectedItem !== null && root.bindType === 6
                         HusText { text: "宏编号"; color: HusTheme.Primary.colorTextSecondary }
                         HusSelect {
+                            objectName: "macroNumberSelect"
                             Layout.fillWidth: true
                             model: [
                                 { "label": "M1" }, { "label": "M2" }, { "label": "M3" },
@@ -1074,6 +1100,8 @@ Item {
                                 { "label": "M10" }
                             ]
                             currentIndex: root.macroNumber - 1
+                            // 宏编号固定为 M1–M10，写入时必须有一个有效编号，无空状态。
+                            clearEnabled: false
                             onActivated: (index) => root.macroNumber = index + 1
                         }
                     }

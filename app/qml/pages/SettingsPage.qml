@@ -13,6 +13,35 @@ Item {
     property var sectionNames: ["界面设置", "关于 LibreLions"]
     readonly property string githubUrl: "https://github.com/wmrasw/LibreLions"
 
+    // 界面设置的分段选择器与外部状态双向同步：
+    // themeModeIndex 跟随 HusTheme.darkMode（0=浅色 1=深色 2=跟随系统，与 HusTheme.DarkMode 枚举一致），
+    // accentModeIndex 跟随 themeBridge.accentMode（0=跟随系统 1=自定义）。
+    // HusSegmented.currentIndex 是内部 ListView.currentIndex 的别名，用户点击会断开其绑定，
+    // 因此外部状态变化（标题栏主题按钮、系统配色、其它入口）统一由 onXxxChanged 命令式回写；
+    // 用户点击只在选中值真正变化时保存一次，避免双向同步互相触发造成重复保存。
+    readonly property int themeModeIndex: HusTheme.darkMode
+    readonly property int accentModeIndex: themeBridge.accentMode === "custom" ? 1 : 0
+
+    onThemeModeIndexChanged: {
+        if (themeSegmented && themeSegmented.currentIndex !== themeModeIndex)
+            themeSegmented.currentIndex = themeModeIndex;
+    }
+    onAccentModeIndexChanged: {
+        if (accentSegmented && accentSegmented.currentIndex !== accentModeIndex)
+            accentSegmented.currentIndex = accentModeIndex;
+    }
+
+    function applyThemeMode(index) {
+        if (index < 0 || index > 2)
+            return;
+        HusTheme.darkMode = index;
+        backend.saveThemeMode(index);
+    }
+
+    function applyAccentMode(index) {
+        themeBridge.setAccentMode(index === 1 ? "custom" : "system");
+    }
+
     onSectionChanged: {
         if (visible) {
             settingsFlick.opacity = 0;
@@ -205,9 +234,12 @@ Item {
                                     color: HusTheme.Primary.colorTextSecondary
                                 }
                                 HusSelect {
+                                    objectName: "languageSelect"
                                     Layout.preferredWidth: 260
                                     model: [{ "label": "简体中文" }]
                                     currentIndex: 0
+                                    // 语言只有「简体中文」一个固定选项，始终有值，没有可清除的空状态。
+                                    clearEnabled: false
                                 }
                             }
 
@@ -219,23 +251,25 @@ Item {
                                     text: "主题"
                                     color: HusTheme.Primary.colorTextSecondary
                                 }
-                                HusButton {
+                                HusSegmented {
+                                    id: themeSegmented
+                                    objectName: "themeSegmented"
+                                    Layout.preferredWidth: 330
+                                    Layout.alignment: Qt.AlignVCenter
                                     focusPolicy: Qt.NoFocus
-                                    text: "浅色"
-                                    type: HusTheme.darkMode === 0 ? HusButton.Type_Primary : HusButton.Type_Default
-                                    onClicked: { HusTheme.darkMode = 0; backend.saveThemeMode(0); }
-                                }
-                                HusButton {
-                                    focusPolicy: Qt.NoFocus
-                                    text: "深色"
-                                    type: HusTheme.darkMode === 1 ? HusButton.Type_Primary : HusButton.Type_Default
-                                    onClicked: { HusTheme.darkMode = 1; backend.saveThemeMode(1); }
-                                }
-                                HusButton {
-                                    focusPolicy: Qt.NoFocus
-                                    text: "跟随系统"
-                                    type: HusTheme.darkMode === 2 ? HusButton.Type_Primary : HusButton.Type_Default
-                                    onClicked: { HusTheme.darkMode = 2; backend.saveThemeMode(2); }
+                                    // 每段等宽铺满控件，避免整段点击区域只包裹文字。
+                                    block: true
+                                    options: [
+                                        { "label": "浅色", "value": 0 },
+                                        { "label": "深色", "value": 1 },
+                                        { "label": "跟随系统", "value": 2 }
+                                    ]
+                                    currentIndex: root.themeModeIndex
+                                    onCurrentIndexChanged: {
+                                        if (currentIndex === root.themeModeIndex)
+                                            return;
+                                        root.applyThemeMode(currentIndex);
+                                    }
                                 }
                             }
 
@@ -247,20 +281,29 @@ Item {
                                     text: "配色"
                                     color: HusTheme.Primary.colorTextSecondary
                                 }
-                                HusButton {
+                                HusSegmented {
+                                    id: accentSegmented
+                                    objectName: "accentSegmented"
+                                    Layout.preferredWidth: 240
+                                    Layout.alignment: Qt.AlignVCenter
                                     focusPolicy: Qt.NoFocus
-                                    text: "跟随系统"
-                                    type: themeBridge.accentMode === "system" ? HusButton.Type_Primary : HusButton.Type_Default
-                                    onClicked: themeBridge.setAccentMode("system")
-                                }
-                                HusButton {
-                                    focusPolicy: Qt.NoFocus
-                                    text: "自定义"
-                                    type: themeBridge.accentMode === "custom" ? HusButton.Type_Primary : HusButton.Type_Default
-                                    onClicked: themeBridge.setAccentMode("custom")
+                                    // 每段等宽铺满控件，避免整段点击区域只包裹文字。
+                                    block: true
+                                    options: [
+                                        { "label": "跟随系统", "value": "system" },
+                                        { "label": "自定义", "value": "custom" }
+                                    ]
+                                    currentIndex: root.accentModeIndex
+                                    onCurrentIndexChanged: {
+                                        if (currentIndex === root.accentModeIndex)
+                                            return;
+                                        root.applyAccentMode(currentIndex);
+                                    }
                                 }
                                 LColorPicker {
                                     id: accentPicker
+                                    objectName: "accentPicker"
+                                    Layout.alignment: Qt.AlignVCenter
                                     enabled: themeBridge.accentMode === "custom"
                                     value: themeBridge.customAccent
                                     alphaEnabled: false
