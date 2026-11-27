@@ -815,7 +815,6 @@ HusWindow {
 
     BusyOverlay {
         objectName: "busyOverlay"
-        anchors.fill: parent
         forceVisible: window.initialLoading
         textOverride: window.initialLoading ? "正在读取设备配置…" : ""
     }
