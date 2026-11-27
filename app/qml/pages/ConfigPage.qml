@@ -13,6 +13,10 @@ Item {
     property string pendingId: ""
     property string pendingName: ""
     property bool onboardVisible: false
+    // 恢复出厂是危险操作：强调色固定红色，不跟随主题强调色。
+    readonly property color factoryRed: "#E5484D"
+    readonly property color factoryRedHover: "#F06A6A"
+    readonly property color factoryRedActive: "#C93C42"
 
     function reload() {
         profiles = backend.profileList();
@@ -401,14 +405,15 @@ Item {
         Rectangle {
             objectName: "factoryResetCard"
             Layout.fillWidth: true
-            implicitHeight: dangerCol.implicitHeight + 28
+            implicitHeight: factoryCol.implicitHeight + 28
             radius: 8
-            color: HusTheme.Primary.colorFillQuaternary
+            // 普通卡片底色（亮色纯白、暗色容器色），不要危险操作的灰底。
+            color: HusTheme.isDark ? HusTheme.Primary.colorBgContainer : "#ffffff"
             border.color: HusTheme.Primary.colorBorder
             border.width: 1
 
             ColumnLayout {
-                id: dangerCol
+                id: factoryCol
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
@@ -416,14 +421,14 @@ Item {
                 spacing: 8
 
                 HusText {
-                    text: "危险操作"
+                    text: "恢复出厂"
                     font.bold: true
                     font.pixelSize: 13
-                    color: HusTheme.Primary.colorError
+                    color: HusTheme.Primary.colorTextPrimary
                 }
                 HusText {
                     Layout.fillWidth: true
-                    text: "恢复出厂设置会清空键盘全部配置（键位、灯效、宏、性能、高级键等），并可能清除校准数据；操作不可撤销。执行前会自动保存一份完整配置备份到本机。"
+                    text: "恢复出厂会清空键盘全部配置（键位、灯效、宏、性能、高级键等），并清除校准数据；操作不可撤销。执行前会自动保存一份完整配置备份到本机。"
                     color: HusTheme.Primary.colorTextTertiary
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
@@ -431,10 +436,16 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     HusButton {
+                        id: factoryResetButton
                         objectName: "factoryResetButton"
                         focusPolicy: Qt.NoFocus
-                        text: "恢复出厂设置"
+                        text: "恢复出厂"
+                        type: HusButton.Type_Primary
                         enabled: root.dev.ok
+                        colorText: "#ffffff"
+                        colorBg: factoryResetButton.active ? root.factoryRedActive
+                                 : (factoryResetButton.hovered ? root.factoryRedHover : root.factoryRed)
+                        borderBg: HusBorder { color: "transparent" }
                         onClicked: factoryResetDialog.open()
                     }
                     Item { Layout.fillWidth: true }
@@ -561,15 +572,85 @@ Item {
         objectName: "factoryResetDialog"
         modal: true
         tone: "danger"
+        colorIcon: root.factoryRed
         title: "恢复出厂设置"
-        description: "将清空键盘全部配置（键位、灯效、宏、性能、高级键等），并可能清除校准数据；操作不可撤销。确定继续？"
-        confirmText: "恢复出厂设置"
-        cancelText: "取消"
-        onConfirm: {
-            root.dismissForWork(factoryResetDialog);
-            Qt.callLater(function() { root.doFactoryReset(); });
+        description: "将清空键盘全部配置（键位、灯效、宏、性能、高级键等），并清除校准数据；操作不可撤销。继续？"
+
+        footerDelegate: Item {
+            height: factoryResetFooter.height
+
+            Row {
+                id: factoryResetFooter
+                anchors.right: parent.right
+                spacing: 10
+
+                HusButton {
+                    objectName: "factoryResetCancelButton"
+                    focusPolicy: Qt.NoFocus
+                    text: "取消"
+                    type: HusButton.Type_Default
+                    onClicked: factoryResetDialog.close()
+                }
+                HusButton {
+                    id: factoryResetContinueButton
+                    objectName: "factoryResetContinueButton"
+                    focusPolicy: Qt.NoFocus
+                    text: "继续"
+                    type: HusButton.Type_Primary
+                    colorText: "#ffffff"
+                    colorBg: factoryResetContinueButton.active ? root.factoryRedActive
+                             : (factoryResetContinueButton.hovered ? root.factoryRedHover : root.factoryRed)
+                    borderBg: HusBorder { color: "transparent" }
+                    onClicked: {
+                        root.dismissForWork(factoryResetDialog);
+                        Qt.callLater(function() { finalFactoryResetDialog.open(); });
+                    }
+                }
+            }
         }
-        onCancel: close()
+    }
+
+    LModal {
+        id: finalFactoryResetDialog
+        objectName: "finalFactoryResetDialog"
+        modal: true
+        tone: "danger"
+        colorIcon: root.factoryRed
+        title: "二次确认"
+        description: "清空之后，校准数据不可从备份中应用，是否真的要恢复出厂？"
+
+        footerDelegate: Item {
+            height: finalResetFooter.height
+
+            Row {
+                id: finalResetFooter
+                anchors.right: parent.right
+                spacing: 10
+
+                HusButton {
+                    objectName: "finalFactoryResetCancelButton"
+                    focusPolicy: Qt.NoFocus
+                    text: "取消"
+                    type: HusButton.Type_Default
+                    onClicked: finalFactoryResetDialog.close()
+                }
+                HusButton {
+                    id: finalFactoryResetConfirmButton
+                    objectName: "finalFactoryResetConfirmButton"
+                    focusPolicy: Qt.NoFocus
+                    text: "确认恢复"
+                    type: HusButton.Type_Primary
+                    colorText: "#ffffff"
+                    colorBg: finalFactoryResetConfirmButton.active ? root.factoryRedActive
+                             : (finalFactoryResetConfirmButton.hovered ? root.factoryRedHover : root.factoryRed)
+                    borderBg: HusBorder { color: "transparent" }
+                    onClicked: {
+                        root.dismissForWork(finalFactoryResetDialog);
+                        Qt.callLater(function() { root.doFactoryReset(); });
+                    }
+                }
+            }
+        }
     }
 
     FileDialog {
