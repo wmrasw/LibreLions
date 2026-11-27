@@ -2941,14 +2941,18 @@ class Backend(QObject):
         # LGPL-3.0 §4(a)(c)：执行期显示版权信息时需给出库的版权声明与许可证指引；
         # 同时说明动态链接/可替换库机制（§4(d)(1)），便于分发时满足 LGPL 义务。
         qt_text = (
-            "合规提示（LGPL-3.0 动态链接）\n"
+            "合规提示（PySide6 三选一许可；本项目选择 LGPL-3.0 动态链接）\n"
             "------------------------------------------------------------\n"
-            "本项目以动态链接方式使用 PySide6 / Qt for Python（LGPL-3.0）：\n"
+            "PySide6 / shiboken6 自身提供三种开源许可选项（另可选 Qt 商业许可）：\n"
+            "  · GNU Lesser General Public License v3.0（LGPL-3.0-only）\n"
+            "  · GNU General Public License v2.0（GPL-2.0-only）\n"
+            "  · GNU General Public License v3.0（GPL-3.0-only）\n"
+            "本项目的选择：按 LGPL-3.0 使用 PySide6 / shiboken6，并以动态链接方式使用 Qt 库。\n"
             "· 本软件使用了 Qt / PySide6 库，这些库及其使用受 GNU LGPL-3.0 约束。\n"
             "· 随包分发的 Qt / PySide6 共享库为独立、可替换文件；你可以用接口兼容的修改版本替换它们。\n"
             "· Qt / PySide6 的版权归 The Qt Company Ltd. 及贡献者所有\n"
             "  （Copyright (C) The Qt Company Ltd. and other contributors）。\n"
-            "· 许可证全文：下方 LGPL-3.0 全文，以及其引用的 GPL-3.0 全文。\n"
+            "· 许可证全文：下方依次为 LGPL-3.0、GPL-3.0、GPL-2.0 全文。\n"
             "· Qt 许可说明与源码获取：https://www.qt.io/qt-licensing 、https://code.qt.io/\n\n"
             "============================================================\n\n"
         )
@@ -2959,11 +2963,18 @@ class Backend(QObject):
             "以下为 GPL-3.0 全文（仓库文件 licenses/GPL-3.0.txt）。\n\n"
             + "=" * 72 + "\n\n" + _license_text("licenses/GPL-3.0.txt")
         )
+        qt_text += (
+            "\n\n" + "=" * 72 + "\n\n"
+            "说明：PySide6 / shiboken6 亦提供 GPL-2.0 许可选项（本项目未选用），"
+            "以下为 GPL-2.0 全文（仓库文件 licenses/GPL-2.0.txt）。\n\n"
+            + "=" * 72 + "\n\n" + _license_text("licenses/GPL-2.0.txt")
+        )
         specs = [
             ("librelions", "LibreLions（本项目）", project_version, "Apache-2.0",
              "https://github.com/wmrasw/LibreLions", "LICENSE"),
             ("qt", "PySide6 / Qt for Python", _dist_version("PySide6-Essentials", "PySide6"),
-             "LGPL-3.0", "https://www.qt.io/qt-for-python", "licenses/LGPL-3.0.txt"),
+             "LGPL-3.0 / GPL-2.0 / GPL-3.0（选 LGPL-3.0）",
+             "https://www.qt.io/qt-for-python", "licenses/LGPL-3.0.txt"),
             ("pyhuskarui", "PyHuskarUI", _dist_version("pyhuskarui", "PyHuskarUI"),
              "Apache-2.0", "https://github.com/mengps/PyHuskarUI",
              "licenses/PyHuskarUI-Apache-2.0.txt"),

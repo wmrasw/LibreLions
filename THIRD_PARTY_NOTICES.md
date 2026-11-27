@@ -12,13 +12,18 @@ LibreLions 代码以 **Apache License 2.0** 发布（见 `LICENSE`）。
 ## 1. PySide6 / Qt for Python — LGPL-3.0
 
 - 包：`PySide6-Essentials`、`shiboken6`
-- 许可证：GNU Lesser General Public License v3.0（`licenses/LGPL-3.0.txt`，并参考 `licenses/GPL-3.0.txt`）
+- 许可证：PySide6 / shiboken6 自身提供三种开源许可选项（另有 Qt 商业许可）：
+  - GNU Lesser General Public License v3.0（LGPL-3.0-only）
+  - GNU General Public License v2.0（GPL-2.0-only）
+  - GNU General Public License v3.0（GPL-3.0-only）
+
+  **本项目选择 LGPL-3.0**，Qt 库也按 LGPL-3.0 使用。随附许可证全文：`licenses/LGPL-3.0.txt`、`licenses/GPL-3.0.txt`、`licenses/GPL-2.0.txt`。
 - 使用的 Qt 模块：QtCore、QtGui、QtQml、QtQuick、QtQuickControls2、QtQuickTemplates2、QtQuickLayouts、QtSvg（均为 LGPLv3）
 - 未使用 GPL-only 模块（如 QtCharts、QtDataVisualization、QtWebEngine），未静态链接 Qt。
 
 **合规要点（二进制分发时）**：
 
-1. 以动态链接方式使用 PySide6/Qt，保持库文件（.pyd/.dll）为独立、可替换文件；用户可以用接口兼容的修改版本替换；
+1. 以动态链接方式使用 PySide6/Qt（本项目在三选一许可中选择 LGPL-3.0），保持库文件（.pyd/.dll）为独立、可替换文件；用户可以用接口兼容的修改版本替换；
 2. 分发包中附带 `LICENSE`、LGPLv3（及所引用的 GPLv3）许可证文本、本声明文件（`THIRD_PARTY_NOTICES.md`）与 `licenses/` 目录；
 3. 使用可替换库文件的目录布局（例如 PyInstaller `--onedir`），不要用隐藏 Qt 库的单文件（onefile）打包；
 4. 应用内需有醒目声明：本软件使用 Qt / PySide6，库及其使用受 LGPL-3.0 约束，并给出许可证与源码获取方式。当前在「软件设置 → 关于 LibreLions」（关于卡与「开源许可声明」窗口）中展示，含：

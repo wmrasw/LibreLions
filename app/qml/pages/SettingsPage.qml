@@ -338,7 +338,7 @@ Item {
 
                             HusText {
                                 Layout.fillWidth: true
-                                text: "本软件使用 Qt / PySide6（© The Qt Company Ltd. 及贡献者，LGPL-3.0，动态链接）。随包分发的 Qt/PySide6 共享库保持为独立可替换文件，可用接口兼容版本替换；完整许可证全文与源码获取方式见「开源许可声明」。"
+                                text: "本软件使用 Qt / PySide6（© The Qt Company Ltd. 及贡献者）。PySide6 / shiboken6 提供 LGPL-3.0、GPL-2.0、GPL-3.0 三种开源许可选项，本项目选择 LGPL-3.0 并按动态链接方式使用；Qt 库按 LGPL-3.0 使用。随包分发的 Qt/PySide6 共享库保持为独立可替换文件，可用接口兼容版本替换；完整许可证全文与源码获取方式见「开源许可声明」。"
                                 color: HusTheme.Primary.colorTextQuaternary
                                 font.pixelSize: 11
                                 wrapMode: Text.WordWrap
