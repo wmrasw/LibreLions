@@ -286,7 +286,13 @@ Item {
         description: "将把当前键恢复为出厂默认键值，确定继续？"
         confirmText: "恢复"
         cancelText: "取消"
-        onConfirm: { backend.resetKey(root.currentLayer, root.selectedIdx); close(); }
+        onConfirm: {
+            // 捕获当前目标，避免关闭弹窗后再读取选择状态。
+            var layer = root.currentLayer;
+            var idx = root.selectedIdx;
+            resetKeyConfirm.closeForWork();
+            Qt.callLater(function() { backend.resetKey(layer, idx); });
+        }
         onCancel: close()
     }
 
@@ -298,7 +304,10 @@ Item {
         description: "「长按恢复出厂」会清空键盘配置，仅建议在明确需要时绑定。确定继续？"
         confirmText: "仍然绑定"
         cancelText: "取消"
-        onConfirm: { root.doApplyRemap(); close(); }
+        onConfirm: {
+            factoryBindConfirm.closeForWork();
+            Qt.callLater(function() { root.doApplyRemap(); });
+        }
         onCancel: close()
     }
 }

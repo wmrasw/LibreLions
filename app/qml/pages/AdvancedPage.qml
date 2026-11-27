@@ -537,13 +537,6 @@ Item {
         orphanTotal = orphanMtCount + orphanTglCount + orphanDskCount;
     }
 
-    function dismissForWork(dialog) {
-        var was = dialog.animationEnabled;
-        dialog.animationEnabled = false;
-        dialog.close();
-        dialog.animationEnabled = was;
-    }
-
     function performOrphanClean() {
         if (orphanCleaning) return;
         orphanCleaning = true;
@@ -1137,7 +1130,10 @@ Item {
         description: root.conflictText() + " 确定继续？"
         confirmText: "解除并应用"
         cancelText: "取消"
-        onConfirm: { root.doApplyBinding(); close(); }
+        onConfirm: {
+            conflictConfirm.closeForWork();
+            Qt.callLater(function() { root.doApplyBinding(); });
+        }
         onCancel: close()
     }
 
@@ -1160,7 +1156,7 @@ Item {
         confirmText: "清理"
         cancelText: "取消"
         onConfirm: {
-            root.dismissForWork(orphanCleanConfirm);
+            orphanCleanConfirm.closeForWork();
             Qt.callLater(function() { root.performOrphanClean(); });
         }
         onCancel: close()

@@ -39,6 +39,16 @@ HusModal {
     property string extraObjectName: ""
     property string confirmObjectName: ""
 
+    // 立即关闭（无动画），用于「确认后要立刻开始设备 I/O」的弹窗：
+    // 关闭动画若与全局忙碌遮罩同时出现会重叠。用法：
+    //   onConfirm: { dialog.closeForWork(); Qt.callLater(function() { ...写入... }); }
+    function closeForWork() {
+        var was = animationEnabled;
+        animationEnabled = false;
+        close();
+        animationEnabled = was;
+    }
+
     // ---- 图标规则（显式覆盖 HusModal 的默认 iconSource/colorIcon）----
     iconSource: control.tone === "info" ? HusIcon.InfoCircleFilled
               : control.tone === "warning" ? HusIcon.ExclamationCircleFilled

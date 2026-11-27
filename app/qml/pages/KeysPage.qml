@@ -801,7 +801,10 @@ Item {
         description: "将把当前触发/RT 参数写入 " + root.selectedIndices.length + " 个按键，继续？"
         confirmText: "写入"
         cancelText: "取消"
-        onConfirm: { root.writeTravel(); close(); }
+        onConfirm: {
+            multiTravelConfirm.closeForWork();
+            Qt.callLater(function() { root.writeTravel(); });
+        }
         onCancel: close()
     }
 
@@ -813,7 +816,10 @@ Item {
         description: "将把当前行程 " + root.fAct.toFixed(2) + " mm 写入全部物理按键，继续？"
         confirmText: "写入全部"
         cancelText: "取消"
-        onConfirm: { root.doApplyTravelAll(); close(); }
+        onConfirm: {
+            allTravelConfirm.closeForWork();
+            Qt.callLater(function() { root.doApplyTravelAll(); });
+        }
         onCancel: close()
     }
 
@@ -826,7 +832,10 @@ Item {
                      + root.fRdz.toFixed(2) + " mm）写入全部物理按键，继续？"
         confirmText: "写入全部"
         cancelText: "取消"
-        onConfirm: { root.doApplyDeadzoneAll(); close(); }
+        onConfirm: {
+            allDeadzoneConfirm.closeForWork();
+            Qt.callLater(function() { root.doApplyDeadzoneAll(); });
+        }
         onCancel: close()
     }
 
@@ -840,7 +849,10 @@ Item {
                      + " mm）写入全部物理按键，继续？"
         confirmText: "写入全部"
         cancelText: "取消"
-        onConfirm: { root.doApplyRtAll(); close(); }
+        onConfirm: {
+            allRtConfirm.closeForWork();
+            Qt.callLater(function() { root.doApplyRtAll(); });
+        }
         onCancel: close()
     }
 }

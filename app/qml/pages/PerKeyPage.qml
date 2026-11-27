@@ -351,7 +351,10 @@ Item {
                      : "将把当前颜色写入全部物理按键，继续？"
         confirmText: "写入全部"
         cancelText: "取消"
-        onConfirm: { root.doBulk(); close(); }
+        onConfirm: {
+            bulkConfirm.closeForWork();
+            Qt.callLater(function() { root.doBulk(); });
+        }
         onCancel: close()
     }
 }

@@ -197,22 +197,26 @@ HusWindow {
         var action = window.pendingNavigationAction;
         window.pendingNavigationAction = null;
         var page = window.activeUnsavedPage();
-        var ok = false;
         window.savingGuard = true;
-        try {
-            if (page && page.savePending)
-                ok = page.savePending() === true;
-        } finally {
-            window.savingGuard = false;
-        }
-        unsavedDialog.close();
-        if (ok) {
-            if (action)
-                Qt.callLater(action);
-        } else if (!backend.message || backend.message.length === 0) {
-            // 具体失败原因由 backend.message 的现有 toast 展示。
-            window.showToast("写入失败，配置未保存");
-        }
+        // 先立即关闭弹窗（无动画）再让出事件循环开始写入：
+        // 否则「正在保存」全局忙碌遮罩会与弹窗同屏重叠。
+        unsavedDialog.closeForWork();
+        Qt.callLater(function() {
+            var ok = false;
+            try {
+                if (page && page.savePending)
+                    ok = page.savePending() === true;
+            } finally {
+                window.savingGuard = false;
+            }
+            if (ok) {
+                if (action)
+                    Qt.callLater(action);
+            } else if (!backend.message || backend.message.length === 0) {
+                // 具体失败原因由 backend.message 的现有 toast 展示。
+                window.showToast("写入失败，配置未保存");
+            }
+        });
     }
 
     function openDeviceRename() {

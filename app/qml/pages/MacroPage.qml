@@ -787,7 +787,10 @@ Item {
         description: "录制会清空当前编辑中的步骤（不会立即写入设备）。继续？"
         confirmText: "清空并开始"
         cancelText: "取消"
-        onConfirm: { root.doBeginRecord(); close(); }
+        onConfirm: {
+            recordConfirm.closeForWork();
+            Qt.callLater(function() { root.doBeginRecord(); });
+        }
         onCancel: close()
     }
 }
