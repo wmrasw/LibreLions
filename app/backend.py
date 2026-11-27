@@ -23,6 +23,7 @@ if ROOT not in sys.path:
 
 import n68  # noqa: E402
 from .ui_settings import load_theme_mode, save_theme_mode  # noqa: E402
+from .i18n import T  # noqa: E402
 
 DEFAULT_DEVICE_NAME = "MADLIONS Nano 68"
 LAYOUT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "layout.json")
@@ -77,7 +78,7 @@ def _entry_token(token: str, allow_factory_fn: bool = False) -> bytes:
         if code is None:
             raise ValueError("unknown fn: " + name)
         if code == 0x08 and not allow_factory_fn:
-            raise ValueError("长按恢复出厂是危险绑定，需要二次确认")
+            raise ValueError(T("长按恢复出厂是危险绑定，需要二次确认"))
         return bytes([0xF0, code & 0xFF, 0x00])
     try:
         return n68.action_bytes(token)
@@ -86,25 +87,25 @@ def _entry_token(token: str, allow_factory_fn: bool = False) -> bytes:
 
 
 FN_SHORT = {
-    0x02: "锁Win", 0x03: "换WASD", 0x04: "Win模式", 0x05: "Mac模式",
-    0x06: "Win/Mac", 0x08: "恢复出厂", 0x10: "侧灯亮+", 0x11: "侧灯亮-",
-    0x12: "侧灯速+", 0x13: "侧灯速-", 0x14: "侧灯模+", 0x15: "侧灯模-",
-    0x16: "侧灯色+", 0x17: "侧灯色-", 0x2E: "灯效+", 0x2F: "灯效-",
-    0x30: "灯效循环", 0x32: "亮度+", 0x33: "亮度-", 0x35: "关背光",
-    0x36: "速度+", 0x37: "速度-", 0x3C: "色相+", 0x3D: "色相-",
-    0xFE: "点按切层", 0xFF: "按住FN", 0xA0: "6键无冲", 0xA1: "特殊组合",
+    0x02: T("锁Win"), 0x03: T("换WASD"), 0x04: T("Win模式"), 0x05: T("Mac模式"),
+    0x06: "Win/Mac", 0x08: T("恢复出厂"), 0x10: T("侧灯亮+"), 0x11: T("侧灯亮-"),
+    0x12: T("侧灯速+"), 0x13: T("侧灯速-"), 0x14: T("侧灯模+"), 0x15: T("侧灯模-"),
+    0x16: T("侧灯色+"), 0x17: T("侧灯色-"), 0x2E: T("灯效+"), 0x2F: T("灯效-"),
+    0x30: T("灯效循环"), 0x32: T("亮度+"), 0x33: T("亮度-"), 0x35: T("关背光"),
+    0x36: T("速度+"), 0x37: T("速度-"), 0x3C: T("色相+"), 0x3D: T("色相-"),
+    0xFE: T("点按切层"), 0xFF: T("按住FN"), 0xA0: T("6键无冲"), 0xA1: T("特殊组合"),
 }
 FN_CODE_BY_NAME = {name: code for code, name in n68.FN_FUNCS.items()}
 MEDIA_SHORT = {
-    "brightness_up": "亮度+", "brightness_down": "亮度-", "media_player": "播放器",
-    "stop": "停止", "play_pause": "播放暂停", "prev": "上一首", "next": "下一首",
-    "mute": "静音", "vol_down": "音量-", "vol_up": "音量+", "mail": "邮件",
-    "home": "主页", "search": "搜索", "refresh": "刷新", "favorite": "收藏",
-    "web_stop": "网页停止", "web_forward": "前进", "web_back": "后退",
-    "calculator": "计算器", "my_computer": "我的电脑",
+    "brightness_up": T("亮度+"), "brightness_down": T("亮度-"), "media_player": T("播放器"),
+    "stop": T("停止"), "play_pause": T("播放暂停"), "prev": T("上一首"), "next": T("下一首"),
+    "mute": T("静音"), "vol_down": T("音量-"), "vol_up": T("音量+"), "mail": T("邮件"),
+    "home": T("主页"), "search": T("搜索"), "refresh": T("刷新"), "favorite": T("收藏"),
+    "web_stop": T("网页停止"), "web_forward": T("前进"), "web_back": T("后退"),
+    "calculator": T("计算器"), "my_computer": T("我的电脑"),
 }
-MOUSE_SHORT = {"left": "左键", "right": "右键", "middle": "中键",
-               "back": "后退", "forward": "前进"}
+MOUSE_SHORT = {"left": T("左键"), "right": T("右键"), "middle": T("中键"),
+               "back": T("后退"), "forward": T("前进")}
 
 def _key_options():
     out = []
@@ -113,9 +114,9 @@ def _key_options():
         out.append({"label": label, "short": short or label, "token": token, "group": group})
 
     for ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
-        add(ch, ch, "字母")
+        add(ch, ch, T("字母"))
     for ch in "0123456789":
-        add(ch, ch, "数字")
+        add(ch, ch, T("数字"))
     special = [
         ("Esc", "ESCAPE", "Esc"), ("Tab", "TAB", "Tab"), ("Caps", "CAPSLOCK", "Caps"),
         ("Enter", "ENTER", "Enter"), ("Backspace", "BSPACE", "Bsp"),
@@ -132,34 +133,34 @@ def _key_options():
         ("/", "SLASH", "/"), ("Grave", "GRAVE", chr(96)),
     ]
     for label, tok, short in special:
-        add(label, tok, "功能", short)
+        add(label, tok, T("功能"), short)
     for i in range(1, 13):
-        add("F%d" % i, "F%d" % i, "功能键")
+        add("F%d" % i, "F%d" % i, T("功能键"))
     for label, tok, short in [
         ("LCtrl", "LCTRL", "LCtrl"), ("LShift", "LSHIFT", "LShift"),
         ("LAlt", "LALT", "LAlt"), ("LWin", "LWIN", "LWin"),
         ("RCtrl", "RCTRL", "RCtrl"), ("RShift", "RSHIFT", "RShift"),
         ("RAlt", "RALT", "RAlt"), ("RWin", "RWIN", "RWin"),
     ]:
-        add(label, tok, "修饰键", short)
+        add(label, tok, T("修饰键"), short)
 
     media = [
-        ("亮度+", "brightness_up", "亮度+"), ("亮度-", "brightness_down", "亮度-"),
-        ("播放器", "media_player", "播放器"), ("停止播放", "stop", "停止"),
-        ("播放/暂停", "play_pause", "播放暂停"), ("上一首", "prev", "上一首"),
-        ("下一首", "next", "下一首"), ("静音", "mute", "静音"),
-        ("音量-", "vol_down", "音量-"), ("音量+", "vol_up", "音量+"),
-        ("邮件", "mail", "邮件"), ("主页", "home", "主页"),
-        ("搜索", "search", "搜索"), ("刷新", "refresh", "刷新"),
-        ("收藏夹", "favorite", "收藏"), ("网页停止", "web_stop", "网页停止"),
-        ("网页前进", "web_forward", "前进"), ("网页后退", "web_back", "后退"),
-        ("计算器", "calculator", "计算器"), ("我的电脑", "my_computer", "我的电脑"),
+        (T("亮度+"), "brightness_up", T("亮度+")), (T("亮度-"), "brightness_down", T("亮度-")),
+        (T("播放器"), "media_player", T("播放器")), (T("停止播放"), "stop", T("停止")),
+        (T("播放/暂停"), "play_pause", T("播放暂停")), (T("上一首"), "prev", T("上一首")),
+        (T("下一首"), "next", T("下一首")), (T("静音"), "mute", T("静音")),
+        (T("音量-"), "vol_down", T("音量-")), (T("音量+"), "vol_up", T("音量+")),
+        (T("邮件"), "mail", T("邮件")), (T("主页"), "home", T("主页")),
+        (T("搜索"), "search", T("搜索")), (T("刷新"), "refresh", T("刷新")),
+        (T("收藏夹"), "favorite", T("收藏")), (T("网页停止"), "web_stop", T("网页停止")),
+        (T("网页前进"), "web_forward", T("前进")), (T("网页后退"), "web_back", T("后退")),
+        (T("计算器"), "calculator", T("计算器")), (T("我的电脑"), "my_computer", T("我的电脑")),
     ]
     for label, key, short in media:
-        add(label, "media:" + key, "系统", short)
-    for label, key in [("左键", "left"), ("右键", "right"), ("中键", "middle"),
-                       ("后退", "back"), ("前进", "forward")]:
-        add(label, "mouse:" + key, "系统", label)
+        add(label, "media:" + key, T("系统"), short)
+    for label, key in [(T("左键"), "left"), (T("右键"), "right"), (T("中键"), "middle"),
+                       (T("后退"), "back"), (T("前进"), "forward")]:
+        add(label, "mouse:" + key, T("系统"), label)
 
     light_fn = {0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
                 0x2E, 0x2F, 0x30, 0x32, 0x33, 0x35, 0x36, 0x37, 0x3C, 0x3D}
@@ -167,16 +168,16 @@ def _key_options():
     for code, name in n68.FN_FUNCS.items():
         if code in (0xFE, 0xFF):
             continue
-        group = "灯效" if code in light_fn else ("扩展" if code in ext_fn else "系统")
-        add(name, "fn:" + name, group, FN_SHORT.get(code, name))
-    add("FN1", "fn:FN1", "扩展", "FN1")
-    add("FN2", "fn:FN2", "扩展", "FN2")
-    add("FN3", "fn:FN3", "扩展", "FN3")
-    add("切普通层", "fn:Layer0", "扩展", "切普通层")
+        group = T("灯效") if code in light_fn else (T("扩展") if code in ext_fn else T("系统"))
+        add(T(name), "fn:" + name, group, T(FN_SHORT.get(code, name)))
+    add("FN1", "fn:FN1", T("扩展"), "FN1")
+    add("FN2", "fn:FN2", T("扩展"), "FN2")
+    add("FN3", "fn:FN3", T("扩展"), "FN3")
+    add(T("切普通层"), "fn:Layer0", T("扩展"), T("切普通层"))
 
     for number in range(1, 11):
-        add("M%d" % number, "macro:%d" % number, "宏", "M%d" % number)
-    add("写空键（无功能）", "NONE", "扩展", "写空键")
+        add("M%d" % number, "macro:%d" % number, T("宏"), "M%d" % number)
+    add(T("写空键（无功能）"), "NONE", T("扩展"), T("写空键"))
     return out
 
 
@@ -198,7 +199,7 @@ def _short_label(label: str) -> str:
         if name in ("FN1", "FN2", "FN3"):
             return name
         if name == "Layer0":
-            return "切普通层"
+            return T("切普通层")
         code = FN_CODE_BY_NAME.get(name)
         if code is not None:
             return FN_SHORT.get(code, "Fn")
@@ -212,7 +213,7 @@ def _short_label(label: str) -> str:
     for prefix in ("DKS", "TGL", "MT", "RS", "SOCD", "OKS"):
         if label.startswith(prefix + "("):
             return prefix
-    return _LABEL_SHORT.get(label, label)
+    return T(_LABEL_SHORT.get(label, label))
 
 
 def _map_layout(km0, layers):
@@ -262,41 +263,70 @@ def _map_layout(km0, layers):
     return out
 
 
-MODE_NAMES = ["自定义", "光谱循环", "阶梯", "静态", "呼吸", "百花", "波浪", "上下波浪",
-              "喷泉", "银河", "旋转", "潮汐", "海浪", "涟漪", "常亮涟漪", "单点", "宫格",
-              "钢琴", "流光", "落雨", "星光", "烟花", "波带", "熄灭灯效"]
-SIDE_NAMES = ["波浪", "光谱循环", "常亮", "呼吸", "熄灭灯效"]
+MODE_NAMES = [T("自定义"), T("光谱循环"), T("阶梯"), T("静态"), T("呼吸"), T("百花"), T("波浪"), T("上下波浪"),
+              T("喷泉"), T("银河"), T("旋转"), T("潮汐"), T("海浪"), T("涟漪"), T("常亮涟漪"), T("单点"), T("宫格"),
+              T("钢琴"), T("流光"), T("落雨"), T("星光"), T("烟花"), T("波带"), T("熄灭灯效")]
+SIDE_NAMES = [T("波浪"), T("光谱循环"), T("常亮"), T("呼吸"), T("熄灭灯效")]
 RATE_ITEMS = [("8K", 1), ("4K", 2), ("2K", 3), ("1K", 4)]
 SHAFT_INFO = {
-    1: ("磁白轴", 4.0),
-    2: ("磁玉轴", 3.3),
-    3: ("万磁轴", 3.3),
-    4: ("封底磁银轴", 3.7),
-    5: ("磁玉轴Pro", 3.3),
-    6: ("磁皇轴", 3.4),
-    7: ("天王轴", 3.4),
-    8: ("禾金磁王轴", 3.4),
-    9: ("磁玉电竞Pro轴", 3.4),
-    10: ("万磁Gaming", 3.4),
-    11: ("万磁王轴", 3.4),
-    12: ("磁神轴", 3.4),
-    13: ("幻神轴", 3.4),
-    14: ("极光磁轴", 3.4),
+    1: (T("磁白轴"), 4.0),
+    2: (T("磁玉轴"), 3.3),
+    3: (T("万磁轴"), 3.3),
+    4: (T("封底磁银轴"), 3.7),
+    5: (T("磁玉轴Pro"), 3.3),
+    6: (T("磁皇轴"), 3.4),
+    7: (T("天王轴"), 3.4),
+    8: (T("禾金磁王轴"), 3.4),
+    9: (T("磁玉电竞Pro轴"), 3.4),
+    10: (T("万磁Gaming"), 3.4),
+    11: (T("万磁王轴"), 3.4),
+    12: (T("磁神轴"), 3.4),
+    13: (T("幻神轴"), 3.4),
+    14: (T("极光磁轴"), 3.4),
 }
 
 DEBOUNCE_ITEMS = [("Low", 0), ("Middle", 1), ("High", 2)]
 
+# n68.py 中的动态显示标签：本文件不直接以字面量出现，但会经 T() 翻译；
+# 这里显式登记，供 tools/build_i18n.py 提取到 Backend 上下文。
+_N68_DYNAMIC_LABELS = (
+    T("FN层(按住)"),
+    T("Win/Mac切换"),
+    T("交换WASD"),
+    T("侧灯亮度+"),
+    T("侧灯亮度-"),
+    T("侧灯模式+"),
+    T("侧灯模式-"),
+    T("侧灯速度+"),
+    T("侧灯速度-"),
+    T("侧灯颜色+"),
+    T("侧灯颜色-"),
+    T("切层(点按)"),
+    T("切换6键无冲"),
+    T("切换Mac模式"),
+    T("切换Win模式"),
+    T("灯效模式+"),
+    T("灯效模式-"),
+    T("灯效模式循环"),
+    T("灯效速度+"),
+    T("灯效速度-"),
+    T("特殊组合键(EDGE60)"),
+    T("锁定Win键"),
+    T("长按恢复出厂"),
+)
+
+
 
 def _mode_name(v: int) -> str:
     if v == 0xFF:
-        return "熄灭灯效"
+        return T("熄灭灯效")
     if 0 <= v < len(MODE_NAMES) - 1:
         return MODE_NAMES[v]
-    return "未知(%d)" % v
+    return T("未知(%d)") % v
 
 
 def _side_name(v: int) -> str:
-    return SIDE_NAMES[v] if 0 <= v < len(SIDE_NAMES) else "未知(%d)" % v
+    return SIDE_NAMES[v] if 0 <= v < len(SIDE_NAMES) else T("未知(%d)") % v
 
 
 def _cal_restore_target(current: bytes, snapshot: bytes) -> bytes:
@@ -312,7 +342,7 @@ ADV_KIND = {0x90: "dks", 0x91: "tgl", 0x92: "mt", 0x93: "rs", 0x94: "socd", 0x95
 
 def _action_label(b3) -> str:
     try:
-        return n68.decode_action(bytes(b3))
+        return T(n68.decode_action(bytes(b3)))
     except Exception:
         return "?"
 
@@ -340,9 +370,9 @@ def _adv_binding(entry, layer_entries, identity_entries, dsk, mt, tgl, travel=No
     if t in (0x93, 0x94, 0x95):
         partner = entry.get("code1", 0)
         if 0 <= partner < len(identity_entries):
-            label = n68._entry_label(identity_entries[partner])
+            label = T(n68._entry_label(identity_entries[partner]))
         elif 0 <= partner < len(layer_entries):
-            label = n68._entry_label(layer_entries[partner])
+            label = T(n68._entry_label(layer_entries[partner]))
         else:
             label = "?"
         result = {"kind": ADV_KIND[t], "slot": entry.get("code", 0), "partner": partner,
@@ -356,7 +386,7 @@ def _adv_binding(entry, layer_entries, identity_entries, dsk, mt, tgl, travel=No
         return result
     if t == 0x70:
         return {"kind": "macro", "number": (entry.get("code", 0) & 0xFF) + 1}
-    return {"kind": ADV_KIND.get(t, "other"), "label": n68._entry_label(entry)}
+    return {"kind": ADV_KIND.get(t, "other"), "label": T(n68._entry_label(entry))}
 
 
 def _free_slots(blob, size, total=32):
@@ -453,17 +483,17 @@ def _adv_undo_apply(kb, undo):
         block = getattr(kb, _ADV_SLOT_GET[kind])()
         for slot, data in items:
             if bytes(block[slot * size:(slot + 1) * size]) != data:
-                raise RuntimeError("回滚校验不一致（%s 槽位 %d）" % (_ADV_SLOT_LABEL[kind], slot))
+                raise RuntimeError(T("回滚校验不一致（%s 槽位 %d）") % (_ADV_SLOT_LABEL[kind], slot))
     if undo["keymap"]:
         layer_raw = kb.get_keymap_raw(undo["layer"])
         for index, entry in undo["keymap"].items():
             if bytes(layer_raw[3 * index:3 * index + 3]) != entry:
-                raise RuntimeError("回滚校验不一致（键 %d）" % index)
+                raise RuntimeError(T("回滚校验不一致（键 %d）") % index)
     if undo["travel"]:
         travel_raw = kb.get_travel_raw()
         for index, data in undo["travel"].items():
             if bytes(travel_raw[index * 8:index * 8 + 8]) != data:
-                raise RuntimeError("回滚校验不一致（travel 键 %d）" % index)
+                raise RuntimeError(T("回滚校验不一致（travel 键 %d）") % index)
 
 
 def _adv_rollback(kb, undo) -> bool:
@@ -539,12 +569,12 @@ def _adv_failure_message(exc, undo) -> str:
         rolled = _adv_rollback(None, undo)
     if rolled:
         logger.warning("高级键写入失败，已回滚并通过回读校验：{}", exc)
-        return text + "；已回滚（已校验）"
+        return text + T("；已回滚（已校验）")
     logger.warning("高级键写入失败且回滚未完成：{}", exc)
     cleaned = _clean_orphan_slots_best_effort()
     if cleaned:
-        return text + "；回滚失败，已清理 %d 个无引用槽位" % cleaned
-    return text + "；回滚失败，请检查连接后重试"
+        return text + T("；回滚失败，已清理 %d 个无引用槽位") % cleaned
+    return text + T("；回滚失败，请检查连接后重试")
 
 
 def _write_json_atomic(path: str, payload) -> None:
@@ -565,7 +595,7 @@ def _write_json_atomic(path: str, payload) -> None:
 def _depth_raw(mm) -> int:
     raw = int(round(float(mm) * 10))
     if not (0 <= raw <= 255):
-        raise ValueError("深度 %.2fmm 超出范围（0-25.5mm）" % float(mm))
+        raise ValueError(T("深度 %.2fmm 超出范围（0-25.5mm）") % float(mm))
     return raw
 
 
@@ -658,7 +688,7 @@ def _license_text(*relative_paths: str) -> str:
     parts = []
     for relative_path in relative_paths:
         body = _repo_text(relative_path)
-        parts.append(body or "（无法读取许可证文件 %s，请直接查看仓库中的该文件。）" % relative_path)
+        parts.append(body or T("（无法读取许可证文件 %s，请直接查看仓库中的该文件。）") % relative_path)
     return ("\n\n" + "=" * 72 + "\n\n").join(parts)
 
 
@@ -708,7 +738,7 @@ class _HidOpWorker(QObject):
             logger.opt(exception=True).error("后台设备操作结果无法回传（{}）：{}", op, exc)
             try:
                 self.finished.emit(op, {"ok": False, "op": op,
-                                        "message": "后台操作结果异常：%s" % exc})
+                                        "message": T("后台操作结果异常：%s") % exc})
             except Exception:  # noqa: BLE001
                 pass
 
@@ -769,7 +799,7 @@ class Backend(QObject):
         self._cal_bar_timeout_s = 1.2
         self._mon_depth: dict = {}
         self._busy = False
-        self._busy_text = "正在与设备通信…"
+        self._busy_text = T("正在与设备通信…")
         self._device_uid = ""
         self._device_serial = ""
         self._device_name = DEFAULT_DEVICE_NAME
@@ -884,7 +914,7 @@ class Backend(QObject):
         try:
             self._info = self._read_state()
             self.updated.emit()
-            self._say("已连接 NANO68（固件 %s）" % self._info.get("version"))
+            self._say(T("已连接 NANO68（固件 %s）") % self._info.get("version"))
         except Exception as exc:  # noqa: BLE001
             self._info = {"ok": False, "error": str(exc)}
             self.updated.emit()
@@ -912,34 +942,34 @@ class Backend(QObject):
     @Slot(str, result="QVariantMap")
     def renameDevice(self, name) -> dict:
         if not self._device_uid:
-            return {"ok": False, "message": "设备未连接"}
+            return {"ok": False, "message": T("设备未连接")}
         text = str(name).strip()
         if not text:
-            return {"ok": False, "message": "名称不能为空"}
+            return {"ok": False, "message": T("名称不能为空")}
         if len(text) > 64:
-            return {"ok": False, "message": "名称最多 64 个字符"}
+            return {"ok": False, "message": T("名称最多 64 个字符")}
         self._device_names[self._device_uid] = text
         try:
             _save_device_names(self._device_names)
         except OSError as exc:
-            return {"ok": False, "message": "保存名称失败：%s" % exc}
+            return {"ok": False, "message": T("保存名称失败：%s") % exc}
         self._device_name = text
         self.deviceNameChanged.emit()
-        self._say("设备名称已更新")
+        self._say(T("设备名称已更新"))
         return {"ok": True, "name": text}
 
     @Slot(result="QVariantMap")
     def resetDeviceName(self) -> dict:
         if not self._device_uid:
-            return {"ok": False, "message": "设备未连接"}
+            return {"ok": False, "message": T("设备未连接")}
         self._device_names.pop(self._device_uid, None)
         try:
             _save_device_names(self._device_names)
         except OSError as exc:
-            return {"ok": False, "message": "保存名称失败：%s" % exc}
+            return {"ok": False, "message": T("保存名称失败：%s") % exc}
         self._device_name = DEFAULT_DEVICE_NAME
         self.deviceNameChanged.emit()
-        self._say("设备名称已恢复默认")
+        self._say(T("设备名称已恢复默认"))
         return {"ok": True, "name": DEFAULT_DEVICE_NAME}
 
     def _action_label(self) -> str:
@@ -951,18 +981,18 @@ class Backend(QObject):
                 if name not in skip:
                     action = name.lstrip("_")
                     if action in ("backup",):
-                        return "正在备份配置…"
+                        return T("正在备份配置…")
                     if action in ("restore",):
-                        return "正在还原配置…"
+                        return T("正在还原配置…")
                     if action == "refresh" or action.startswith("read"):
-                        return "正在读取设备配置…"
+                        return T("正在读取设备配置…")
                     if action.startswith("cal") or "Monitor" in action:
-                        return "正在校准 / 实时上报…"
+                        return T("正在校准 / 实时上报…")
                     if action.startswith(("set", "apply", "bind", "reset", "fill", "write", "clear")):
-                        return "正在应用修改…"
+                        return T("正在应用修改…")
                     break
             frame = frame.f_back
-        return "正在与设备通信…"
+        return T("正在与设备通信…")
 
     def _quick_read(self) -> bool:
         """Targeted key reads should not flash the full-screen busy mask."""
@@ -1075,8 +1105,8 @@ class Backend(QObject):
         """Main thread: keep the full-screen busy mask on for a pending async op."""
         self._busy_depth += 1
         if self._busy_depth == 1:
-            self._busy_text = ("正在应用性能设置…" if op == "applyPerf"
-                               else "正在恢复出厂设置…")
+            self._busy_text = (T("正在应用性能设置…") if op == "applyPerf"
+                               else T("正在恢复出厂设置…"))
             self._busy = True
             self._busy_since = time.monotonic()
             self.busyChanged.emit()
@@ -1130,16 +1160,16 @@ class Backend(QObject):
         """Main thread: validate + arm one background long operation and return at once."""
         if self._async_op:
             return {"ok": False, "pending": False, "op": self._async_op,
-                    "message": "已有设备操作进行中，请稍候"}
+                    "message": T("已有设备操作进行中，请稍候")}
         if self._long_op_active:
             return {"ok": False, "pending": False, "op": op,
-                    "message": "已有设备操作进行中，请稍候"}
+                    "message": T("已有设备操作进行中，请稍候")}
         if self._mon_active or self._recording or self._calibrating:
             return {"ok": False, "pending": False, "op": op,
-                    "message": "实时监控或录制进行中，请先停止后再操作"}
+                    "message": T("实时监控或录制进行中，请先停止后再操作")}
         if not self._ensure_worker():
             return {"ok": False, "pending": False, "op": op,
-                    "message": "后台设备线程不可用，请重启程序"}
+                    "message": T("后台设备线程不可用，请重启程序")}
         self._async_op = op
         self._long_op_active = True
         self._hold_async_busy(op)
@@ -1150,14 +1180,14 @@ class Backend(QObject):
             elif op == "factoryReset":
                 self.factoryResetRequested.emit()
             else:
-                raise ValueError("未知后台操作：%s" % op)
+                raise ValueError(T("未知后台操作：%s") % op)
         except Exception as exc:  # noqa: BLE001
             logger.warning("后台设备操作启动失败：{}", exc)
             self._async_op = ""
             self._long_op_active = False
             self._release_async_busy()
             return {"ok": False, "pending": False, "op": op,
-                    "message": "启动后台操作失败：%s" % exc}
+                    "message": T("启动后台操作失败：%s") % exc}
         return {"ok": True, "pending": True, "op": op}
 
     def _finish_long_op(self, op: str, raw: dict) -> dict:
@@ -1170,14 +1200,14 @@ class Backend(QObject):
                 self._apply_read_state(snapshot)
             self.updated.emit()
             if op == "applyPerf":
-                text = "性能设置已应用（轮询率 %s）" % n68.RATE_NAMES.get(result.get("rate"), "?")
+                text = T("性能设置已应用（轮询率 %s）") % n68.RATE_NAMES.get(result.get("rate"), "?")
             else:
-                text = "已恢复出厂设置（配置备份：%s）" % result.get("saved")
+                text = T("已恢复出厂设置（配置备份：%s）") % result.get("saved")
             self._say(text)
             result["message"] = text
             return result
-        prefix = "性能设置失败" if op == "applyPerf" else "恢复出厂设置失败"
-        text = "%s：%s" % (prefix, result.get("message") or "未知错误")
+        prefix = T("性能设置失败") if op == "applyPerf" else T("恢复出厂设置失败")
+        text = "%s：%s" % (prefix, result.get("message") or T("未知错误"))
         logger.warning("{}", text)
         self._say(text)
         result["message"] = text
@@ -1192,7 +1222,7 @@ class Backend(QObject):
             final = self._finish_long_op(op, dict(result or {}))
         except Exception as exc:  # noqa: BLE001
             logger.opt(exception=True).error("后台设备操作收尾失败：{}", exc)
-            final = {"ok": False, "op": op, "message": "后台操作收尾失败：%s" % exc}
+            final = {"ok": False, "op": op, "message": T("后台操作收尾失败：%s") % exc}
         finally:
             self._async_op = ""
             self._long_op_active = False
@@ -1322,7 +1352,7 @@ class Backend(QObject):
             label = "-"
             if i < len(km):
                 try:
-                    label = n68._entry_label(km[i])
+                    label = T(n68._entry_label(km[i]))
                 except Exception:
                     label = "-"
             keys.append({
@@ -1334,8 +1364,8 @@ class Backend(QObject):
                 "pdz": round(e.get("press_deadzone_raw", 0) / 100.0, 2),
                 "rdz": round(e.get("release_deadzone_raw", 0) / 100.0, 2),
                 "shaft": e.get("shaft_type", 0),
-                "shaftName": SHAFT_INFO.get(e.get("shaft_type", 0), ("未知", 4.0))[0],
-                "shaftTotal": SHAFT_INFO.get(e.get("shaft_type", 0), ("未知", 4.0))[1],
+                "shaftName": SHAFT_INFO.get(e.get("shaft_type", 0), (T("未知"), 4.0))[0],
+                "shaftTotal": SHAFT_INFO.get(e.get("shaft_type", 0), (T("未知"), 4.0))[1],
                 "trigger_type": e.get("trigger_type", 0),
             })
         config_fp = ""
@@ -1380,7 +1410,7 @@ class Backend(QObject):
             "layout": layout,
             "boardW": LAYOUT.get("boardW", 16),
             "boardH": LAYOUT.get("boardH", 5),
-            "layerNames": ["普通层", "FN1", "FN2(Mac)", "FN3"],
+            "layerNames": [T("普通层"), "FN1", "FN2(Mac)", "FN3"],
             "slots": slots,
             "modes": MODE_NAMES,
             "sideNames": SIDE_NAMES,
@@ -1466,12 +1496,12 @@ class Backend(QObject):
     @Slot(str, result="QVariantMap")
     def createProfile(self, name) -> dict:
         if not self._device_uid:
-            return {"ok": False, "message": "设备未连接"}
+            return {"ok": False, "message": T("设备未连接")}
         text = str(name or "").strip()
         if not text:
-            return {"ok": False, "message": "配置名称不能为空"}
+            return {"ok": False, "message": T("配置名称不能为空")}
         if len(text) > 64:
-            return {"ok": False, "message": "名称最多 64 个字符"}
+            return {"ok": False, "message": T("名称最多 64 个字符")}
         try:
             with n68.Nano68() as kb:
                 kb.start()
@@ -1491,7 +1521,7 @@ class Backend(QObject):
                     if n68.config_fingerprint(old_data) == new_fp:
                         old_meta = _profile_meta(old_raw, os.path.basename(existing))
                         return {"ok": False, "duplicate": True,
-                                "message": "已存在相同配置：%s" % old_meta["name"]}
+                                "message": T("已存在相同配置：%s") % old_meta["name"]}
                 except (OSError, ValueError, TypeError, SystemExit):
                     continue
             pid = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
@@ -1506,11 +1536,11 @@ class Backend(QObject):
             path = os.path.join(dirpath, pid + ".json")
             _write_json_atomic(path, out)
             self.profilesChanged.emit()
-            self._say("已保存配置：%s" % text)
+            self._say(T("已保存配置：%s") % text)
             return {"ok": True, "id": pid, "name": text}
         except Exception as exc:  # noqa: BLE001
             logger.warning("保存配置失败：{}", exc)
-            msg = "保存配置失败：%s" % exc
+            msg = T("保存配置失败：%s") % exc
             self._say(msg)
             return {"ok": False, "message": msg}
 
@@ -1524,24 +1554,24 @@ class Backend(QObject):
     def applyProfile(self, profile_id) -> dict:
         path = self._profile_path(profile_id)
         if not path or not os.path.exists(path):
-            return {"ok": False, "message": "配置不存在"}
+            return {"ok": False, "message": T("配置不存在")}
         result = self.restore(path)
         if result.get("ok"):
             _write_active_profile(_profiles_dir(self._device_uid), os.path.basename(profile_id))
             self.profilesChanged.emit()
-            self._say("已应用配置")
+            self._say(T("已应用配置"))
         return result
 
     @Slot(str, str, result="QVariantMap")
     def renameProfile(self, profile_id, name) -> dict:
         path = self._profile_path(profile_id)
         if not path or not os.path.exists(path):
-            return {"ok": False, "message": "配置不存在"}
+            return {"ok": False, "message": T("配置不存在")}
         text = str(name or "").strip()
         if not text:
-            return {"ok": False, "message": "配置名称不能为空"}
+            return {"ok": False, "message": T("配置名称不能为空")}
         if len(text) > 64:
-            return {"ok": False, "message": "名称最多 64 个字符"}
+            return {"ok": False, "message": T("名称最多 64 个字符")}
         try:
             with open(path, encoding="utf-8") as fh:
                 raw = json.load(fh)
@@ -1559,7 +1589,7 @@ class Backend(QObject):
     def deleteProfile(self, profile_id) -> dict:
         path = self._profile_path(profile_id)
         if not path or not os.path.exists(path):
-            return {"ok": False, "message": "配置不存在"}
+            return {"ok": False, "message": T("配置不存在")}
         try:
             os.remove(path)
             dirpath = _profiles_dir(self._device_uid)
@@ -1574,10 +1604,10 @@ class Backend(QObject):
     def exportProfile(self, profile_id, target) -> dict:
         path = self._profile_path(profile_id)
         if not path or not os.path.exists(path):
-            return {"ok": False, "message": "配置不存在"}
+            return {"ok": False, "message": T("配置不存在")}
         dest = _local_path(target)
         if not dest:
-            return {"ok": False, "message": "未选择导出文件"}
+            return {"ok": False, "message": T("未选择导出文件")}
         if not os.path.splitext(dest)[1]:
             dest += ".json"
         try:
@@ -1590,9 +1620,9 @@ class Backend(QObject):
     def importProfile(self, source) -> dict:
         src = _local_path(source)
         if not src or not os.path.exists(src):
-            return {"ok": False, "message": "文件不存在"}
+            return {"ok": False, "message": T("文件不存在")}
         if not self._device_uid:
-            return {"ok": False, "message": "设备未连接"}
+            return {"ok": False, "message": T("设备未连接")}
         try:
             n68.load_dump(src)
             with open(src, encoding="utf-8") as fh:
@@ -1609,7 +1639,7 @@ class Backend(QObject):
             os.makedirs(dirpath, exist_ok=True)
             _write_json_atomic(os.path.join(dirpath, pid + ".json"), raw)
             self.profilesChanged.emit()
-            self._say("已导入配置：%s" % name)
+            self._say(T("已导入配置：%s") % name)
             return {"ok": True, "id": pid, "name": name}
         except (OSError, ValueError, SystemExit) as exc:
             logger.warning("导入配置失败：{}", exc)
@@ -1620,9 +1650,9 @@ class Backend(QObject):
         """Read only one key's advanced binding for the current layer."""
         try:
             if layer not in (0, 1, 2, 3):
-                raise ValueError("无效层")
+                raise ValueError(T("无效层"))
             if not (0 <= index < 128):
-                raise ValueError("按键索引超出范围")
+                raise ValueError(T("按键索引超出范围"))
             with n68.Nano68() as kb:
                 kb.start()
                 kb.get_info()
@@ -1699,17 +1729,17 @@ class Backend(QObject):
                     if any(blob[slot * size:(slot + 1) * size]):
                         dirty.append("%s %d" % (_ADV_SLOT_LABEL[kind], slot))
             if dirty:
-                raise RuntimeError("清理回读不一致：%s" % ", ".join(dirty))
+                raise RuntimeError(T("清理回读不一致：%s") % ", ".join(dirty))
             self._refresh_after_write()
             if sum(cleaned.values()):
-                self._say("已清理孤儿槽位：MT %d / TGL %d / DKS %d" % (
+                self._say(T("已清理孤儿槽位：MT %d / TGL %d / DKS %d") % (
                     cleaned["mt"], cleaned["tgl"], cleaned["dsk"]))
             else:
-                self._say("没有需要清理的孤儿槽位")
+                self._say(T("没有需要清理的孤儿槽位"))
             return {"ok": True, "cleaned": cleaned}
         except Exception as exc:  # noqa: BLE001
             logger.warning("孤儿槽位清理失败：{}", exc)
-            self._say("清理孤儿槽位失败：%s" % exc)
+            self._say(T("清理孤儿槽位失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(result="QVariantMap")
@@ -1717,15 +1747,15 @@ class Backend(QObject):
         try:
             self._info = self._read_state()
             self.updated.emit()
-            self._say("已连接 NANO68（固件 %s）" % self._info.get("version"))
+            self._say(T("已连接 NANO68（固件 %s）") % self._info.get("version"))
         except Exception as exc:  # noqa: BLE001
             self._info = {"ok": False, "error": str(exc)}
             self.updated.emit()
             text = str(exc)
             if "not found" in text.lower():
-                self._say("未找到兼容的键盘")
+                self._say(T("未找到兼容的键盘"))
             else:
-                self._say("连接失败：%s" % text)
+                self._say(T("连接失败：%s") % text)
         return self._info
 
     @Slot(int, int, int, int, int, int, bool, int, int, int, int, int, int, bool, result="QVariantMap")
@@ -1733,13 +1763,13 @@ class Backend(QObject):
                    side_mode, side_brightness, side_speed, sr, sg, sb, side_full_color) -> dict:
         try:
             if not (0 <= brightness <= 100 and 0 <= side_brightness <= 100):
-                raise ValueError("亮度必须在 0..100")
+                raise ValueError(T("亮度必须在 0..100"))
             if not (0 <= speed <= 4 and 0 <= side_speed <= 4):
-                raise ValueError("速度必须在 0..4")
+                raise ValueError(T("速度必须在 0..4"))
             if mode not in list(range(0x17)) + [0xFF]:
-                raise ValueError("无效的灯效模式")
+                raise ValueError(T("无效的灯效模式"))
             if side_mode not in range(5):
-                raise ValueError("无效的箱灯模式")
+                raise ValueError(T("无效的箱灯模式"))
             with n68.Nano68() as kb:
                 kb.start()
                 func = bytearray(kb.get_func())
@@ -1759,13 +1789,13 @@ class Backend(QObject):
                 back = kb.get_func()
                 kb.stop()
             if bytes(back) != bytes(func):
-                raise RuntimeError("回读校验不一致")
+                raise RuntimeError(T("回读校验不一致"))
             self._info = self._read_state()
             self.updated.emit()
-            self._say("灯效已应用")
-            return {"ok": True, "message": "灯效已应用"}
+            self._say(T("灯效已应用"))
+            return {"ok": True, "message": T("灯效已应用")}
         except Exception as exc:  # noqa: BLE001
-            self._say("灯效写入失败：%s" % exc)
+            self._say(T("灯效写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(int, float, float, float, float, float, int, result="QVariantMap")
@@ -1783,13 +1813,13 @@ class Backend(QObject):
                 back = kb.get_travel_raw()[index * 8:index * 8 + 8]
                 kb.stop()
             if back != new:
-                raise RuntimeError("回读校验不一致")
+                raise RuntimeError(T("回读校验不一致"))
             self._info = self._read_state()
             self.updated.emit()
-            self._say("键 %d 参数已写入" % index)
+            self._say(T("键 %d 参数已写入") % index)
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            self._say("键 %d 写入失败：%s" % (index, exc))
+            self._say(T("键 %d 写入失败：%s") % (index, exc))
             return {"ok": False, "message": str(exc)}
 
     def _apply_perf_work(self, rate, debounce, stage) -> dict:
@@ -1799,10 +1829,10 @@ class Backend(QObject):
         """
         try:
             if rate not in (1, 2, 3, 4):
-                raise ValueError("无效轮询率")
+                raise ValueError(T("无效轮询率"))
             if debounce not in (0, 1, 2):
-                raise ValueError("无效防抖等级")
-            stage("正在写入轮询率与防抖…")
+                raise ValueError(T("无效防抖等级"))
+            stage(T("正在写入轮询率与防抖…"))
             with n68.Nano68() as kb:
                 kb.start()
                 func = bytearray(kb.get_func())
@@ -1817,9 +1847,9 @@ class Backend(QObject):
                     kb.stop()
                 except Exception:
                     pass
-            stage("等待 USB 重新枚举…")
+            stage(T("等待 USB 重新枚举…"))
             self._sleep_pumping(1.5)
-            stage("正在回读校验…")
+            stage(T("正在回读校验…"))
             ok = False
             for _ in range(6):
                 try:
@@ -1832,8 +1862,8 @@ class Backend(QObject):
                 except Exception:
                     self._sleep_pumping(1.0)
             if not ok:
-                raise RuntimeError("设备重连后校验失败，请点刷新")
-            stage("正在读取设备状态…")
+                raise RuntimeError(T("设备重连后校验失败，请点刷新"))
+            stage(T("正在读取设备状态…"))
             snapshot = self._read_state_data()
             return {"ok": True, "rate": rate, "debounce": debounce, "state": snapshot}
         except (Exception, SystemExit) as exc:  # noqa: BLE001
@@ -1844,16 +1874,16 @@ class Backend(QObject):
     def applyPerf(self, rate, debounce) -> dict:
         """Synchronous applyPerf (internal/CLI compatibility); QML uses applyPerfAsync."""
         if self._long_op_active:
-            return {"ok": False, "message": "已有设备操作进行中，请稍候"}
+            return {"ok": False, "message": T("已有设备操作进行中，请稍候")}
         self._long_op_active = True
         try:
-            with self._busy_guard("正在应用性能设置…"):
+            with self._busy_guard(T("正在应用性能设置…")):
                 try:
                     result = self._apply_perf_work(rate, debounce, self._set_busy_stage)
                     return self._finish_long_op("applyPerf", result)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("性能设置失败：{}", exc)
-                    self._say("性能设置失败：%s" % exc)
+                    self._say(T("性能设置失败：%s") % exc)
                     return {"ok": False, "message": str(exc)}
         finally:
             self._long_op_active = False
@@ -1879,20 +1909,20 @@ class Backend(QObject):
                 back = kb.get_keymap_raw(layer)[3 * index:3 * index + 3]
                 kb.stop()
             if bytes(back) != entry:
-                raise RuntimeError("回读校验不一致")
+                raise RuntimeError(T("回读校验不一致"))
             self._info = self._read_state()
             self.updated.emit()
-            self._say("已改键：%s" % n68.decode_action(entry))
+            self._say(T("已改键：%s") % n68.decode_action(entry))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            self._say("改键失败：%s" % exc)
+            self._say(T("改键失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(int, "QVariantList", str, bool, result="QVariantMap")
     def setKeyMany(self, layer, indices, token, allow_factory_fn=False) -> dict:
         try:
             if layer not in (0, 1, 2, 3):
-                raise ValueError("无效层")
+                raise ValueError(T("无效层"))
             entry = _entry_token(token, allow_factory_fn)
             targets = self._normalize_indices(indices)
             with n68.Nano68() as kb:
@@ -1909,19 +1939,19 @@ class Backend(QObject):
                 kb.stop()
             for idx in targets:
                 if bytes(km2[3 * idx:3 * idx + 3]) != entry:
-                    raise RuntimeError("改键回读不一致（键 %d）" % idx)
+                    raise RuntimeError(T("改键回读不一致（键 %d）") % idx)
             self._refresh_after_write()
-            self._say("已把 %d 个选中键改为 %s" % (len(targets), n68.decode_action(entry)))
+            self._say(T("已把 %d 个选中键改为 %s") % (len(targets), n68.decode_action(entry)))
             return {"ok": True, "count": len(targets)}
         except Exception as exc:  # noqa: BLE001
-            self._say("多键改键失败：%s" % exc)
+            self._say(T("多键改键失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(int, "QVariantList", result="QVariantMap")
     def resetKeysMany(self, layer, indices) -> dict:
         try:
             if layer not in (0, 1, 2, 3):
-                raise ValueError("无效层")
+                raise ValueError(T("无效层"))
             targets = self._normalize_indices(indices)
             with n68.Nano68() as kb:
                 kb.start()
@@ -1938,12 +1968,12 @@ class Backend(QObject):
                 kb.stop()
             for idx in targets:
                 if bytes(km2[3 * idx:3 * idx + 3]) != defaults[3 * idx:3 * idx + 3]:
-                    raise RuntimeError("恢复出厂回读不一致（键 %d）" % idx)
+                    raise RuntimeError(T("恢复出厂回读不一致（键 %d）") % idx)
             self._refresh_after_write()
-            self._say("已恢复 %d 个选中键的出厂键值" % len(targets))
+            self._say(T("已恢复 %d 个选中键的出厂键值") % len(targets))
             return {"ok": True, "count": len(targets)}
         except Exception as exc:  # noqa: BLE001
-            self._say("多键恢复出厂失败：%s" % exc)
+            self._say(T("多键恢复出厂失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(int, int, result="QVariantMap")
@@ -1955,7 +1985,7 @@ class Backend(QObject):
                 defaults = kb.get_default_keys_raw(layer)
                 entry = bytes(defaults[3 * index:3 * index + 3])
                 if len(entry) != 3 or entry[0] == 0xFF:
-                    raise RuntimeError("该键没有出厂默认值")
+                    raise RuntimeError(T("该键没有出厂默认值"))
                 raw = kb.get_keymap_raw(layer)
                 old = bytes(raw[3 * index:3 * index + 3])
                 if old and old[0] not in (0x10, 0xFF, 0x00):
@@ -1965,13 +1995,13 @@ class Backend(QObject):
                 back = kb.get_keymap_raw(layer)[3 * index:3 * index + 3]
                 kb.stop()
             if bytes(back) != entry:
-                raise RuntimeError("回读校验不一致")
+                raise RuntimeError(T("回读校验不一致"))
             self._info = self._read_state()
             self.updated.emit()
-            self._say("已恢复出厂键值")
+            self._say(T("已恢复出厂键值"))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            self._say("恢复失败：%s" % exc)
+            self._say(T("恢复失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(result=str)
@@ -1996,7 +2026,7 @@ class Backend(QObject):
         undo = None
         try:
             if not (10 <= delay <= 1000):
-                raise ValueError("MT 判定延迟必须在 10..1000ms")
+                raise ValueError(T("MT 判定延迟必须在 10..1000ms"))
             delay_raw = max(1, min(100, int(round(delay / 10.0))))
             tap_b = n68.action_bytes(tap)
             hold_b = n68.action_bytes(hold)
@@ -2014,7 +2044,7 @@ class Backend(QObject):
                     mt = kb.get_mt()
                     free = _free_slots(mt, 6)
                     if not free:
-                        raise RuntimeError("没有空闲 MT 槽位")
+                        raise RuntimeError(T("没有空闲 MT 槽位"))
                     slot = free[0]
                     _adv_undo_capture_slots(kb, undo, "mt", [slot], {"mt": mt})
                     payload = tap_b + hold_b
@@ -2031,14 +2061,14 @@ class Backend(QObject):
                         undo["rolled"] = _adv_rollback(kb, undo)
                     raise
             if bytes(mt2[slot * 6:slot * 6 + 6]) != payload or bytes(km2[3 * index:3 * index + 3]) != entry:
-                raise RuntimeError("回读校验不一致")
+                raise RuntimeError(T("回读校验不一致"))
             undo = None
             self._refresh_after_write()
-            self._say("已绑定 MT：单击 %s / 按住 %s（%dms）" % (tap, hold, delay_raw * 10))
+            self._say(T("已绑定 MT：单击 %s / 按住 %s（%dms）") % (tap, hold, delay_raw * 10))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
             msg = _adv_failure_message(exc, undo)
-            self._say("绑定 MT 失败：%s" % msg)
+            self._say(T("绑定 MT 失败：%s") % msg)
             return {"ok": False, "message": msg}
 
     @Slot(int, int, str, str, str, str, float, float, float, float, int, int, int, int, result="QVariantMap")
@@ -2057,12 +2087,12 @@ class Backend(QObject):
                     actions.append(n68.action_bytes(tok))
                     selected += 1
             if selected == 0:
-                raise ValueError("至少选择一个动作")
+                raise ValueError(T("至少选择一个动作"))
             depths = [_depth_raw(x) for x in (d1, d2, d3, d4)]
             if any(not (0 <= m <= 0x3FF) for m in masks):
-                raise ValueError("DKS 区间掩码必须在 0..0x3FF")
+                raise ValueError(T("DKS 区间掩码必须在 0..0x3FF"))
             if all(m == 0 for m in masks):
-                raise ValueError("至少拖选一个区间，否则按键会失灵")
+                raise ValueError(T("至少拖选一个区间，否则按键会失灵"))
             with n68.Nano68() as kb:
                 kb.start()
                 kb.get_info()
@@ -2081,7 +2111,7 @@ class Backend(QObject):
                             n68._release_advanced(kb, layer, index, old)
                         free = _free_slots(dsk, 24)
                         if not free:
-                            raise RuntimeError("没有空闲 DKS 槽位")
+                            raise RuntimeError(T("没有空闲 DKS 槽位"))
                         slot = free[0]
                         block = bytearray(n68.DKS_TEMPLATE)
                     _adv_undo_capture_slots(kb, undo, "dsk", [slot], {"dsk": dsk})
@@ -2103,14 +2133,14 @@ class Backend(QObject):
                         undo["rolled"] = _adv_rollback(kb, undo)
                     raise
             if bytes(dsk2[slot * 24:slot * 24 + 24]) != bytes(block) or bytes(km2[3 * index:3 * index + 3]) != entry:
-                raise RuntimeError("回读校验不一致")
+                raise RuntimeError(T("回读校验不一致"))
             undo = None
             self._refresh_after_write()
-            self._say("已绑定 DKS（4 段深度 + 4 个动作 + 区间掩码）")
+            self._say(T("已绑定 DKS（4 段深度 + 4 个动作 + 区间掩码）"))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
             msg = _adv_failure_message(exc, undo)
-            self._say("绑定 DKS 失败：%s" % msg)
+            self._say(T("绑定 DKS 失败：%s") % msg)
             return {"ok": False, "message": msg}
 
     @Slot(int, int, str, result="QVariantMap")
@@ -2132,7 +2162,7 @@ class Backend(QObject):
                     tgl = kb.get_tgl()
                     free = _free_slots(tgl, 3)
                     if not free:
-                        raise RuntimeError("没有空闲 TGL 槽位")
+                        raise RuntimeError(T("没有空闲 TGL 槽位"))
                     slot = free[0]
                     _adv_undo_capture_slots(kb, undo, "tgl", [slot], {"tgl": tgl})
                     undo["written"] = True
@@ -2148,14 +2178,14 @@ class Backend(QObject):
                         undo["rolled"] = _adv_rollback(kb, undo)
                     raise
             if bytes(tgl2[slot * 3:slot * 3 + 3]) != act or bytes(km2[3 * index:3 * index + 3]) != entry:
-                raise RuntimeError("回读校验不一致")
+                raise RuntimeError(T("回读校验不一致"))
             undo = None
             self._refresh_after_write()
-            self._say("已绑定 TGL：切换 %s" % target)
+            self._say(T("已绑定 TGL：切换 %s") % target)
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
             msg = _adv_failure_message(exc, undo)
-            self._say("绑定 TGL 失败：%s" % msg)
+            self._say(T("绑定 TGL 失败：%s") % msg)
             return {"ok": False, "message": msg}
 
     @Slot(int, int, int, str, str, result="QVariantMap")
@@ -2163,12 +2193,12 @@ class Backend(QObject):
         undo = None
         try:
             if partner == index:
-                raise ValueError("搭档键不能是自己")
+                raise ValueError(T("搭档键不能是自己"))
             if not (0 <= index < 128 and 0 <= partner < 128):
-                raise ValueError("按键索引超出范围")
+                raise ValueError(T("按键索引超出范围"))
             tbyte = {"socd": 0x94, "rs": 0x93, "oks": 0x95}.get(kind)
             if tbyte is None:
-                raise ValueError("未知配对类型：" + str(kind))
+                raise ValueError(T("未知配对类型：") + str(kind))
             nibble = {"last": (0, 0), "key1": (1, 2), "key2": (2, 1), "neutral": (3, 3)}
             with n68.Nano68() as kb:
                 kb.start()
@@ -2181,9 +2211,9 @@ class Backend(QObject):
                 if already_paired:
                     if kind != "socd":
                         kb.stop()
-                        return {"ok": True, "message": "该配对已存在"}
+                        return {"ok": True, "message": T("该配对已存在")}
                     if mode not in nibble:
-                        raise ValueError("未知 SOCD 模式：" + str(mode))
+                        raise ValueError(T("未知 SOCD 模式：") + str(mode))
                     n1, n2 = nibble[mode]
                     travel = bytearray(kb.get_travel_raw())
                     undo = _adv_undo_start(layer)
@@ -2197,9 +2227,9 @@ class Backend(QObject):
                         time.sleep(0.2)
                         travel2 = kb.get_travel_raw()
                         if bytes(travel2[index * 8:index * 8 + 8]) != bytes(travel[index * 8:index * 8 + 8]):
-                            raise RuntimeError("SOCD 优先级回读不一致")
+                            raise RuntimeError(T("SOCD 优先级回读不一致"))
                         if bytes(travel2[partner * 8:partner * 8 + 8]) != bytes(travel[partner * 8:partner * 8 + 8]):
-                            raise RuntimeError("SOCD 搭档优先级回读不一致")
+                            raise RuntimeError(T("SOCD 搭档优先级回读不一致"))
                     except Exception:
                         if undo["written"]:
                             undo["rolled"] = _adv_rollback(kb, undo)
@@ -2207,14 +2237,14 @@ class Backend(QObject):
                     undo = None
                     kb.stop()
                     self._refresh_after_write()
-                    self._say("已更新 SOCD 优先模式：" + mode)
-                    return {"ok": True, "message": "SOCD 优先模式已更新"}
+                    self._say(T("已更新 SOCD 优先模式：") + mode)
+                    return {"ok": True, "message": T("SOCD 优先模式已更新")}
                 if e1[0] != 0x10 or e2[0] != 0x10:
-                    raise RuntimeError("配对需要两个普通键（请先解除高级键）")
+                    raise RuntimeError(T("配对需要两个普通键（请先解除高级键）"))
                 mt = kb.get_mt()
                 free = _free_slots(mt, 6)
                 if len(free) < 2:
-                    raise RuntimeError("没有足够的空闲 MT 槽位")
+                    raise RuntimeError(T("没有足够的空闲 MT 槽位"))
                 s1, s2 = free[0], free[1]
                 if kind == "oks":
                     slot1 = bytes(e1) + bytes([0x14, 0x00, e2[2]])
@@ -2228,7 +2258,7 @@ class Backend(QObject):
                 n1 = n2 = 0
                 if kind == "socd":
                     if mode not in nibble:
-                        raise ValueError("未知 SOCD 模式：" + str(mode))
+                        raise ValueError(T("未知 SOCD 模式：") + str(mode))
                     n1, n2 = nibble[mode]
                     travel = bytearray(kb.get_travel_raw())
                 undo = _adv_undo_start(layer)
@@ -2262,21 +2292,21 @@ class Backend(QObject):
                 ok = ok and bytes(travel2[index * 8:index * 8 + 8]) == bytes(travel[index * 8:index * 8 + 8])
                 ok = ok and bytes(travel2[partner * 8:partner * 8 + 8]) == bytes(travel[partner * 8:partner * 8 + 8])
             if not ok:
-                raise RuntimeError("回读校验不一致")
+                raise RuntimeError(T("回读校验不一致"))
             undo = None
             self._refresh_after_write()
-            self._say("已绑定 %s 配对（搭档键 #%d）" % (kind.upper(), partner))
+            self._say(T("已绑定 %s 配对（搭档键 #%d）") % (kind.upper(), partner))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
             msg = _adv_failure_message(exc, undo)
-            self._say("绑定配对失败：%s" % msg)
+            self._say(T("绑定配对失败：%s") % msg)
             return {"ok": False, "message": msg}
 
     @Slot(int, int, int, result="QVariantMap")
     def bindMacro(self, layer, index, number) -> dict:
         try:
             if not (1 <= number <= 10):
-                raise ValueError("宏编号必须在 1..10")
+                raise ValueError(T("宏编号必须在 1..10"))
             entry = bytes([0x70, (number - 1) & 0xFF, 0x00])
             with n68.Nano68() as kb:
                 kb.start()
@@ -2290,12 +2320,12 @@ class Backend(QObject):
                 km2 = kb.get_keymap_raw(layer)
                 kb.stop()
             if bytes(km2[3 * index:3 * index + 3]) != entry:
-                raise RuntimeError("回读校验不一致")
+                raise RuntimeError(T("回读校验不一致"))
             self._refresh_after_write()
-            self._say("已绑定宏 M%d" % number)
+            self._say(T("已绑定宏 M%d") % number)
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            self._say("绑定宏失败：%s" % exc)
+            self._say(T("绑定宏失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(result="QVariantList")
@@ -2317,7 +2347,7 @@ class Backend(QObject):
                 out.append({"number": i + 1, "steps": items})
             return out
         except Exception as exc:  # noqa: BLE001
-            self._say("读取宏失败：%s" % exc)
+            self._say(T("读取宏失败：%s") % exc)
             return []
 
     @Slot(result="QVariantList")
@@ -2337,7 +2367,7 @@ class Backend(QObject):
     def writeMacro(self, number, spec) -> dict:
         try:
             if not (1 <= number <= 10):
-                raise ValueError("宏编号必须在 1..10")
+                raise ValueError(T("宏编号必须在 1..10"))
             try:
                 steps = [] if not (spec or "").strip() else n68.parse_steps_spec(spec)
             except SystemExit as exc:
@@ -2350,7 +2380,7 @@ class Backend(QObject):
             macros, _offs, _end = n68.parse_macro_area(area)
             if not steps and not macros[number - 1]:
                 # 已经是空宏：不写设备，避免无意义地重排整个宏区头部
-                self._say("宏 M%d 本来就是空的，未写入设备" % number)
+                self._say(T("宏 M%d 本来就是空的，未写入设备") % number)
                 return {"ok": True, "skipped": True}
             macros[number - 1] = steps
             new_area = n68.build_macro_area(macros)
@@ -2372,11 +2402,11 @@ class Backend(QObject):
             back, _o, _e = n68.parse_macro_area(back_area)
             norm = lambda st: [(s["down"], s["key"], s["delay"]) for s in st]
             if norm(back[number - 1]) != norm(steps):
-                raise RuntimeError("宏回读校验不一致")
-            self._say("宏 M%d 已保存（%d 步）" % (number, len(steps)))
+                raise RuntimeError(T("宏回读校验不一致"))
+            self._say(T("宏 M%d 已保存（%d 步）") % (number, len(steps)))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            self._say("保存宏失败：%s" % exc)
+            self._say(T("保存宏失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(int, result="QVariantMap")
@@ -2387,9 +2417,9 @@ class Backend(QObject):
     def setPerkey(self, index, r, g, b) -> dict:
         try:
             if not (0 <= index < 128):
-                raise ValueError("按键索引超出范围")
+                raise ValueError(T("按键索引超出范围"))
             if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
-                raise ValueError("RGB 必须在 0..255")
+                raise ValueError(T("RGB 必须在 0..255"))
             with n68.Nano68() as kb:
                 kb.start()
                 kb.get_info()
@@ -2398,19 +2428,19 @@ class Backend(QObject):
                 block = kb.get_perkey_light()
                 kb.stop()
             if bytes(block[index * 3:index * 3 + 3]) != bytes([r, g, b]):
-                raise RuntimeError("逐键颜色回读校验不一致")
+                raise RuntimeError(T("逐键颜色回读校验不一致"))
             self._refresh_after_write()
-            self._say("键 %d 颜色已设置为 #%02X%02X%02X" % (index, r, g, b))
+            self._say(T("键 %d 颜色已设置为 #%02X%02X%02X") % (index, r, g, b))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            self._say("写入逐键颜色失败：%s" % exc)
+            self._say(T("写入逐键颜色失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(int, int, int, result="QVariantMap")
     def fillPerkey(self, r, g, b) -> dict:
         try:
             if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
-                raise ValueError("RGB 必须在 0..255")
+                raise ValueError(T("RGB 必须在 0..255"))
             targets = []
             info = self._info or {}
             for item in info.get("layout", []):
@@ -2429,12 +2459,12 @@ class Backend(QObject):
                 kb.stop()
             for idx in targets:
                 if bytes(block[idx * 3:idx * 3 + 3]) != bytes([r, g, b]):
-                    raise RuntimeError("键 %d 回读校验不一致" % idx)
+                    raise RuntimeError(T("键 %d 回读校验不一致") % idx)
             self._refresh_after_write()
-            self._say("已把 %d 个键填充为 #%02X%02X%02X" % (len(targets), r, g, b))
+            self._say(T("已把 %d 个键填充为 #%02X%02X%02X") % (len(targets), r, g, b))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            self._say("批量填充失败：%s" % exc)
+            self._say(T("批量填充失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(result="QVariantMap")
@@ -2450,18 +2480,18 @@ class Backend(QObject):
                 back = kb.get_func()
                 kb.stop()
             if back[8] != 0:
-                raise RuntimeError("回读校验不一致")
+                raise RuntimeError(T("回读校验不一致"))
             self._refresh_after_write()
-            self._say("已切换到「自定义」灯效模式，逐键颜色现在可见")
+            self._say(T("已切换到「自定义」灯效模式，逐键颜色现在可见"))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            self._say("切换灯效模式失败：%s" % exc)
+            self._say(T("切换灯效模式失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(str, result="QVariantMap")
     def backup(self, path) -> dict:
         if self._long_op_active:
-            return {"ok": False, "message": "已有设备操作进行中，请稍候"}
+            return {"ok": False, "message": T("已有设备操作进行中，请稍候")}
         try:
             with n68.Nano68() as kb:
                 kb.start()
@@ -2470,29 +2500,29 @@ class Backend(QObject):
                 kb.stop()
             out = n68.dump_to_dict(data, info)
             _write_json_atomic(path, out)
-            self._say("已备份到 %s" % path)
+            self._say(T("已备份到 %s") % path)
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            self._say("备份失败：%s" % exc)
+            self._say(T("备份失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     def _factory_reset_work(self, stage) -> dict:
         """Blocking factoryReset body (backup -> 0xEE -> wait -> read); worker-safe."""
         saved = None
         try:
-            stage("正在备份当前配置…")
+            stage(T("正在备份当前配置…"))
             with n68.Nano68() as kb:
                 kb.start()
                 info = kb.get_info() or {}
                 data = n68.collect_all(kb)
                 saved = n68.save_pre_restore(n68.dump_to_dict(data, info))
-                stage("正在发送恢复出厂设置…")
+                stage(T("正在发送恢复出厂设置…"))
                 rep = kb.factory_reset()
             if rep is None:
-                raise RuntimeError("设备没有响应恢复出厂设置命令")
-            stage("等待设备恢复…")
+                raise RuntimeError(T("设备没有响应恢复出厂设置命令"))
+            stage(T("等待设备恢复…"))
             self._sleep_pumping(2.0)
-            stage("正在读取设备状态…")
+            stage(T("正在读取设备状态…"))
             snapshot = None
             try:
                 snapshot = self._read_state_data()
@@ -2513,16 +2543,16 @@ class Backend(QObject):
         factoryResetAsync() so the 2 s device wait never freezes the GUI.
         """
         if self._long_op_active:
-            return {"ok": False, "message": "已有设备操作进行中，请稍候"}
+            return {"ok": False, "message": T("已有设备操作进行中，请稍候")}
         self._long_op_active = True
         try:
-            with self._busy_guard("正在恢复出厂设置…"):
+            with self._busy_guard(T("正在恢复出厂设置…")):
                 try:
                     result = self._factory_reset_work(self._set_busy_stage)
                     return self._finish_long_op("factoryReset", result)
                 except (Exception, SystemExit) as exc:  # noqa: BLE001
                     logger.warning("恢复出厂设置失败：{}", exc)
-                    self._say("恢复出厂设置失败：%s" % exc)
+                    self._say(T("恢复出厂设置失败：%s") % exc)
                     return {"ok": False, "message": str(exc)}
         finally:
             self._long_op_active = False
@@ -2535,49 +2565,49 @@ class Backend(QObject):
     @Slot(str, result="QVariantMap")
     def restore(self, path) -> dict:
         if self._long_op_active:
-            return {"ok": False, "message": "已有设备操作进行中，请稍候"}
+            return {"ok": False, "message": T("已有设备操作进行中，请稍候")}
         self._long_op_active = True
         cur = None
         saved = None
         try:
-            with self._busy_guard("正在还原配置…"):
+            with self._busy_guard(T("正在还原配置…")):
                 try:
-                    self._set_busy_stage("正在读取当前配置…")
+                    self._set_busy_stage(T("正在读取当前配置…"))
                     data, raw = n68.load_dump(path)
                     dev = (raw or {}).get("device") or {}
                     if dev:
                         vid = str(dev.get("vid", "")).lower()
                         pid = str(dev.get("pid", "")).lower()
                         if vid != hex(n68.VID).lower() or pid != hex(n68.PID).lower():
-                            raise ValueError("备份来自其他设备（%s:%s），拒绝写入" % (vid, pid))
+                            raise ValueError(T("备份来自其他设备（%s:%s），拒绝写入") % (vid, pid))
                     with n68.Nano68() as kb:
                         kb.start()
                         info = kb.get_info() or {}
                         cur = n68.collect_all(kb)
                         kb.stop()
-                    self._set_busy_stage("正在保存 pre-restore 快照…")
+                    self._set_busy_stage(T("正在保存 pre-restore 快照…"))
                     saved = n68.save_pre_restore(n68.dump_to_dict(cur, info))
-                    self._set_busy_stage("正在写入设备…")
+                    self._set_busy_stage(T("正在写入设备…"))
                     with n68.Nano68() as kb:
                         kb.start()
                         n68.write_all(kb, data)
                         time.sleep(0.5)
                         kb.stop()
-                    self._set_busy_stage("等待设备重连…")
+                    self._set_busy_stage(T("等待设备重连…"))
                     self._sleep_pumping(1.5)
-                    self._set_busy_stage("正在回读校验…")
+                    self._set_busy_stage(T("正在回读校验…"))
                     back = n68.read_all_with_retry()
                     if back is None or any(back[k] != data[k] for k in data):
-                        raise RuntimeError("还原后校验不一致")
+                        raise RuntimeError(T("还原后校验不一致"))
                     self._info = self._read_state()
                     self.updated.emit()
-                    self._say("已从 %s 还原（原状态存 %s）" % (path, saved))
+                    self._say(T("已从 %s 还原（原状态存 %s）") % (path, saved))
                     return {"ok": True, "saved": saved}
                 except (Exception, SystemExit) as exc:  # noqa: BLE001
                     rolled = False
                     rollback_err = ""
                     if cur is not None:
-                        self._set_busy_stage("正在回滚…")
+                        self._set_busy_stage(T("正在回滚…"))
                         try:
                             with n68.Nano68() as kb:
                                 kb.start()
@@ -2592,11 +2622,11 @@ class Backend(QObject):
                     logger.warning("还原失败：{}", exc)
                     if cur is not None and not rolled:
                         logger.warning("还原自动回滚未完成：{}", rollback_err or "回读校验不一致")
-                    msg = "还原失败：%s" % exc
+                    msg = T("还原失败：%s") % exc
                     if cur is not None:
-                        msg += "；已自动回滚" if rolled else "；自动回滚失败，请用 %s 手动还原" % saved
+                        msg += T("；已自动回滚") if rolled else T("；自动回滚失败，请用 %s 手动还原") % saved
                         if rollback_err:
-                            msg += "（回滚错误：%s）" % rollback_err
+                            msg += T("（回滚错误：%s）") % rollback_err
                     self._say(msg)
                     return {"ok": False, "message": msg, "rolled_back": rolled, "saved": saved}
         finally:
@@ -2625,10 +2655,10 @@ class Backend(QObject):
                     kb.set_func(snapshot)
                     raise
                 kb.stop()
-            self._say("校准已开始：请逐个按键到底并保持约 1 秒，重复 2-3 轮，完成后点结束")
+            self._say(T("校准已开始：请逐个按键到底并保持约 1 秒，重复 2-3 轮，完成后点结束"))
             return {"ok": True, "saved": saved}
         except Exception as exc:  # noqa: BLE001
-            self._say("开始校准失败：%s" % exc)
+            self._say(T("开始校准失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(result="QVariantMap")
@@ -2673,12 +2703,12 @@ class Backend(QObject):
             self._info = self._read_state()
             self.updated.emit()
             if not verified:
-                self._say("校准已结束，但设置回读校验不一致，请检查亮度/调试模式")
-                return {"ok": False, "message": "回读校验不一致", "answered": bool(answered)}
-            self._say("校准已结束（0xA9 %s），亮度/调试模式已恢复" % ("应答" if answered else "无应答但已接受"))
+                self._say(T("校准已结束，但设置回读校验不一致，请检查亮度/调试模式"))
+                return {"ok": False, "message": T("回读校验不一致"), "answered": bool(answered)}
+            self._say(T("校准已结束（0xA9 %s），亮度/调试模式已恢复") % (T("应答") if answered else T("无应答但已接受")))
             return {"ok": True, "answered": bool(answered)}
         except Exception as exc:  # noqa: BLE001
-            self._say("结束校准失败：%s" % exc)
+            self._say(T("结束校准失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     # ---------------- calibration live monitor (official flow) ----------------
@@ -2716,9 +2746,9 @@ class Backend(QObject):
             back = kb.get_func()
             kb.stop()
         if (back[7] & 0x08) != (0x08 if on else 0):
-            raise RuntimeError("调试模式回读校验不一致")
+            raise RuntimeError(T("调试模式回读校验不一致"))
         if on and back[9] != 0:
-            raise RuntimeError("校准背光关闭回读校验不一致")
+            raise RuntimeError(T("校准背光关闭回读校验不一致"))
         return snapshot
 
     def _restore_mon_func_snapshot(self) -> bool:
@@ -2742,7 +2772,7 @@ class Backend(QObject):
                 back = kb.get_func()
                 kb.stop()
             if (back[7] & 0x08) != (snap[7] & 0x08) or back[9] != snap[9]:
-                raise RuntimeError("调试模式/亮度恢复校验不一致")
+                raise RuntimeError(T("调试模式/亮度恢复校验不一致"))
             return True
         except Exception:  # noqa: BLE001
             logger.exception("实时上报中断后恢复调试模式/亮度失败")
@@ -2778,13 +2808,13 @@ class Backend(QObject):
             self._mon_timer.start()
             self.calMonitorChanged.emit(True)
             self.calCalibratingChanged.emit(False)
-            self._say("已开启实时行程上报（离开页面或关闭后自动恢复）")
+            self._say(T("已开启实时行程上报（离开页面或关闭后自动恢复）"))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
             self._stop_monitor_internal()
             if not self._restore_mon_func_snapshot():
-                self._say("开启失败且恢复调试状态失败，请检查设备亮度/调试模式")
-            self._say("开启实时上报失败：%s" % exc)
+                self._say(T("开启失败且恢复调试状态失败，请检查设备亮度/调试模式"))
+            self._say(T("开启实时上报失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     def _cal_poll(self) -> None:
@@ -2816,9 +2846,9 @@ class Backend(QObject):
             logger.warning("实时行程读取中断：{}", exc)
             self._stop_monitor_internal()
             if self._restore_mon_func_snapshot():
-                self._say("实时行程读取中断：%s" % exc)
+                self._say(T("实时行程读取中断：%s") % exc)
             else:
-                self._say("实时行程读取中断：%s；调试模式/亮度恢复失败，请检查设备" % exc)
+                self._say(T("实时行程读取中断：%s；调试模式/亮度恢复失败，请检查设备") % exc)
 
     def _stop_monitor_internal(self) -> None:
         self._mon_active = False
@@ -2850,7 +2880,7 @@ class Backend(QObject):
     def stopCalMonitor(self) -> dict:
         try:
             if self._calibrating:
-                raise RuntimeError("请先保存校准再关闭实时上报")
+                raise RuntimeError(T("请先保存校准再关闭实时上报"))
             self._stop_monitor_internal()
             snap = self._mon_func_snapshot
             self._mon_func_snapshot = None
@@ -2865,18 +2895,18 @@ class Backend(QObject):
                     back = kb.get_func()
                     kb.stop()
                 if (back[7] & 0x08) != (snap[7] & 0x08) or back[9] != snap[9]:
-                    raise RuntimeError("调试模式/亮度恢复校验不一致")
-            self._say("已关闭实时行程上报")
+                    raise RuntimeError(T("调试模式/亮度恢复校验不一致"))
+            self._say(T("已关闭实时行程上报"))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            self._say("关闭实时上报失败：%s" % exc)
+            self._say(T("关闭实时上报失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(result="QVariantMap")
     def calBegin(self) -> dict:
         try:
             if not self._mon_active:
-                raise RuntimeError("请先开启实时上报")
+                raise RuntimeError(T("请先开启实时上报"))
             if self._calibrating:
                 return {"ok": True}
             if self._mon_timer is not None:
@@ -2887,19 +2917,19 @@ class Backend(QObject):
             if self._mon_timer is not None:
                 self._mon_timer.start()
             self.calCalibratingChanged.emit(True)
-            self._say("校准已开始：逐个按键到底并保持约 1 秒，重复 2-3 次，完成后点「保存校准」")
+            self._say(T("校准已开始：逐个按键到底并保持约 1 秒，重复 2-3 次，完成后点「保存校准」"))
             return {"ok": True, "answered": bool(r)}
         except Exception as exc:  # noqa: BLE001
-            self._say("开始校准失败：%s" % exc)
+            self._say(T("开始校准失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(result="QVariantMap")
     def calSave(self) -> dict:
         try:
             if not self._mon_active:
-                raise RuntimeError("实时上报未开启")
+                raise RuntimeError(T("实时上报未开启"))
             if not self._calibrating:
-                raise RuntimeError("尚未开始校准")
+                raise RuntimeError(T("尚未开始校准"))
             if self._mon_timer is not None:
                 self._mon_timer.stop()
             r = self._mon_xfer(n68.CMD["cal_end"], timeout=3.0)
@@ -2927,12 +2957,12 @@ class Backend(QObject):
                 ok = (back[7] & 0x08) == 0 and back[9] == 60
             self._refresh_after_write()
             if not ok:
-                self._say("校准已保存，但亮度/调试模式回读校验不一致")
-                return {"ok": False, "message": "回读校验不一致", "answered": bool(r)}
-            self._say("校准已保存（0xA9 %s），实时上报已关闭" % ("已应答" if r else "无应答但已接受"))
+                self._say(T("校准已保存，但亮度/调试模式回读校验不一致"))
+                return {"ok": False, "message": T("回读校验不一致"), "answered": bool(r)}
+            self._say(T("校准已保存（0xA9 %s），实时上报已关闭") % (T("已应答") if r else T("无应答但已接受")))
             return {"ok": True, "answered": bool(r)}
         except Exception as exc:  # noqa: BLE001
-            self._say("保存校准失败：%s" % exc)
+            self._say(T("保存校准失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot()
@@ -3029,9 +3059,9 @@ class Backend(QObject):
             if self._recording:
                 return {"ok": True}
             if self._calibrating:
-                raise RuntimeError("校准进行中，不能录制宏")
+                raise RuntimeError(T("校准进行中，不能录制宏"))
             if self._mon_active:
-                raise RuntimeError("校准页的实时上报正在运行，请先关闭")
+                raise RuntimeError(T("校准页的实时上报正在运行，请先关闭"))
             res = self.startCalMonitor()
             if not res.get("ok"):
                 return res
@@ -3040,10 +3070,10 @@ class Backend(QObject):
             self._rec_key_state = {}
             self._rec_last_t = time.monotonic()
             self.macroRecordingChanged.emit(True)
-            self._say("宏录制已开始：按键盘录入，点击「停止录制」结束（录制期间背光会暂时关闭）")
+            self._say(T("宏录制已开始：按键盘录入，点击「停止录制」结束（录制期间背光会暂时关闭）"))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            self._say("开始宏录制失败：%s" % exc)
+            self._say(T("开始宏录制失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(result="QVariantMap")
@@ -3055,10 +3085,10 @@ class Backend(QObject):
             self.macroRecordingChanged.emit(False)
             res = self.stopCalMonitor()
             if res.get("ok"):
-                self._say("宏录制已结束：共 %d 步，检查/编辑后点击「保存宏」写入设备" % len(self._rec_steps))
+                self._say(T("宏录制已结束：共 %d 步，检查/编辑后点击「保存宏」写入设备") % len(self._rec_steps))
             return res
         except Exception as exc:  # noqa: BLE001
-            self._say("停止宏录制失败：%s" % exc)
+            self._say(T("停止宏录制失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     def _record_frame(self, frame: dict) -> None:
@@ -3091,7 +3121,7 @@ class Backend(QObject):
     def applyShaft(self, index, shaft_type) -> dict:
         try:
             if not (0 <= shaft_type <= 31):
-                raise ValueError("轴体编码超出范围")
+                raise ValueError(T("轴体编码超出范围"))
             with n68.Nano68() as kb:
                 kb.start()
                 raw = kb.get_travel_raw()
@@ -3103,13 +3133,13 @@ class Backend(QObject):
                 back = kb.get_travel_raw()[index * 8:index * 8 + 8]
                 kb.stop()
             if back != bytes(new):
-                raise RuntimeError("回读校验不一致")
+                raise RuntimeError(T("回读校验不一致"))
             self._info = self._read_state()
             self.updated.emit()
-            self._say("键 %d 轴体已写入（编码 %d）" % (index, shaft_type))
+            self._say(T("键 %d 轴体已写入（编码 %d）") % (index, shaft_type))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            self._say("键 %d 轴体写入失败：%s" % (index, exc))
+            self._say(T("键 %d 轴体写入失败：%s") % (index, exc))
             return {"ok": False, "message": str(exc)}
 
     @Slot(bool, result="QVariantMap")
@@ -3127,26 +3157,26 @@ class Backend(QObject):
                 back = kb.get_func()
                 kb.stop()
             if ((back[7] >> 1) & 1) != (1 if on else 0):
-                raise RuntimeError("断触优化回读校验不一致")
+                raise RuntimeError(T("断触优化回读校验不一致"))
             self._info = self._read_state()
             self.updated.emit()
-            self._say("断触优化已%s" % ("开启" if on else "关闭"))
+            self._say(T("断触优化已%s") % (T("开启") if on else T("关闭")))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            self._say("断触优化写入失败：%s" % exc)
+            self._say(T("断触优化写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(result="QVariantList")
     def shaftItems(self):
         return [
-            {"label": "磁玉轴", "value": 2, "travel": 3.3},
-            {"label": "封底磁银轴", "value": 4, "travel": 3.7},
-            {"label": "磁皇轴", "value": 6, "travel": 3.4},
-            {"label": "天王轴", "value": 7, "travel": 3.4},
-            {"label": "磁玉电竞Pro轴", "value": 9, "travel": 3.4},
-            {"label": "万磁Gaming", "value": 10, "travel": 3.4},
-            {"label": "万磁王轴", "value": 11, "travel": 3.4},
-            {"label": "极光磁轴", "value": 14, "travel": 3.4},
+            {"label": T("磁玉轴"), "value": 2, "travel": 3.3},
+            {"label": T("封底磁银轴"), "value": 4, "travel": 3.7},
+            {"label": T("磁皇轴"), "value": 6, "travel": 3.4},
+            {"label": T("天王轴"), "value": 7, "travel": 3.4},
+            {"label": T("磁玉电竞Pro轴"), "value": 9, "travel": 3.4},
+            {"label": T("万磁Gaming"), "value": 10, "travel": 3.4},
+            {"label": T("万磁王轴"), "value": 11, "travel": 3.4},
+            {"label": T("极光磁轴"), "value": 14, "travel": 3.4},
         ]
 
     def _layout_indices(self):
@@ -3160,17 +3190,17 @@ class Backend(QObject):
         for value in (indices or []):
             idx = int(value)
             if not (0 <= idx < 128):
-                raise ValueError("按键索引超出范围")
+                raise ValueError(T("按键索引超出范围"))
             if idx not in out:
                 out.append(idx)
         if not out:
-            raise RuntimeError("没有选择按键")
+            raise RuntimeError(T("没有选择按键"))
         return out
 
     def _bulk_travel(self, patcher, message):
         indexes = self._layout_indices()
         if not indexes:
-            raise RuntimeError("没有可写入的物理按键")
+            raise RuntimeError(T("没有可写入的物理按键"))
         return self._bulk_travel_indices(indexes, patcher, message)
 
     def _bulk_travel_indices(self, indexes, patcher, message):
@@ -3194,7 +3224,7 @@ class Backend(QObject):
             kb.stop()
         for idx, new in changed.items():
             if back[idx * 8:idx * 8 + 8] != new:
-                raise RuntimeError("写入回读不一致（键 %d）" % idx)
+                raise RuntimeError(T("写入回读不一致（键 %d）") % idx)
         self._info = self._read_state()
         self.updated.emit()
         self._say(message % len(changed))
@@ -3205,23 +3235,23 @@ class Backend(QObject):
         try:
             def patcher(old, idx):
                 return n68.patch_entry(old, actuation=act)
-            return self._bulk_travel(patcher, "已把行程写入全部 %d 键")
+            return self._bulk_travel(patcher, T("已把行程写入全部 %d 键"))
         except Exception as exc:  # noqa: BLE001
-            self._say("全局行程写入失败：%s" % exc)
+            self._say(T("全局行程写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(int, float, float, result="QVariantMap")
     def applyRtAll(self, trigger_type, press_rt, release_rt) -> dict:
         try:
             if trigger_type not in (0, 1, 2):
-                raise ValueError("全局 RT 状态必须是 0/1/2")
+                raise ValueError(T("全局 RT 状态必须是 0/1/2"))
             def patcher(old, idx):
                 return n68.patch_entry(old, trigger_type=trigger_type,
                                        press_rt=press_rt, release_rt=release_rt)
-            msg = "已把 RT 设置（按下 %.2f / 抬起 %.2f mm）写入全部 %%d 键" % (press_rt, release_rt)
+            msg = T("已把 RT 设置（按下 %.2f / 抬起 %.2f mm）写入全部 %%d 键") % (press_rt, release_rt)
             return self._bulk_travel(patcher, msg)
         except Exception as exc:  # noqa: BLE001
-            self._say("全局 RT 写入失败：%s" % exc)
+            self._say(T("全局 RT 写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(float, float, result="QVariantMap")
@@ -3230,11 +3260,11 @@ class Backend(QObject):
             def patcher(old, idx):
                 return n68.patch_entry(old, press_deadzone=press_deadzone,
                                        release_deadzone=release_deadzone)
-            msg = "已把死区设置（触发 %.2f / 重置 %.2f mm）写入全部 %%d 键" % (
+            msg = T("已把死区设置（触发 %.2f / 重置 %.2f mm）写入全部 %%d 键") % (
                 press_deadzone, release_deadzone)
             return self._bulk_travel(patcher, msg)
         except Exception as exc:  # noqa: BLE001
-            self._say("全局死区写入失败：%s" % exc)
+            self._say(T("全局死区写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot("QVariantList", float, float, float, float, float, int, result="QVariantMap")
@@ -3247,24 +3277,24 @@ class Backend(QObject):
                 return n68.patch_entry(old, actuation=act, press_rt=prt, release_rt=rrt,
                                        press_deadzone=pdz, release_deadzone=rdz,
                                        trigger_type=trigger_type)
-            return self._bulk_travel_indices(targets, patcher, "已写入 %d 个选中按键")
+            return self._bulk_travel_indices(targets, patcher, T("已写入 %d 个选中按键"))
         except Exception as exc:  # noqa: BLE001
-            self._say("多键行程写入失败：%s" % exc)
+            self._say(T("多键行程写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot("QVariantList", int, result="QVariantMap")
     def applyShaftMany(self, indices, shaft_type) -> dict:
         try:
             if not (0 <= shaft_type <= 31):
-                raise ValueError("轴体编码超出范围")
+                raise ValueError(T("轴体编码超出范围"))
             targets = self._normalize_indices(indices)
             def patcher(old, idx):
                 new = bytearray(old)
                 new[0] = (new[0] & 0xE0) | (shaft_type & 0x1F)
                 return bytes(new)
-            return self._bulk_travel_indices(targets, patcher, "已把轴体写入 %d 个选中按键")
+            return self._bulk_travel_indices(targets, patcher, T("已把轴体写入 %d 个选中按键"))
         except Exception as exc:  # noqa: BLE001
-            self._say("多键轴体写入失败：%s" % exc)
+            self._say(T("多键轴体写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(result=int)
@@ -3276,7 +3306,7 @@ class Backend(QObject):
         try:
             save_theme_mode(mode)
         except Exception as exc:  # noqa: BLE001
-            self._say("保存主题设置失败：%s" % exc)
+            self._say(T("保存主题设置失败：%s") % exc)
 
     @Slot(result=str)
     def appVersion(self) -> str:
@@ -3290,7 +3320,7 @@ class Backend(QObject):
             os.makedirs(path, exist_ok=True)
             os.startfile(path)  # type: ignore[attr-defined]
         except Exception as exc:  # noqa: BLE001
-            self._say("无法打开日志目录：%s" % exc)
+            self._say(T("无法打开日志目录：%s") % exc)
 
     @Slot(result="QVariantList")
     def licenseCatalog(self) -> list:
@@ -3332,7 +3362,7 @@ class Backend(QObject):
             + "=" * 72 + "\n\n" + _license_text("licenses/GPL-2.0.txt")
         )
         specs = [
-            ("librelions", "LibreLions（本项目）", project_version, "Apache-2.0",
+            ("librelions", T("LibreLions（本项目）"), project_version, "Apache-2.0",
              "https://github.com/wmrasw/LibreLions", "LICENSE"),
             ("qt", "PySide6 / Qt for Python", _dist_version("PySide6-Essentials", "PySide6"),
              "LGPL-3.0 / GPL-2.0 / GPL-3.0",
@@ -3350,7 +3380,7 @@ class Backend(QObject):
              "https://github.com/Delgan/win32-setctime", "licenses/win32-setctime-MIT.txt"),
             ("python", "Python", "%d.%d.%d" % sys.version_info[:3], "PSF License",
              "https://www.python.org/", "licenses/Python-PSF-LICENSE.txt"),
-            ("docs", "LibreLions 文档", "-", "CC BY 4.0",
+            ("docs", T("LibreLions 文档"), "-", "CC BY 4.0",
              "https://github.com/wmrasw/LibreLions", "docs/LICENSE-CC-BY-4.0.txt"),
         ]
         catalog = []
@@ -3369,7 +3399,7 @@ class Backend(QObject):
     def setPerkeyMany(self, indices, r, g, b) -> dict:
         try:
             if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
-                raise ValueError("RGB 必须在 0..255")
+                raise ValueError(T("RGB 必须在 0..255"))
             targets = self._normalize_indices(indices)
             with n68.Nano68() as kb:
                 kb.start()
@@ -3381,10 +3411,10 @@ class Backend(QObject):
                 kb.stop()
             for idx in targets:
                 if bytes(block[idx * 3:idx * 3 + 3]) != bytes([r, g, b]):
-                    raise RuntimeError("键 %d 回读校验不一致" % idx)
+                    raise RuntimeError(T("键 %d 回读校验不一致") % idx)
             self._refresh_after_write()
-            self._say("已把 %d 个选中键设为 #%02X%02X%02X" % (len(targets), r, g, b))
+            self._say(T("已把 %d 个选中键设为 #%02X%02X%02X") % (len(targets), r, g, b))
             return {"ok": True, "count": len(targets)}
         except Exception as exc:  # noqa: BLE001
-            self._say("多键颜色写入失败：%s" % exc)
+            self._say(T("多键颜色写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}

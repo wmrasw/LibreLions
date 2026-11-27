@@ -17,6 +17,7 @@ from loguru import logger  # noqa: E402
 from pyhuskarui.husapp import HusApp  # noqa: E402
 
 from .backend import Backend  # noqa: E402
+from .i18n import I18n, install_translator, load_ui_language  # noqa: E402
 from .ui_settings import load_theme_mode  # noqa: E402
 from .theme_bridge import ThemeBridge  # noqa: E402
 
@@ -63,15 +64,24 @@ def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -
     app.setApplicationName("LibreLions")
     app.setApplicationDisplayName("LibreLions")
     app.setOrganizationName("LibreLions")
-    app.setApplicationVersion("1.109.1")
+    app.setApplicationVersion("1.110.0")
     log_path = setup_logging()
     logger.info("version {}, log {}", app.applicationVersion(), log_path)
     app.setFont(QFont("Microsoft YaHei UI", 10))
+
+    # i18n：在 QML 加载前按持久化 uiLanguage 安装 QTranslator（zh_CN 用源字符串；
+    # en_US 缺 .qm 时只记 warning 并保持中文，不影响启动）。必须在引擎加载 QML 前完成，
+    # 否则已经求值的 qsTr 不会走翻译；I18n 桥再暴露给 QML 做语言选择。
+    ui_language = load_ui_language()
+    install_translator(app, ui_language)
+    logger.info("ui language {}", ui_language)
 
     # GUI 的同步设备会话发生在主线程：设备锁争用时应尽快失败而不是无遮罩冻结 4s。
     # CLI 不设置该变量，仍保留较宽松的默认等待。
     os.environ.setdefault("N68_DEVICE_LOCK_TIMEOUT", "1.0")
     engine = QQmlApplicationEngine()
+    i18n = I18n(engine)
+    engine.rootContext().setContextProperty("i18n", i18n)
     backend = Backend()
     app.aboutToQuit.connect(backend.shutdown)
     engine.rootContext().setContextProperty("backend", backend)

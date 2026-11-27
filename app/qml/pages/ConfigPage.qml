@@ -40,7 +40,7 @@ Item {
     }
 
     function openCreate() {
-        draftName = "配置 " + (profiles.length + 1);
+        draftName = qsTr("配置 ") + (profiles.length + 1);
         createDialog.open();
     }
 
@@ -63,12 +63,12 @@ Item {
     }
 
     function suggestedExportName(name) {
-        var base = String(name || "配置").trim();
+        var base = String(name || qsTr("配置")).trim();
         base = base.replace(/[\\/:*?"<>|]/g, "_");
         if (/\.json$/i.test(base))
             base = base.substring(0, base.length - 5);
         if (!base)
-            base = "配置";
+            base = qsTr("配置");
         return base + ".json";
     }
 
@@ -120,13 +120,13 @@ Item {
             ColumnLayout {
                 spacing: 4
                 HusText {
-                    text: "本地配置"
+                    text: qsTr("本地配置")
                     font.bold: true
                     font.pixelSize: HusTheme.Primary.fontPrimarySizeHeading4
                     color: HusTheme.Primary.colorTextPrimary
                 }
                 HusText {
-                    text: "配置保存在这台电脑上，不写入键盘板载存储。"
+                    text: qsTr("配置保存在这台电脑上，不写入键盘板载存储。")
                     font.pixelSize: 12
                     color: HusTheme.Primary.colorTextTertiary
                 }
@@ -136,12 +136,12 @@ Item {
 
             HusButton {
                 focusPolicy: Qt.NoFocus
-                text: "导入配置"
+                text: qsTr("导入配置")
                 onClicked: importDialog.open()
             }
             HusButton {
                 focusPolicy: Qt.NoFocus
-                text: "新建配置"
+                text: qsTr("新建配置")
                 type: HusButton.Type_Primary
                 enabled: root.dev.ok === true
                 onClicked: root.openCreate()
@@ -152,7 +152,7 @@ Item {
             Layout.fillWidth: true
             spacing: 8
             HusText {
-                text: "我的配置"
+                text: qsTr("我的配置")
                 font.bold: true
                 font.pixelSize: 13
                 color: HusTheme.Primary.colorTextSecondary
@@ -205,7 +205,7 @@ Item {
                         color: HusTheme.Primary.colorPrimary
                         HusText {
                             anchors.centerIn: parent
-                            text: "板载"
+                            text: qsTr("板载")
                             font.pixelSize: 10
                             color: "white"
                         }
@@ -219,7 +219,7 @@ Item {
                             Layout.fillWidth: true
                             spacing: 8
                             HusText {
-                                text: "板载配置"
+                                text: qsTr("板载配置")
                                 font.bold: true
                                 font.pixelSize: 14
                                 color: HusTheme.Primary.colorTextPrimary
@@ -231,7 +231,7 @@ Item {
                                 color: HusTheme.Primary.colorFillTertiary
                                 HusText {
                                     anchors.centerIn: parent
-                                    text: "未备份"
+                                    text: qsTr("未备份")
                                     color: HusTheme.Primary.colorTextTertiary
                                     font.pixelSize: 10
                                 }
@@ -240,7 +240,7 @@ Item {
                         }
 
                         HusText {
-                            text: "当前键盘配置与所有本地配置都不同"
+                            text: qsTr("当前键盘配置与所有本地配置都不同")
                             font.pixelSize: 10
                             color: HusTheme.Primary.colorTextTertiary
                         }
@@ -248,7 +248,7 @@ Item {
 
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "保存当前配置"
+                        text: qsTr("保存当前配置")
                         sizeHint: "small"
                         Layout.alignment: Qt.AlignVCenter
                         onClicked: root.openCreate()
@@ -326,7 +326,7 @@ Item {
                                     HusText {
                                         id: activeLabel
                                         anchors.centerIn: parent
-                                        text: "应用中"
+                                        text: qsTr("应用中")
                                         color: "white"
                                         font.pixelSize: 10
                                     }
@@ -335,7 +335,7 @@ Item {
                             }
 
                             HusText {
-                                text: modelData.created || "本地配置"
+                                text: modelData.created || qsTr("本地配置")
                                 color: HusTheme.Primary.colorTextTertiary
                                 font.pixelSize: 10
                             }
@@ -343,26 +343,26 @@ Item {
 
                         HusButton {
                             focusPolicy: Qt.NoFocus
-                            text: "应用"
+                            text: qsTr("应用")
                             sizeHint: "small"
                             type: HusButton.Type_Primary
                             onClicked: root.beginApply(modelData)
                         }
                         HusButton {
                             focusPolicy: Qt.NoFocus
-                            text: "重命名"
+                            text: qsTr("重命名")
                             sizeHint: "small"
                             onClicked: root.openRename(modelData)
                         }
                         HusButton {
                             focusPolicy: Qt.NoFocus
-                            text: "导出"
+                            text: qsTr("导出")
                             sizeHint: "small"
                             onClicked: root.beginExport(modelData)
                         }
                         HusButton {
                             focusPolicy: Qt.NoFocus
-                            text: "删除"
+                            text: qsTr("删除")
                             sizeHint: "small"
                             onClicked: root.beginDelete(modelData)
                         }
@@ -387,13 +387,13 @@ Item {
 
                     HusText {
                         Layout.alignment: Qt.AlignHCenter
-                        text: "本地无存储配置"
+                        text: qsTr("本地无存储配置")
                         color: HusTheme.Primary.colorTextSecondary
                         font.pixelSize: 14
                     }
                     HusText {
                         Layout.alignment: Qt.AlignHCenter
-                        text: "点击右上角「新建配置」保存当前键盘设置"
+                        text: qsTr("点击右上角「新建配置」保存当前键盘设置")
                         color: HusTheme.Primary.colorTextTertiary
                         font.pixelSize: 12
                     }
@@ -403,7 +403,7 @@ Item {
 
         HusText {
             Layout.fillWidth: true
-            text: "配置只保存在电脑本地；应用配置时会先读回当前键盘状态并做写入校验。"
+            text: qsTr("配置只保存在电脑本地；应用配置时会先读回当前键盘状态并做写入校验。")
             color: HusTheme.Primary.colorTextTertiary
             font.pixelSize: 11
             wrapMode: Text.WordWrap
@@ -428,14 +428,14 @@ Item {
                 spacing: 8
 
                 HusText {
-                    text: "恢复出厂"
+                    text: qsTr("恢复出厂")
                     font.bold: true
                     font.pixelSize: 13
                     color: HusTheme.Primary.colorTextPrimary
                 }
                 HusText {
                     Layout.fillWidth: true
-                    text: "恢复出厂会清空键盘全部配置（键位、灯效、宏、性能、高级键等），并清除校准数据；操作不可撤销。执行前会自动保存一份完整配置备份到本机。"
+                    text: qsTr("恢复出厂会清空键盘全部配置（键位、灯效、宏、性能、高级键等），并清除校准数据；操作不可撤销。执行前会自动保存一份完整配置备份到本机。")
                     color: HusTheme.Primary.colorTextTertiary
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
@@ -446,7 +446,7 @@ Item {
                         id: factoryResetButton
                         objectName: "factoryResetButton"
                         focusPolicy: Qt.NoFocus
-                        text: "恢复出厂设置"
+                        text: qsTr("恢复出厂设置")
                         sizeHint: "small"
                         type: HusButton.Type_Primary
                         enabled: root.dev.ok
@@ -466,10 +466,10 @@ Item {
         id: createDialog
         modal: true
         tone: "none"
-        title: "新建配置"
-        description: "保存当前键盘的全部配置，名称可以随时修改。"
-        confirmText: "保存"
-        cancelText: "取消"
+        title: qsTr("新建配置")
+        description: qsTr("保存当前键盘的全部配置，名称可以随时修改。")
+        confirmText: qsTr("保存")
+        cancelText: qsTr("取消")
         onConfirm: {
             var name = root.draftName;
             root.dismissForWork(createDialog);
@@ -486,7 +486,7 @@ Item {
             HusInput {
                 id: createInput
                 Layout.fillWidth: true
-                placeholderText: "配置名称"
+                placeholderText: qsTr("配置名称")
                 onTextChanged: root.draftName = text
             }
             Timer {
@@ -502,9 +502,9 @@ Item {
         id: renameDialog
         modal: true
         tone: "none"
-        title: "重命名配置"
-        confirmText: "保存"
-        cancelText: "取消"
+        title: qsTr("重命名配置")
+        confirmText: qsTr("保存")
+        cancelText: qsTr("取消")
         onConfirm: {
             var id = root.pendingId;
             var name = root.draftName;
@@ -522,7 +522,7 @@ Item {
             HusInput {
                 id: renameInput
                 Layout.fillWidth: true
-                placeholderText: "配置名称"
+                placeholderText: qsTr("配置名称")
                 onTextChanged: root.draftName = text
             }
             Timer {
@@ -539,10 +539,10 @@ Item {
         objectName: "applyProfileDialog"
         modal: true
         tone: "warning"
-        title: "应用配置"
-        description: "将把「" + root.pendingName + "」写入当前键盘，当前键盘状态会被覆盖。继续？"
-        confirmText: "应用"
-        cancelText: "取消"
+        title: qsTr("应用配置")
+        description: qsTr("将把「") + root.pendingName + qsTr("」写入当前键盘，当前键盘状态会被覆盖。继续？")
+        confirmText: qsTr("应用")
+        cancelText: qsTr("取消")
         onConfirm: {
             var id = root.pendingId;
             root.dismissForWork(applyDialog);
@@ -559,10 +559,10 @@ Item {
         id: deleteDialog
         modal: true
         tone: "danger"
-        title: "删除配置"
-        description: "确定删除「" + root.pendingName + "」？删除后无法恢复。"
-        confirmText: "删除"
-        cancelText: "取消"
+        title: qsTr("删除配置")
+        description: qsTr("确定删除「") + root.pendingName + qsTr("」？删除后无法恢复。")
+        confirmText: qsTr("删除")
+        cancelText: qsTr("取消")
         onConfirm: {
             var id = root.pendingId;
             root.dismissForWork(deleteDialog);
@@ -581,8 +581,8 @@ Item {
         modal: true
         tone: "danger"
         colorIcon: root.factoryRed
-        title: "恢复出厂设置"
-        description: "将清空键盘全部配置（键位、灯效、宏、性能、高级键等），并清除校准数据；操作不可撤销。继续？"
+        title: qsTr("恢复出厂设置")
+        description: qsTr("将清空键盘全部配置（键位、灯效、宏、性能、高级键等），并清除校准数据；操作不可撤销。继续？")
 
         footerDelegate: Item {
             height: factoryResetFooter.height
@@ -595,7 +595,7 @@ Item {
                 HusButton {
                     objectName: "factoryResetCancelButton"
                     focusPolicy: Qt.NoFocus
-                    text: "取消"
+                    text: qsTr("取消")
                     type: HusButton.Type_Default
                     onClicked: factoryResetDialog.close()
                 }
@@ -603,7 +603,7 @@ Item {
                     id: factoryResetContinueButton
                     objectName: "factoryResetContinueButton"
                     focusPolicy: Qt.NoFocus
-                    text: "继续"
+                    text: qsTr("继续")
                     type: HusButton.Type_Primary
                     colorText: "#ffffff"
                     colorBg: factoryResetContinueButton.active ? root.factoryRedActive
@@ -624,8 +624,8 @@ Item {
         modal: true
         tone: "danger"
         colorIcon: root.factoryRed
-        title: "二次确认"
-        description: "清空之后，校准数据不可从备份中应用，是否真的要恢复出厂？"
+        title: qsTr("二次确认")
+        description: qsTr("清空之后，校准数据不可从备份中应用，是否真的要恢复出厂？")
 
         footerDelegate: Item {
             height: finalResetFooter.height
@@ -638,7 +638,7 @@ Item {
                 HusButton {
                     objectName: "finalFactoryResetCancelButton"
                     focusPolicy: Qt.NoFocus
-                    text: "取消"
+                    text: qsTr("取消")
                     type: HusButton.Type_Default
                     onClicked: finalFactoryResetDialog.close()
                 }
@@ -646,7 +646,7 @@ Item {
                     id: finalFactoryResetConfirmButton
                     objectName: "finalFactoryResetConfirmButton"
                     focusPolicy: Qt.NoFocus
-                    text: "确认恢复"
+                    text: qsTr("确认恢复")
                     type: HusButton.Type_Primary
                     colorText: "#ffffff"
                     colorBg: finalFactoryResetConfirmButton.active ? root.factoryRedActive
@@ -663,9 +663,9 @@ Item {
 
     FileDialog {
         id: importDialog
-        title: "导入配置"
+        title: qsTr("导入配置")
         fileMode: FileDialog.OpenFile
-        nameFilters: ["配置 (*.json)", "所有文件 (*)"]
+        nameFilters: [qsTr("配置 (*.json)"), qsTr("所有文件 (*)")]
         onAccepted: {
             var r = backend.importProfile(selectedFile.toString());
             if (r && r.ok === true) root.reload();
@@ -675,13 +675,13 @@ Item {
 
     FileDialog {
         id: exportDialog
-        title: "导出配置"
+        title: qsTr("导出配置")
         fileMode: FileDialog.SaveFile
         defaultSuffix: "json"
-        nameFilters: ["配置 (*.json)"]
+        nameFilters: [qsTr("配置 (*.json)")]
         onAccepted: {
             var r = backend.exportProfile(root.pendingId, selectedFile.toString());
-            if (r && r.ok === true) backend.showToast("已导出配置");
+            if (r && r.ok === true) backend.showToast(qsTr("已导出配置"));
             else root.notifyResult(r);
         }
     }

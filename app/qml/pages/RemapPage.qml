@@ -16,14 +16,14 @@ Item {
     property var visibleOptions: []
     property int tabIndex: 0
 
-    readonly property var layerNames: ["普通层", "FN1", "FN2(Mac)", "FN3"]
-    readonly property var tabNames: ["键盘按键", "系统", "宏", "灯效", "扩展"]
+    readonly property var layerNames: [qsTr("普通层"), "FN1", "FN2(Mac)", "FN3"]
+    readonly property var tabNames: [qsTr("键盘按键"), qsTr("系统"), qsTr("宏"), qsTr("灯效"), qsTr("扩展")]
     readonly property var tabGroups: [
-        ["字母", "数字", "功能", "功能键", "修饰键"],
-        ["系统"],
-        ["宏"],
-        ["灯效"],
-        ["扩展"]
+        [qsTr("字母"), qsTr("数字"), qsTr("功能"), qsTr("功能键"), qsTr("修饰键")],
+        [qsTr("系统")],
+        [qsTr("宏")],
+        [qsTr("灯效")],
+        [qsTr("扩展")]
     ]
 
     function findLayoutEntry(idx) {
@@ -116,7 +116,7 @@ Item {
                     Layout.fillWidth: true
                     spacing: 10
                     HusText {
-                        text: "键盘图"
+                        text: qsTr("键盘图")
                         font.bold: true
                         color: HusTheme.Primary.colorTextPrimary
                     }
@@ -137,7 +137,7 @@ Item {
 
                 HusText {
                     Layout.fillWidth: true
-                    text: "点击键盘图选择按键 → 右侧分类里点一个键值，每次只改一个键。"
+                    text: qsTr("点击键盘图选择按键 → 右侧分类里点一个键值，每次只改一个键。")
                     color: HusTheme.Primary.colorTextTertiary
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
@@ -177,7 +177,7 @@ Item {
                 spacing: 10
 
                 HusText {
-                    text: "改键"
+                    text: qsTr("改键")
                     font.bold: true
                     color: HusTheme.Primary.colorTextPrimary
                 }
@@ -185,9 +185,9 @@ Item {
                 HusText {
                     Layout.fillWidth: true
                     text: root.selectedKey === null
-                          ? "未选择按键（点击左侧键盘图选择）"
-                          : ("物理键：" + root.selectedKey.display + " · 矩阵 #" + root.selectedIdx
-                             + " · 当前层：" + root.layerNames[root.currentLayer])
+                          ? qsTr("未选择按键（点击左侧键盘图选择）")
+                          : (qsTr("物理键：") + root.selectedKey.display + qsTr(" · 矩阵 #") + root.selectedIdx
+                             + qsTr(" · 当前层：") + root.layerNames[root.currentLayer])
                     color: HusTheme.Primary.colorTextSecondary
                     wrapMode: Text.WordWrap
                 }
@@ -195,8 +195,8 @@ Item {
                 HusText {
                     Layout.fillWidth: true
                     text: root.selectedKey !== null
-                          ? ("当前映射：" + (root.selectedKey.labels[root.currentLayer] || "-"))
-                          : "当前映射：—"
+                          ? (qsTr("当前映射：") + (root.selectedKey.labels[root.currentLayer] || "-"))
+                          : qsTr("当前映射：—")
                     color: HusTheme.Primary.colorTextTertiary
                     font.pixelSize: 12
                 }
@@ -253,14 +253,14 @@ Item {
                     spacing: 10
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "应用改键"
+                        text: qsTr("应用改键")
                         type: HusButton.Type_Primary
                         enabled: root.selectedIdx >= 0 && root.pendingToken !== ""
                         onClicked: root.applyRemap()
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "恢复默认键值"
+                        text: qsTr("恢复默认键值")
                         enabled: root.selectedIdx >= 0
                         onClicked: resetKeyConfirm.open()
                     }
@@ -269,7 +269,7 @@ Item {
 
                 HusText {
                     Layout.fillWidth: true
-                    text: "改键写入当前层；高级键和宏在各自页面设置。"
+                    text: qsTr("改键写入当前层；高级键和宏在各自页面设置。")
                     color: HusTheme.Primary.colorTextTertiary
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
@@ -282,10 +282,10 @@ Item {
         id: resetKeyConfirm
         modal: true
         tone: "info"
-        title: "恢复默认键值"
-        description: "将把当前键恢复为出厂默认键值，确定继续？"
-        confirmText: "恢复"
-        cancelText: "取消"
+        title: qsTr("恢复默认键值")
+        description: qsTr("将把当前键恢复为出厂默认键值，确定继续？")
+        confirmText: qsTr("恢复")
+        cancelText: qsTr("取消")
         onConfirm: {
             // 捕获当前目标，避免关闭弹窗后再读取选择状态。
             var layer = root.currentLayer;
@@ -300,10 +300,10 @@ Item {
         id: factoryBindConfirm
         modal: true
         tone: "danger"
-        title: "危险绑定确认"
-        description: "「长按恢复出厂」会清空键盘配置，仅建议在明确需要时绑定。确定继续？"
-        confirmText: "仍然绑定"
-        cancelText: "取消"
+        title: qsTr("危险绑定确认")
+        description: qsTr("「长按恢复出厂」会清空键盘配置，仅建议在明确需要时绑定。确定继续？")
+        confirmText: qsTr("仍然绑定")
+        cancelText: qsTr("取消")
         onConfirm: {
             factoryBindConfirm.closeForWork();
             Qt.callLater(function() { root.doApplyRemap(); });

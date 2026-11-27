@@ -518,7 +518,7 @@ Item {
 
             HusText {
                 objectName: "testHomeCrumb"
-                text: "首页"
+                text: qsTr("首页")
                 font.pixelSize: HusTheme.Primary.fontPrimarySizeHeading3
                 color: HusTheme.Primary.colorTextTertiary
 
@@ -539,7 +539,7 @@ Item {
             }
 
             HusText {
-                text: "键盘测试"
+                text: qsTr("键盘测试")
                 font.bold: true
                 font.pixelSize: HusTheme.Primary.fontPrimarySizeHeading3
                 color: HusTheme.Primary.colorTextPrimary
@@ -550,7 +550,7 @@ Item {
 
             HusText {
                 objectName: "testFocusState"
-                text: root.activeFocus ? "● 本地按键已就绪" : "○ 等待窗口焦点"
+                text: root.activeFocus ? qsTr("● 本地按键已就绪") : qsTr("○ 等待窗口焦点")
                 color: root.activeFocus
                        ? (HusTheme.isDark ? HusTheme.Primary.colorSuccess
                                           : HusTheme.Primary.colorSuccessText)
@@ -572,14 +572,14 @@ Item {
                 spacing: 6
 
                 HusText {
-                    text: "键盘测试"
+                    text: qsTr("键盘测试")
                     font.bold: true
                     font.pixelSize: HusTheme.Primary.fontPrimarySizeHeading2
                     color: HusTheme.Primary.colorTextPrimary
                 }
                 HusText {
                     Layout.fillWidth: true
-                    text: "按下键盘上的按键进行测试。"
+                    text: qsTr("按下键盘上的按键进行测试。")
                     font.pixelSize: 13
                     color: HusTheme.Primary.colorTextTertiary
                 }
@@ -612,7 +612,7 @@ Item {
                         spacing: 10
 
                         HusText {
-                            text: "键位状态"
+                            text: qsTr("键位状态")
                             font.bold: true
                             font.pixelSize: 15
                             color: HusTheme.Primary.colorTextPrimary
@@ -622,7 +622,7 @@ Item {
 
                         HusText {
                             objectName: "testTestedValue"
-                            text: "已测试 " + root.testedCount + " / " + root.testableCount
+                            text: qsTr("已测试 ") + root.testedCount + " / " + root.testableCount
                             font.pixelSize: 11
                             color: HusTheme.Primary.colorTextTertiary
                             Layout.alignment: Qt.AlignVCenter
@@ -631,7 +631,7 @@ Item {
 
                     HusText {
                         Layout.fillWidth: true
-                        text: "三态：按下（主色高亮 + 轻微缩小）、已释放（浅主色）、未测试（默认键帽）。"
+                        text: qsTr("三态：按下（主色高亮 + 轻微缩小）、已释放（浅主色）、未测试（默认键帽）。")
                         color: HusTheme.Primary.colorTextTertiary
                         font.pixelSize: 11
                         wrapMode: Text.WordWrap
@@ -678,7 +678,7 @@ Item {
                         spacing: 8
 
                         HusText {
-                            text: "统计"
+                            text: qsTr("统计")
                             font.bold: true
                             font.pixelSize: 16
                             color: HusTheme.Primary.colorTextPrimary
@@ -690,7 +690,7 @@ Item {
                         HusButton {
                             objectName: "testClearButton"
                             focusPolicy: Qt.NoFocus
-                            text: "清空"
+                            text: qsTr("清空")
                             sizeHint: "small"
                             onClicked: root.clearAll()
                         }
@@ -711,7 +711,7 @@ Item {
                             rowSpacing: 10
 
                             HusText {
-                                text: "当前按下"
+                                text: qsTr("当前按下")
                                 font.pixelSize: 12
                                 color: HusTheme.Primary.colorTextSecondary
                                 Layout.alignment: Qt.AlignVCenter
@@ -720,7 +720,7 @@ Item {
                                 objectName: "testPressedValue"
                                 Layout.fillWidth: true
                                 horizontalAlignment: Text.AlignRight
-                                text: root.pressedCount + " 键"
+                                text: root.pressedCount + qsTr(" 键")
                                 font.bold: true
                                 font.pixelSize: 15
                                 color: root.pressedCount > 0
@@ -729,7 +729,7 @@ Item {
                             }
 
                             HusText {
-                                text: "最大同时按下"
+                                text: qsTr("最大同时按下")
                                 font.pixelSize: 12
                                 color: HusTheme.Primary.colorTextSecondary
                                 Layout.alignment: Qt.AlignVCenter
@@ -738,14 +738,14 @@ Item {
                                 objectName: "testMaxValue"
                                 Layout.fillWidth: true
                                 horizontalAlignment: Text.AlignRight
-                                text: root.maxSimultaneous + " 键"
+                                text: root.maxSimultaneous + qsTr(" 键")
                                 font.bold: true
                                 font.pixelSize: 15
                                 color: HusTheme.Primary.colorTextPrimary
                             }
 
                             HusText {
-                                text: "累计按键次数"
+                                text: qsTr("累计按键次数")
                                 font.pixelSize: 12
                                 color: HusTheme.Primary.colorTextSecondary
                                 Layout.alignment: Qt.AlignVCenter
@@ -754,14 +754,14 @@ Item {
                                 objectName: "testTotalValue"
                                 Layout.fillWidth: true
                                 horizontalAlignment: Text.AlignRight
-                                text: root.totalPresses + " 次"
+                                text: root.totalPresses + qsTr(" 次")
                                 font.bold: true
                                 font.pixelSize: 15
                                 color: HusTheme.Primary.colorTextPrimary
                             }
 
                             HusText {
-                                text: "已测试键数"
+                                text: qsTr("已测试键数")
                                 font.pixelSize: 12
                                 color: HusTheme.Primary.colorTextSecondary
                                 Layout.alignment: Qt.AlignVCenter
@@ -770,14 +770,14 @@ Item {
                                 objectName: "testTestedCountValue"
                                 Layout.fillWidth: true
                                 horizontalAlignment: Text.AlignRight
-                                text: root.testedCount + " / " + root.testableCount + " 键"
+                                text: root.testedCount + " / " + root.testableCount + qsTr(" 键")
                                 font.bold: true
                                 font.pixelSize: 15
                                 color: HusTheme.Primary.colorTextPrimary
                             }
 
                             HusText {
-                                text: "最近按键"
+                                text: qsTr("最近按键")
                                 font.pixelSize: 12
                                 color: HusTheme.Primary.colorTextSecondary
                                 Layout.alignment: Qt.AlignVCenter
@@ -793,7 +793,7 @@ Item {
                             }
 
                             HusText {
-                                text: "APM（3 秒）"
+                                text: qsTr("APM（3 秒）")
                                 font.pixelSize: 12
                                 color: HusTheme.Primary.colorTextSecondary
                                 Layout.alignment: Qt.AlignVCenter
@@ -802,7 +802,7 @@ Item {
                                 objectName: "testApmValue"
                                 Layout.fillWidth: true
                                 horizontalAlignment: Text.AlignRight
-                                text: root.apm + " 次/分"
+                                text: root.apm + qsTr(" 次/分")
                                 font.bold: true
                                 font.pixelSize: 15
                                 color: HusTheme.Primary.colorTextPrimary
@@ -826,7 +826,7 @@ Item {
                                 border.color: HusTheme.Primary.colorPrimary
                             }
                             HusText {
-                                text: "按下"
+                                text: qsTr("按下")
                                 font.pixelSize: 12
                                 color: HusTheme.Primary.colorTextSecondary
                             }
@@ -845,7 +845,7 @@ Item {
                                 border.color: HusTheme.Primary.colorBorderSecondary
                             }
                             HusText {
-                                text: "已释放"
+                                text: qsTr("已释放")
                                 font.pixelSize: 12
                                 color: HusTheme.Primary.colorTextSecondary
                             }
@@ -863,7 +863,7 @@ Item {
                                 border.color: HusTheme.Primary.colorBorderSecondary
                             }
                             HusText {
-                                text: "未测试"
+                                text: qsTr("未测试")
                                 font.pixelSize: 12
                                 color: HusTheme.Primary.colorTextSecondary
                             }
@@ -890,21 +890,21 @@ Item {
 
                             HusText {
                                 Layout.fillWidth: true
-                                text: "部分按键可能由硬件处理，这些按键无法被捕获。"
+                                text: qsTr("部分按键可能由硬件处理，这些按键无法被捕获。")
                                 color: HusTheme.isDark ? "#ffd8a8" : HusTheme.Primary.colorWarningText
                                 font.pixelSize: 12
                                 wrapMode: Text.WordWrap
                             }
                             HusText {
                                 Layout.fillWidth: true
-                                text: "如果您更改过某个按键的绑定，该按键可能无法被正常捕获。"
+                                text: qsTr("如果您更改过某个按键的绑定，该按键可能无法被正常捕获。")
                                 color: HusTheme.isDark ? "#ffd8a8" : HusTheme.Primary.colorWarningText
                                 font.pixelSize: 12
                                 wrapMode: Text.WordWrap
                             }
                             HusText {
                                 Layout.fillWidth: true
-                                text: "测试时需窗口在前台，本页只读本地按键，不与键盘通信。"
+                                text: qsTr("测试时需窗口在前台，本页只读本地按键，不与键盘通信。")
                                 color: HusTheme.isDark ? "#ffd8a8" : HusTheme.Primary.colorWarningText
                                 font.pixelSize: 12
                                 wrapMode: Text.WordWrap

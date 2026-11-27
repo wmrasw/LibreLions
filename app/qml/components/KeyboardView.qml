@@ -389,34 +389,34 @@ Item {
             anchors.margins: 6
             spacing: 2
             HusText {
-                text: hoverTip.detail ? ("触发行程：" + Number(hoverTip.detail.act).toFixed(2) + " mm") : ""
+                text: hoverTip.detail ? (qsTr("触发行程：") + Number(hoverTip.detail.act).toFixed(2) + " mm") : ""
                 color: HusTheme.isDark ? "#4ba3ff" : "#1d4ed8"
                 font.pixelSize: 11
             }
             HusText {
-                text: hoverTip.detail ? ("按下 RT：" + Number(hoverTip.detail.prt).toFixed(2) + " mm") : ""
+                text: hoverTip.detail ? (qsTr("按下 RT：") + Number(hoverTip.detail.prt).toFixed(2) + " mm") : ""
                 color: HusTheme.isDark ? "#2dd4bf" : "#0f766e"
                 font.pixelSize: 11
             }
             HusText {
-                text: hoverTip.detail ? ("抬起 RT：" + Number(hoverTip.detail.rrt).toFixed(2) + " mm") : ""
+                text: hoverTip.detail ? (qsTr("抬起 RT：") + Number(hoverTip.detail.rrt).toFixed(2) + " mm") : ""
                 color: HusTheme.isDark ? "#f59e0b" : "#b45309"
                 font.pixelSize: 11
             }
             HusText {
-                text: hoverTip.detail ? ("触发死区：" + Number(hoverTip.detail.pdz).toFixed(2) + " mm") : ""
+                text: hoverTip.detail ? (qsTr("触发死区：") + Number(hoverTip.detail.pdz).toFixed(2) + " mm") : ""
                 color: HusTheme.Primary.colorTextSecondary
                 font.pixelSize: 11
             }
             HusText {
-                text: hoverTip.detail ? ("重置死区：" + Number(hoverTip.detail.rdz).toFixed(2) + " mm") : ""
+                text: hoverTip.detail ? (qsTr("重置死区：") + Number(hoverTip.detail.rdz).toFixed(2) + " mm") : ""
                 color: HusTheme.Primary.colorTextSecondary
                 font.pixelSize: 11
             }
             HusText {
                 text: hoverTip.detail
-                      ? ("RT：" + ((hoverTip.detail.trigger_type || 0) !== 0 ? "开启" : "关闭")
-                         + ((hoverTip.detail.trigger_type || 0) === 2 ? " · 连续" : ""))
+                      ? ("RT：" + ((hoverTip.detail.trigger_type || 0) !== 0 ? qsTr("开启") : qsTr("关闭"))
+                         + ((hoverTip.detail.trigger_type || 0) === 2 ? qsTr(" · 连续") : ""))
                       : ""
                 color: HusTheme.Primary.colorTextSecondary
                 font.pixelSize: 11

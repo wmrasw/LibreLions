@@ -183,7 +183,7 @@ Item {
 
             HusCard {
                 Layout.fillWidth: true
-                title: "背光灯"
+                title: qsTr("背光灯")
                 bodyDelegate: ColumnLayout {
                     spacing: 12
 
@@ -194,7 +194,7 @@ Item {
                         Layout.fillWidth: true
                         spacing: 12
                         HusText {
-                            text: "选择模式"
+                            text: qsTr("选择模式")
                             color: HusTheme.Primary.colorTextSecondary
                             Layout.preferredWidth: 60
                         }
@@ -221,7 +221,7 @@ Item {
                         spacing: 12
                         visible: !root.mainOff && !root.mainForcedFullColor
                         HusText {
-                            text: "全彩"
+                            text: qsTr("全彩")
                             color: HusTheme.Primary.colorTextSecondary
                             Layout.preferredWidth: 60
                         }
@@ -240,7 +240,7 @@ Item {
                         spacing: 16
                         visible: !root.mainOff
                         HusText {
-                            text: "亮度"
+                            text: qsTr("亮度")
                             color: HusTheme.Primary.colorTextSecondary
                             Layout.preferredWidth: 60
                         }
@@ -263,7 +263,7 @@ Item {
                         Layout.rightMargin: 15
                         Layout.fillWidth: true
                         visible: root.brightness > 60 && !root.mainOff
-                        text: "背光灯亮度高于 60%，可能出现断触等不稳定现象，请谨慎设置"
+                        text: qsTr("背光灯亮度高于 60%，可能出现断触等不稳定现象，请谨慎设置")
                         color: HusTheme.isDark ? HusTheme.Primary.colorWarning
                                                : HusTheme.Primary.colorWarningText
                         font.pixelSize: 11
@@ -277,7 +277,7 @@ Item {
                         spacing: 16
                         visible: !root.mainOff && !root.mainNoSpeed
                         HusText {
-                            text: "速度"
+                            text: qsTr("速度")
                             color: HusTheme.Primary.colorTextSecondary
                             Layout.preferredWidth: 60
                         }
@@ -305,7 +305,7 @@ Item {
                         spacing: 16
                         visible: !root.mainOff
                         HusText {
-                            text: "颜色"
+                            text: qsTr("颜色")
                             color: HusTheme.Primary.colorTextSecondary
                             Layout.preferredWidth: 60
                         }
@@ -341,7 +341,7 @@ Item {
                         Layout.bottomMargin: 14
                         Layout.fillWidth: true
                         visible: root.mainOff
-                        text: "背光灯已关闭。"
+                        text: qsTr("背光灯已关闭。")
                         color: HusTheme.Primary.colorTextTertiary
                         font.pixelSize: 11
                     }
@@ -350,7 +350,7 @@ Item {
 
             HusCard {
                 Layout.fillWidth: true
-                title: "箱灯"
+                title: qsTr("箱灯")
                 bodyDelegate: ColumnLayout {
                     spacing: 12
 
@@ -361,7 +361,7 @@ Item {
                         Layout.fillWidth: true
                         spacing: 12
                         HusText {
-                            text: "选择模式"
+                            text: qsTr("选择模式")
                             color: HusTheme.Primary.colorTextSecondary
                             Layout.preferredWidth: 60
                         }
@@ -388,7 +388,7 @@ Item {
                         spacing: 12
                         visible: !root.sideOff && !root.sideSpectrum
                         HusText {
-                            text: "全彩"
+                            text: qsTr("全彩")
                             color: HusTheme.Primary.colorTextSecondary
                             Layout.preferredWidth: 60
                         }
@@ -407,7 +407,7 @@ Item {
                         spacing: 16
                         visible: !root.sideOff
                         HusText {
-                            text: "亮度"
+                            text: qsTr("亮度")
                             color: HusTheme.Primary.colorTextSecondary
                             Layout.preferredWidth: 60
                         }
@@ -430,7 +430,7 @@ Item {
                         Layout.rightMargin: 15
                         Layout.fillWidth: true
                         visible: root.sideBrightness > 60 && !root.sideOff
-                        text: "箱灯亮度高于 60%，可能出现不稳定现象，请谨慎设置"
+                        text: qsTr("箱灯亮度高于 60%，可能出现不稳定现象，请谨慎设置")
                         color: HusTheme.isDark ? HusTheme.Primary.colorWarning
                                                : HusTheme.Primary.colorWarningText
                         font.pixelSize: 11
@@ -444,7 +444,7 @@ Item {
                         spacing: 16
                         visible: root.sideUsesSpeed
                         HusText {
-                            text: "速度"
+                            text: qsTr("速度")
                             color: HusTheme.Primary.colorTextSecondary
                             Layout.preferredWidth: 60
                         }
@@ -472,7 +472,7 @@ Item {
                         spacing: 16
                         visible: !root.sideOff
                         HusText {
-                            text: "颜色"
+                            text: qsTr("颜色")
                             color: HusTheme.Primary.colorTextSecondary
                             Layout.preferredWidth: 60
                         }
@@ -508,7 +508,7 @@ Item {
                         Layout.bottomMargin: 14
                         Layout.fillWidth: true
                         visible: root.sideOff
-                        text: "箱灯已关闭。"
+                        text: qsTr("箱灯已关闭。")
                         color: HusTheme.Primary.colorTextTertiary
                         font.pixelSize: 11
                     }
@@ -520,13 +520,13 @@ Item {
                 spacing: 10
                 HusButton {
                     focusPolicy: Qt.NoFocus
-                    text: "应用灯效"
+                    text: qsTr("应用灯效")
                     type: HusButton.Type_Primary
                     onClicked: root.applyAll()
                 }
                 HusButton {
                     focusPolicy: Qt.NoFocus
-                    text: "从设备重新读取"
+                    text: qsTr("从设备重新读取")
                     onClicked: backend.refresh()
                 }
                 Item { Layout.fillWidth: true }
@@ -535,7 +535,7 @@ Item {
             HusText {
                 Layout.fillWidth: true
                 Layout.topMargin: 8
-                text: "相关设置"
+                text: qsTr("相关设置")
                 color: HusTheme.Primary.colorTextTertiary
                 font.pixelSize: 12
             }
@@ -544,7 +544,7 @@ Item {
                 objectName: "perkeyLink"
                 Layout.fillWidth: true
                 iconSource: HusIcon.BulbOutlined
-                label: "自定义键灯"
+                label: qsTr("自定义键灯")
                 onClicked: root.perkeyRequested()
             }
         }

@@ -10,8 +10,35 @@ Item {
     signal sectionEntered(int index)
 
     property int section: 0
-    property var sectionNames: ["界面设置", "关于 LibreLions"]
+    property var sectionNames: [qsTr("界面设置"), qsTr("关于 LibreLions")]
     readonly property string githubUrl: "https://github.com/wmrasw/LibreLions"
+
+    // 语言切换本版保存后需重启才能让全部界面（模型数组、已缓存文案等）生效。
+    // 切换成功的 toast 与语言行下方提示共用同一文案；留给后续 i18n 任务翻译。
+    readonly property string languageRestartHint: qsTr("语言已切换，重启 LibreLions 后生效。")
+
+    function showToast(text) {
+        var win = root.Window.window;
+        if (win && win.showToast)
+            win.showToast(text);
+    }
+
+    function applyLanguage(index) {
+        var languages = i18n.availableLanguages;
+        if (index < 0 || index >= languages.length)
+            return;
+        var result = i18n.setLanguage(languages[index].code);
+        if (!result || result.ok !== true) {
+            // 保存/装载失败：把下拉回退到实际生效的语言，并提示原因。
+            languageSelect.currentIndex = i18n.indexOfLanguage(i18n.language);
+            if (result && result.message)
+                root.showToast(result.message);
+            return;
+        }
+        if (!result.changed)
+            return;
+        root.showToast(root.languageRestartHint);
+    }
 
     // 界面设置的分段选择器与外部状态双向同步：
     // themeModeIndex 跟随 HusTheme.darkMode（0=浅色 1=深色 2=跟随系统，与 HusTheme.DarkMode 枚举一致），
@@ -94,7 +121,7 @@ Item {
 
             HusText {
                 objectName: "settingsHomeCrumb"
-                text: "首页"
+                text: qsTr("首页")
                 font.pixelSize: HusTheme.Primary.fontPrimarySizeHeading3
                 color: HusTheme.Primary.colorTextTertiary
 
@@ -115,7 +142,7 @@ Item {
             }
 
             HusText {
-                text: "软件设置"
+                text: qsTr("软件设置")
                 font.bold: true
                 font.pixelSize: HusTheme.Primary.fontPrimarySizeHeading3
                 color: HusTheme.Primary.colorTextPrimary
@@ -239,7 +266,7 @@ Item {
                             spacing: 18
 
                             HusText {
-                                text: "界面设置"
+                                text: qsTr("界面设置")
                                 font.bold: true
                                 font.pixelSize: HusTheme.Primary.fontPrimarySizeHeading4
                                 color: HusTheme.Primary.colorTextPrimary
@@ -250,17 +277,34 @@ Item {
                                 spacing: 18
                                 HusText {
                                     Layout.preferredWidth: 80
-                                    text: "语言"
+                                    // 语言行的用户可见文案走 qsTr()，后续 i18n 任务补翻译。
+                                    text: qsTr("语言")
                                     color: HusTheme.Primary.colorTextSecondary
                                 }
                                 HusSelect {
+                                    id: languageSelect
                                     objectName: "languageSelect"
                                     Layout.preferredWidth: 260
-                                    model: [{ "label": "简体中文" }]
-                                    currentIndex: 0
-                                    // 语言只有「简体中文」一个固定选项，始终有值，没有可清除的空状态。
+                                    // 语言项由 i18n 桥数据驱动（zh_CN / en_US），不写死单个标签。
+                                    model: i18n.availableLanguages
+                                    currentIndex: i18n.indexOfLanguage(i18n.language)
+                                    // 始终有值（至少一个支持语言），没有可清除的空状态。
                                     clearEnabled: false
+                                    // onActivated 只在用户选择时触发；初始化绑定不会误触发切换。
+                                    onActivated: (index) => root.applyLanguage(index)
                                 }
+                            }
+
+                            // 本版语言切换需重启才能让全部界面（模型数组等）生效：切换成功后常驻提示。
+                            HusText {
+                                objectName: "languageRestartHint"
+                                visible: i18n.restartRequired
+                                Layout.leftMargin: 98
+                                Layout.fillWidth: true
+                                text: root.languageRestartHint
+                                font.pixelSize: 12
+                                color: HusTheme.Primary.colorTextTertiary
+                                wrapMode: Text.WordWrap
                             }
 
                             RowLayout {
@@ -268,7 +312,7 @@ Item {
                                 spacing: 18
                                 HusText {
                                     Layout.preferredWidth: 80
-                                    text: "主题"
+                                    text: qsTr("主题")
                                     color: HusTheme.Primary.colorTextSecondary
                                 }
                                 LSegmented {
@@ -280,9 +324,9 @@ Item {
                                     // 每段等宽铺满控件，避免整段点击区域只包裹文字。
                                     block: true
                                     options: [
-                                        { "label": "浅色", "value": 0 },
-                                        { "label": "深色", "value": 1 },
-                                        { "label": "跟随系统", "value": 2 }
+                                        { "label": qsTr("浅色"), "value": 0 },
+                                        { "label": qsTr("深色"), "value": 1 },
+                                        { "label": qsTr("跟随系统"), "value": 2 }
                                     ]
                                     currentIndex: root.themeModeIndex
                                     onCurrentIndexChanged: {
@@ -298,7 +342,7 @@ Item {
                                 spacing: 18
                                 HusText {
                                     Layout.preferredWidth: 80
-                                    text: "配色"
+                                    text: qsTr("配色")
                                     color: HusTheme.Primary.colorTextSecondary
                                 }
                                 LSegmented {
@@ -310,9 +354,9 @@ Item {
                                     // 每段等宽铺满控件，避免整段点击区域只包裹文字。
                                     block: true
                                     options: [
-                                        { "label": "默认紫", "value": "default" },
-                                        { "label": "跟随系统", "value": "system" },
-                                        { "label": "自定义", "value": "custom" }
+                                        { "label": qsTr("默认紫"), "value": "default" },
+                                        { "label": qsTr("跟随系统"), "value": "system" },
+                                        { "label": qsTr("自定义"), "value": "custom" }
                                     ]
                                     currentIndex: root.accentModeIndex
                                     onCurrentIndexChanged: {
@@ -359,14 +403,14 @@ Item {
                             spacing: 16
 
                             HusText {
-                                text: "关于 LibreLions"
+                                text: qsTr("关于 LibreLions")
                                 font.bold: true
                                 font.pixelSize: HusTheme.Primary.fontPrimarySizeHeading4
                                 color: HusTheme.Primary.colorTextPrimary
                             }
 
                             HusText {
-                                text: "当前版本：V " + backend.appVersion()
+                                text: qsTr("当前版本：V ") + backend.appVersion()
                                 font.bold: true
                                 color: HusTheme.Primary.colorTextPrimary
                             }
@@ -387,7 +431,7 @@ Item {
                                         font.pixelSize: 12
                                     }
                                     HusText {
-                                        text: "项目许可证：Apache License 2.0"
+                                        text: qsTr("项目许可证：Apache License 2.0")
                                         color: HusTheme.Primary.colorTextTertiary
                                         font.pixelSize: 12
                                     }
@@ -396,7 +440,7 @@ Item {
 
                             HusText {
                                 Layout.fillWidth: true
-                                text: "LibreLions 是 Madlions NANO68 的第三方开源本地驱动，非官方工具。协议由官方网页驱动逆向并实机验证，离线运行，不需要管理员权限。"
+                                text: qsTr("LibreLions 是 Madlions NANO68 的第三方开源本地驱动，非官方工具。协议由官方网页驱动逆向并实机验证，离线运行，不需要管理员权限。")
                                 color: HusTheme.Primary.colorTextTertiary
                                 font.pixelSize: 12
                                 wrapMode: Text.WordWrap
@@ -404,7 +448,7 @@ Item {
 
                             HusText {
                                 Layout.fillWidth: true
-                                text: "本软件使用 Qt / PySide6（版权归各自的著作权人所有，详见其源码文件头部声明）。PySide6 / shiboken6 提供 LGPL-3.0、GPL-2.0、GPL-3.0 三种开源许可选项，本项目选择 LGPL-3.0 并按动态链接方式使用；Qt 库按 LGPL-3.0 使用。随包分发的 Qt/PySide6 共享库保持为独立可替换文件，可用接口兼容版本替换；完整许可证全文与源码获取方式见「开源许可声明」。"
+                                text: qsTr("本软件使用 Qt / PySide6（版权归各自的著作权人所有，详见其源码文件头部声明）。PySide6 / shiboken6 提供 LGPL-3.0、GPL-2.0、GPL-3.0 三种开源许可选项，本项目选择 LGPL-3.0 并按动态链接方式使用；Qt 库按 LGPL-3.0 使用。随包分发的 Qt/PySide6 共享库保持为独立可替换文件，可用接口兼容版本替换；完整许可证全文与源码获取方式见「开源许可声明」。")
                                 color: HusTheme.Primary.colorTextQuaternary
                                 font.pixelSize: 11
                                 wrapMode: Text.WordWrap
@@ -416,20 +460,20 @@ Item {
                                 HusButton {
                                     focusPolicy: Qt.NoFocus
                                     sizeHint: "small"
-                                    text: "GitHub 仓库"
+                                    text: qsTr("GitHub 仓库")
                                     onClicked: Qt.openUrlExternally(root.githubUrl)
                                 }
                                 HusButton {
                                     focusPolicy: Qt.NoFocus
                                     sizeHint: "small"
-                                    text: "查看日志"
+                                    text: qsTr("查看日志")
                                     onClicked: backend.openLogFolder()
                                 }
                                 HusButton {
                                     objectName: "licenseNoticeButton"
                                     focusPolicy: Qt.NoFocus
                                     sizeHint: "small"
-                                    text: "开源许可声明"
+                                    text: qsTr("开源许可声明")
                                     onClicked: licenseDialog.open()
                                 }
                                 Item { Layout.fillWidth: true }
@@ -445,9 +489,9 @@ Item {
         id: licenseDialog
         objectName: "licenseDialog"
         tone: "info"
-        title: "开源许可声明"
-        description: "LibreLions 使用了以下第三方开源项目，选择左侧条目可查看完整许可证文本。"
-        confirmText: "关闭"
+        title: qsTr("开源许可声明")
+        description: qsTr("LibreLions 使用了以下第三方开源项目，选择左侧条目可查看完整许可证文本。")
+        confirmText: qsTr("关闭")
         cancelText: ""
         width: 940
         implicitWidth: 940
@@ -514,13 +558,13 @@ Item {
                 // 列表项：复制始终显示（无选中时置灰），已全选时不再显示「全选」。
                 var items = [{
                     "key": "copy",
-                    "label": "复制",
+                    "label": qsTr("复制"),
                     "enabled": selected.length > 0
                 }];
                 if (!allSelected) {
                     items.push({
                         "key": "selectAll",
-                        "label": "全选",
+                        "label": qsTr("全选"),
                         "enabled": true
                     });
                 }
@@ -753,7 +797,7 @@ Item {
                         HusText {
                             id: loadingLabel
                             x: (parent.width - width) / 2
-                            text: "加载中…"
+                            text: qsTr("加载中…")
                             font.pixelSize: 12
                             color: HusTheme.Primary.colorTextTertiary
                         }

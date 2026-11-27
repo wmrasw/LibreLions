@@ -322,12 +322,12 @@ Item {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 60
                         elide: Text.ElideRight
-                        text: "键盘图"
+                        text: qsTr("键盘图")
                         font.bold: true
                         color: HusTheme.Primary.colorTextPrimary
                     }
                     HusText {
-                        text: root.narrow ? "小字" : "参数小字"
+                        text: root.narrow ? qsTr("小字") : qsTr("参数小字")
                         color: HusTheme.Primary.colorTextTertiary
                         font.pixelSize: 11
                     }
@@ -340,7 +340,7 @@ Item {
 
                 HusText {
                     Layout.fillWidth: true
-                    text: "点击键盘图选择按键（可多选）→ 右侧调整行程 / RT；带 ✓ 的是已选键。"
+                    text: qsTr("点击键盘图选择按键（可多选）→ 右侧调整行程 / RT；带 ✓ 的是已选键。")
                     color: HusTheme.Primary.colorTextTertiary
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
@@ -351,25 +351,25 @@ Item {
                     spacing: 8
                     HusText {
                         Layout.fillWidth: true
-                        text: "已选 " + root.selectionCount() + " 键"
+                        text: qsTr("已选 ") + root.selectionCount() + qsTr(" 键")
                         color: HusTheme.Primary.colorTextSecondary
                         font.pixelSize: 12
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "全选"
+                        text: qsTr("全选")
                         sizeHint: "small"
                         onClicked: root.selectAllKeys()
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "反选"
+                        text: qsTr("反选")
                         sizeHint: "small"
                         onClicked: root.invertKeySelection()
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "取消全选"
+                        text: qsTr("取消全选")
                         sizeHint: "small"
                         onClicked: root.clearKeySelection()
                     }
@@ -416,7 +416,7 @@ Item {
                             }
                             HusText {
                                 Layout.alignment: Qt.AlignVCenter
-                                text: "触发死区"
+                                text: qsTr("触发死区")
                                 color: HusTheme.Primary.colorTextTertiary
                                 font.pixelSize: 11
                             }
@@ -428,7 +428,7 @@ Item {
                             }
                             HusText {
                                 Layout.alignment: Qt.AlignVCenter
-                                text: "重置死区"
+                                text: qsTr("重置死区")
                                 color: HusTheme.Primary.colorTextTertiary
                                 font.pixelSize: 11
                             }
@@ -510,7 +510,7 @@ Item {
                     spacing: 10
 
                     HusText {
-                        text: "行程设置"
+                        text: qsTr("行程设置")
                     font.bold: true
                     color: HusTheme.Primary.colorTextPrimary
                 }
@@ -518,9 +518,9 @@ Item {
                 HusText {
                     Layout.fillWidth: true
                     text: root.selectedKey === null
-                          ? "未选择按键（点击左侧键盘图选择）"
-                          : ((root.selectionCount() > 1 ? ("已选 " + root.selectionCount() + " 键 · 主键：") : "物理键：")
-                             + root.selectedKey.display + " · 矩阵 #" + root.selectedIdx)
+                          ? qsTr("未选择按键（点击左侧键盘图选择）")
+                          : ((root.selectionCount() > 1 ? (qsTr("已选 ") + root.selectionCount() + qsTr(" 键 · 主键：")) : qsTr("物理键："))
+                             + root.selectedKey.display + qsTr(" · 矩阵 #") + root.selectedIdx)
                     color: HusTheme.Primary.colorTextSecondary
                     wrapMode: Text.WordWrap
                 }
@@ -529,7 +529,7 @@ Item {
                 HusText {
                     Layout.fillWidth: true
                     visible: root.selectedKey === null
-                    text: "请先在键盘图上点击一个按键。"
+                    text: qsTr("请先在键盘图上点击一个按键。")
                     color: HusTheme.Primary.colorTextTertiary
                     wrapMode: Text.WordWrap
                 }
@@ -539,12 +539,12 @@ Item {
                     visible: root.hasTravel && root.selectedKey !== null
                     HusText {
                         Layout.fillWidth: true
-                        text: "触发参数（该键）"
+                        text: qsTr("触发参数（该键）")
                         color: HusTheme.Primary.colorTextTertiary
                         font.pixelSize: 12
                     }
                     HusText {
-                        text: "实时预览"
+                        text: qsTr("实时预览")
                         color: HusTheme.Primary.colorTextTertiary
                         font.pixelSize: 12
                     }
@@ -569,7 +569,7 @@ Item {
                     visible: root.hasTravel && root.selectedKey !== null
                     enabled: root.selectedKey !== null && root.hasTravel
 
-                    HusText { text: "行程 (mm)"; color: HusTheme.Primary.colorTextSecondary }
+                    HusText { text: qsTr("行程 (mm)"); color: HusTheme.Primary.colorTextSecondary }
                     HusInputNumber {
                         id: actInput
                         Layout.fillWidth: true
@@ -580,7 +580,7 @@ Item {
                         value: root.fAct
                         onValueChanged: if (Math.abs(root.fAct - value) > 0.000001) root.fAct = value
                     }
-                    HusText { text: "触发死区"; color: HusTheme.Primary.colorTextSecondary }
+                    HusText { text: qsTr("触发死区"); color: HusTheme.Primary.colorTextSecondary }
                     HusInputNumber {
                         id: pdzInput
                         Layout.fillWidth: true
@@ -591,7 +591,7 @@ Item {
                         value: root.fPdz
                         onValueChanged: if (Math.abs(root.fPdz - value) > 0.000001) root.fPdz = value
                     }
-                    HusText { text: "重置死区"; color: HusTheme.Primary.colorTextSecondary }
+                    HusText { text: qsTr("重置死区"); color: HusTheme.Primary.colorTextSecondary }
                     HusInputNumber {
                         id: rdzInput
                         Layout.fillWidth: true
@@ -606,20 +606,20 @@ Item {
                         Layout.columnSpan: 2
                         Layout.fillWidth: true
                         visible: root.fPdz === 0 || root.fRdz === 0
-                        text: "死区为0时，会出现手指轻微抖动就判定为按键按下/释放的情况，请谨慎设置"
+                        text: qsTr("死区为0时，会出现手指轻微抖动就判定为按键按下/释放的情况，请谨慎设置")
                         color: HusTheme.isDark ? HusTheme.Primary.colorWarning
                                                : HusTheme.Primary.colorWarningText
                         font.pixelSize: 11
                         wrapMode: Text.WordWrap
                     }
-                    HusText { text: "快速触发 (RT)"; color: HusTheme.Primary.colorTextSecondary }
+                    HusText { text: qsTr("快速触发 (RT)"); color: HusTheme.Primary.colorTextSecondary }
                     HusSwitch {
                         id: rtSwitch
                         focusPolicy: Qt.NoFocus
                         checked: root.fRtOn
                         onCheckedChanged: if (checked !== root.fRtOn) root.fRtOn = checked
                     }
-                    HusText { text: "连续快速触发"; color: HusTheme.Primary.colorTextSecondary; visible: root.fRtOn }
+                    HusText { text: qsTr("连续快速触发"); color: HusTheme.Primary.colorTextSecondary; visible: root.fRtOn }
                     HusSwitch {
                         id: continuitySwitch
                         focusPolicy: Qt.NoFocus
@@ -628,7 +628,7 @@ Item {
                         visible: root.fRtOn
                         onCheckedChanged: if (checked !== root.fContinuous) root.fContinuous = checked
                     }
-                    HusText { text: "按下 RT"; color: HusTheme.Primary.colorTextSecondary; visible: root.fRtOn }
+                    HusText { text: qsTr("按下 RT"); color: HusTheme.Primary.colorTextSecondary; visible: root.fRtOn }
                     HusInputNumber {
                         id: prtInput
                         Layout.fillWidth: true
@@ -640,7 +640,7 @@ Item {
                         value: root.fPrt
                         onValueChanged: if (Math.abs(root.fPrt - value) > 0.000001) root.fPrt = value
                     }
-                    HusText { text: "抬起 RT"; color: HusTheme.Primary.colorTextSecondary; visible: root.fRtOn }
+                    HusText { text: qsTr("抬起 RT"); color: HusTheme.Primary.colorTextSecondary; visible: root.fRtOn }
                     HusInputNumber {
                         id: rrtInput
                         Layout.fillWidth: true
@@ -659,7 +659,7 @@ Item {
                     visible: root.hasTravel && root.selectedKey !== null
                     spacing: 8
                     HusText {
-                        text: "轴体"
+                        text: qsTr("轴体")
                         color: HusTheme.Primary.colorTextSecondary
                     }
                     HusSelect {
@@ -681,7 +681,7 @@ Item {
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: root.selectionCount() > 1 ? ("应用轴体（" + root.selectionCount() + " 键）") : "应用轴体"
+                        text: root.selectionCount() > 1 ? (qsTr("应用轴体（") + root.selectionCount() + qsTr(" 键）")) : qsTr("应用轴体")
                         sizeHint: "small"
                         enabled: root.selectionCount() > 0
                         onClicked: {
@@ -698,7 +698,7 @@ Item {
                     visible: root.hasTravel && root.selectedKey !== null
                     HusText {
                         Layout.fillWidth: true
-                        text: "断触优化（全局）：触底始终视为触发"
+                        text: qsTr("断触优化（全局）：触底始终视为触发")
                         color: HusTheme.Primary.colorTextTertiary
                         font.pixelSize: 11
                     }
@@ -720,7 +720,7 @@ Item {
                     visible: root.hasTravel && root.selectedKey !== null
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: root.selectionCount() > 1 ? ("写入触发/RT 参数（" + root.selectionCount() + " 键）") : "写入触发/RT 参数"
+                        text: root.selectionCount() > 1 ? (qsTr("写入触发/RT 参数（") + root.selectionCount() + qsTr(" 键）")) : qsTr("写入触发/RT 参数")
                         enabled: root.selectionCount() > 0
                         onClicked: root.beginWriteTravel()
                     }
@@ -733,21 +733,21 @@ Item {
                     visible: root.hasTravel && root.selectedKey !== null
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "行程应用到全部"
+                        text: qsTr("行程应用到全部")
                         sizeHint: "small"
                         enabled: root.selectedKey !== null
                         onClicked: root.beginApplyTravelAll()
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "RT 应用到全部"
+                        text: qsTr("RT 应用到全部")
                         sizeHint: "small"
                         enabled: root.selectedKey !== null
                         onClicked: root.beginApplyRtAll()
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "死区应用到全部"
+                        text: qsTr("死区应用到全部")
                         sizeHint: "small"
                         enabled: root.selectedKey !== null
                         onClicked: root.beginApplyDeadzoneAll()
@@ -758,7 +758,7 @@ Item {
                 HusText {
                     Layout.fillWidth: true
                     visible: root.selectedKey !== null && root.hasTravel
-                    text: "行程写入后自动回读校验。"
+                    text: qsTr("行程写入后自动回读校验。")
                     color: HusTheme.Primary.colorTextTertiary
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
@@ -779,7 +779,7 @@ Item {
 
                 HusText {
                     Layout.fillWidth: true
-                    text: "相关设置"
+                    text: qsTr("相关设置")
                     color: HusTheme.Primary.colorTextTertiary
                     font.pixelSize: 12
                 }
@@ -788,7 +788,7 @@ Item {
                     objectName: "performanceLink"
                     Layout.fillWidth: true
                     iconSource: HusIcon.ThunderboltOutlined
-                    label: "性能"
+                    label: qsTr("性能")
                     onClicked: root.performanceRequested()
                 }
             }
@@ -800,10 +800,10 @@ Item {
         id: multiTravelConfirm
         modal: true
         tone: "info"
-        title: "批量写入行程参数"
-        description: "将把当前触发/RT 参数写入 " + root.selectedIndices.length + " 个按键，继续？"
-        confirmText: "写入"
-        cancelText: "取消"
+        title: qsTr("批量写入行程参数")
+        description: qsTr("将把当前触发/RT 参数写入 ") + root.selectedIndices.length + qsTr(" 个按键，继续？")
+        confirmText: qsTr("写入")
+        cancelText: qsTr("取消")
         onConfirm: {
             multiTravelConfirm.closeForWork();
             Qt.callLater(function() { root.writeTravel(); });
@@ -815,10 +815,10 @@ Item {
         id: allTravelConfirm
         modal: true
         tone: "warning"
-        title: "应用到全部按键"
-        description: "将把当前行程 " + root.fAct.toFixed(2) + " mm 写入全部物理按键，继续？"
-        confirmText: "写入全部"
-        cancelText: "取消"
+        title: qsTr("应用到全部按键")
+        description: qsTr("将把当前行程 ") + root.fAct.toFixed(2) + qsTr(" mm 写入全部物理按键，继续？")
+        confirmText: qsTr("写入全部")
+        cancelText: qsTr("取消")
         onConfirm: {
             allTravelConfirm.closeForWork();
             Qt.callLater(function() { root.doApplyTravelAll(); });
@@ -830,11 +830,11 @@ Item {
         id: allDeadzoneConfirm
         modal: true
         tone: "warning"
-        title: "死区应用到全部按键"
-        description: "将把当前死区设置（触发 " + root.fPdz.toFixed(2) + " mm / 重置 "
-                     + root.fRdz.toFixed(2) + " mm）写入全部物理按键，继续？"
-        confirmText: "写入全部"
-        cancelText: "取消"
+        title: qsTr("死区应用到全部按键")
+        description: qsTr("将把当前死区设置（触发 ") + root.fPdz.toFixed(2) + qsTr(" mm / 重置 ")
+                     + root.fRdz.toFixed(2) + qsTr(" mm）写入全部物理按键，继续？")
+        confirmText: qsTr("写入全部")
+        cancelText: qsTr("取消")
         onConfirm: {
             allDeadzoneConfirm.closeForWork();
             Qt.callLater(function() { root.doApplyDeadzoneAll(); });
@@ -846,12 +846,12 @@ Item {
         id: allRtConfirm
         modal: true
         tone: "warning"
-        title: "RT 应用到全部按键"
-        description: "将把当前 RT 设置（" + (root.fRtOn ? (root.fContinuous ? "开启 + 连续快速触发" : "开启") : "关闭")
-                     + "，按下 " + root.fPrt.toFixed(2) + " mm / 抬起 " + root.fRrt.toFixed(2)
-                     + " mm）写入全部物理按键，继续？"
-        confirmText: "写入全部"
-        cancelText: "取消"
+        title: qsTr("RT 应用到全部按键")
+        description: qsTr("将把当前 RT 设置（") + (root.fRtOn ? (root.fContinuous ? qsTr("开启 + 连续快速触发") : qsTr("开启")) : qsTr("关闭"))
+                     + qsTr("，按下 ") + root.fPrt.toFixed(2) + qsTr(" mm / 抬起 ") + root.fRrt.toFixed(2)
+                     + qsTr(" mm）写入全部物理按键，继续？")
+        confirmText: qsTr("写入全部")
+        cancelText: qsTr("取消")
         onConfirm: {
             allRtConfirm.closeForWork();
             Qt.callLater(function() { root.doApplyRtAll(); });

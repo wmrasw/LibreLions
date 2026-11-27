@@ -143,37 +143,37 @@ Item {
             spacing: 7
 
             HusText {
-                text: "按下深度 " + (root.depthMm >= 0 ? root.depthMm.toFixed(3) : "0.000") + " mm"
+                text: qsTr("按下深度 ") + (root.depthMm >= 0 ? root.depthMm.toFixed(3) : "0.000") + " mm"
                 color: HusTheme.Primary.colorTextPrimary
                 font.bold: true
                 font.pixelSize: 14
             }
             HusText {
-                text: "轴体总行程 " + root.totalMm.toFixed(2) + " mm" + (root.shaftName ? "（" + root.shaftName + "）" : "")
+                text: qsTr("轴体总行程 ") + root.totalMm.toFixed(2) + " mm" + (root.shaftName ? "（" + root.shaftName + "）" : "")
                 color: HusTheme.Primary.colorTextSecondary
                 font.pixelSize: 12
             }
             Row {
                 spacing: 8
                 Rectangle { width: 8; height: 8; radius: 2; color: root.triggerColor; anchors.verticalCenter: parent.verticalCenter }
-                HusText { text: "触发 " + root.actuationMm.toFixed(3) + " mm"; color: HusTheme.Primary.colorTextSecondary; font.pixelSize: 12 }
+                HusText { text: qsTr("触发 ") + root.actuationMm.toFixed(3) + " mm"; color: HusTheme.Primary.colorTextSecondary; font.pixelSize: 12 }
             }
             Row {
                 spacing: 8
                 Rectangle { width: 8; height: 8; radius: 2; color: root.releaseColor; anchors.verticalCenter: parent.verticalCenter }
-                HusText { text: "释放 " + root.releaseMm.toFixed(3) + " mm"; color: HusTheme.Primary.colorTextSecondary; font.pixelSize: 12 }
+                HusText { text: qsTr("释放 ") + root.releaseMm.toFixed(3) + " mm"; color: HusTheme.Primary.colorTextSecondary; font.pixelSize: 12 }
             }
             Row {
                 visible: root.rtOn
                 spacing: 8
                 Rectangle { width: 8; height: 8; radius: 2; color: root.rtPressColor; anchors.verticalCenter: parent.verticalCenter }
-                HusText { text: "按下 RT " + root.rtPress.toFixed(2) + " mm"; color: HusTheme.Primary.colorTextSecondary; font.pixelSize: 12 }
+                HusText { text: qsTr("按下 RT ") + root.rtPress.toFixed(2) + " mm"; color: HusTheme.Primary.colorTextSecondary; font.pixelSize: 12 }
             }
             Row {
                 visible: root.rtOn
                 spacing: 8
                 Rectangle { width: 8; height: 8; radius: 2; color: root.rtReleaseColor; anchors.verticalCenter: parent.verticalCenter }
-                HusText { text: "抬起 RT " + root.rtRelease.toFixed(2) + " mm"; color: HusTheme.Primary.colorTextSecondary; font.pixelSize: 12 }
+                HusText { text: qsTr("抬起 RT ") + root.rtRelease.toFixed(2) + " mm"; color: HusTheme.Primary.colorTextSecondary; font.pixelSize: 12 }
             }
         }
     }

@@ -22,19 +22,19 @@ Item {
 
     property int bindType: 0
     property var bindTypes: [
-        { "label": "MT 按住/单击" },
-        { "label": "DKS 动态键程" },
-        { "label": "TGL 切换开关" },
-        { "label": "RS 快速触发" },
-        { "label": "OKS 单键" },
-        { "label": "SOCD 配对" },
-        { "label": "宏" }
+        { "label": qsTr("MT 按住/单击") },
+        { "label": qsTr("DKS 动态键程") },
+        { "label": qsTr("TGL 切换开关") },
+        { "label": qsTr("RS 快速触发") },
+        { "label": qsTr("OKS 单键") },
+        { "label": qsTr("SOCD 配对") },
+        { "label": qsTr("宏") }
     ]
     property var socdModes: [
-        { "label": "最后输入优先 (last)" },
-        { "label": "按键1优先 (key1)" },
-        { "label": "按键2优先 (key2)" },
-        { "label": "抵消 (neutral)" }
+        { "label": qsTr("最后输入优先 (last)") },
+        { "label": qsTr("按键1优先 (key1)") },
+        { "label": qsTr("按键2优先 (key2)") },
+        { "label": qsTr("抵消 (neutral)") }
     ]
     property var socdModeKeys: ["last", "key1", "key2", "neutral"]
 
@@ -63,7 +63,7 @@ Item {
     readonly property int nonCanonicalMaskBits: (dksM1 | dksM2 | dksM3 | dksM4) & 0x124
     readonly property bool hasAction: dksA1 >= 0 || dksA2 >= 0 || dksA3 >= 0 || dksA4 >= 0
     readonly property var dksDepthIcons: ["↓", "⤓", "↑", "⤒"]
-    readonly property var dksDepthNames: ["开下", "下底", "开上", "上顶"]
+    readonly property var dksDepthNames: [qsTr("开下"), qsTr("下底"), qsTr("开上"), qsTr("上顶")]
 
     function dksDepthValue(i) {
         return [dksD1, dksD2, dksD3, dksD4][i];
@@ -113,7 +113,7 @@ Item {
     property string orphanCheckedSlotKey: ""
     readonly property bool orphanVisible: root.dev.ok === true && root.orphanTotal > 0
 
-    readonly property var layerNames: ["普通层", "FN1", "FN2(Mac)", "FN3"]
+    readonly property var layerNames: [qsTr("普通层"), "FN1", "FN2(Mac)", "FN3"]
 
     function findLayoutEntry(idx) {
         if (!dev || !dev.ok || !dev.layout) return null;
@@ -152,19 +152,19 @@ Item {
     function bindTypeDescription(type) {
         switch (type) {
         case 0:
-            return "MT：单击和长按可以绑定不同功能。长按目标也可以是切层；因为需要等待判定单击，单击触发会比普通按键稍慢。";
+            return qsTr("MT：单击和长按可以绑定不同功能。长按目标也可以是切层；因为需要等待判定单击，单击触发会比普通按键稍慢。");
         case 1:
-            return "DKS：根据按压深度和松开程度，把一个按键绑定到 1 至 4 种功能，可为不同深度区间设置不同动作。";
+            return qsTr("DKS：根据按压深度和松开程度，把一个按键绑定到 1 至 4 种功能，可为不同深度区间设置不同动作。");
         case 2:
-            return "TGL：按一次持续触发该键，再按一次取消触发。";
+            return qsTr("TGL：按一次持续触发该键，再按一次取消触发。");
         case 3:
-            return "RS：监控两个键的按压深度。例如 A 与 D 绑定，按住 A 后若 D 比 A 按得更深，D 会立即触发；释放 D 后恢复 A。";
+            return qsTr("RS：监控两个键的按压深度。例如 A 与 D 绑定，按住 A 后若 D 比 A 按得更深，D 会立即触发；释放 D 后恢复 A。");
         case 4:
-            return "OKS：两个键互相绑定，释放其中一个时触发另一个。例如 A 与 D 绑定，释放 D 会触发 A，释放 A 也会触发 D。";
+            return qsTr("OKS：两个键互相绑定，释放其中一个时触发另一个。例如 A 与 D 绑定，释放 D 会触发 A，释放 A 也会触发 D。");
         case 5:
-            return "SOCD：处理两个对立键同时按下时的输入冲突。例如同时按 A 和 D，会根据所选模式决定最终输出。";
+            return qsTr("SOCD：处理两个对立键同时按下时的输入冲突。例如同时按 A 和 D，会根据所选模式决定最终输出。");
         case 6:
-            return "宏：按下该键时执行已保存的宏步骤。";
+            return qsTr("宏：按下该键时执行已保存的宏步骤。");
         }
         return "";
     }
@@ -172,15 +172,15 @@ Item {
     function bindingText() {
         var b = currentBinding();
         switch (b.kind) {
-        case "key": return "普通键：" + b.label;
-        case "mt": return "MT：单击 " + b.tap + " / 按住 " + b.hold + " (" + b.delay + "ms)";
-        case "dks": return "DKS：4 段（掩码 " + maskHex(dksM1) + " / " + maskHex(dksM2) + " / " + maskHex(dksM3) + " / " + maskHex(dksM4) + "）";
-        case "tgl": return "TGL：切换 " + b.target;
-        case "rs": return "RS 快速触发：与 #" + b.partner + " (" + b.partnerLabel + ") 配对";
-        case "oks": return "OKS 单键：与 #" + b.partner + " (" + b.partnerLabel + ") 配对";
-        case "socd": return "SOCD：与 #" + b.partner + " (" + b.partnerLabel + ") 配对";
-        case "macro": return "宏：M" + b.number;
-        case "fn": return "FN 功能：" + b.label;
+        case "key": return qsTr("普通键：") + b.label;
+        case "mt": return qsTr("MT：单击 ") + b.tap + qsTr(" / 按住 ") + b.hold + " (" + b.delay + "ms)";
+        case "dks": return qsTr("DKS：4 段（掩码 ") + maskHex(dksM1) + " / " + maskHex(dksM2) + " / " + maskHex(dksM3) + " / " + maskHex(dksM4) + ")";
+        case "tgl": return qsTr("TGL：切换 ") + b.target;
+        case "rs": return qsTr("RS 快速触发：与 #") + b.partner + " (" + b.partnerLabel + qsTr(") 配对");
+        case "oks": return qsTr("OKS 单键：与 #") + b.partner + " (" + b.partnerLabel + qsTr(") 配对");
+        case "socd": return qsTr("SOCD：与 #") + b.partner + " (" + b.partnerLabel + qsTr(") 配对");
+        case "macro": return qsTr("宏：M") + b.number;
+        case "fn": return qsTr("FN 功能：") + b.label;
         default: return "—";
         }
     }
@@ -384,8 +384,8 @@ Item {
         case "rs": return "RS";
         case "oks": return "OKS";
         case "socd": return "SOCD";
-        case "macro": return "宏";
-        case "fn": return "FN 功能";
+        case "macro": return qsTr("宏");
+        case "fn": return qsTr("FN 功能");
         }
         return "";
     }
@@ -406,7 +406,7 @@ Item {
         if (kindToBindType(b.kind) === bindType) return "";
         var name = bindingKindName(b.kind);
         if (name === "") return "";
-        return "该键已被 " + name + " 占用，应用新绑定会先解除旧高级键。";
+        return qsTr("该键已被 ") + name + qsTr(" 占用，应用新绑定会先解除旧高级键。");
     }
 
     function partnerConflictText() {
@@ -418,7 +418,7 @@ Item {
         if (!pb || pb.kind === "key" || pb.kind === "none") return "";
         var name = bindingKindName(pb.kind);
         if (name === "") return "";
-        return "搭档键 #" + partnerIdx + " 已被 " + name + " 占用，请先解除该搭档键的高级键。";
+        return qsTr("搭档键 #") + partnerIdx + qsTr(" 已被 ") + name + qsTr(" 占用，请先解除该搭档键的高级键。");
     }
 
     function conflictText() {
@@ -591,7 +591,7 @@ Item {
         var out = [];
         for (var i = 0; i < keyOptions.length; i++) {
             var g = keyOptions[i].group;
-            if (g === "字母" || g === "数字" || g === "功能" || g === "功能键" || g === "修饰键")
+            if (g === qsTr("字母") || g === qsTr("数字") || g === qsTr("功能") || g === qsTr("功能键") || g === qsTr("修饰键"))
                 out.push(keyOptions[i]);
         }
         generalOptions = out;
@@ -627,8 +627,8 @@ Item {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 80
                         elide: Text.ElideRight
-                        text: root.dev.ok ? ("键盘图 · MT " + root.dev.slots.mt.used + "/32 · DKS " + root.dev.slots.dks.used + "/32 · TGL " + root.dev.slots.tgl.used + "/32")
-                                          : "键盘图"
+                        text: root.dev.ok ? (qsTr("键盘图 · MT ") + root.dev.slots.mt.used + "/32 · DKS " + root.dev.slots.dks.used + "/32 · TGL " + root.dev.slots.tgl.used + "/32")
+                                          : qsTr("键盘图")
                         font.bold: true
                         color: HusTheme.Primary.colorTextPrimary
                     }
@@ -654,7 +654,7 @@ Item {
                     HusText {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        text: "⚠ 检测到 " + root.orphanTotal + " 个未被键位引用的高级键槽位"
+                        text: qsTr("⚠ 检测到 ") + root.orphanTotal + qsTr(" 个未被键位引用的高级键槽位")
                         color: HusTheme.isDark ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorWarningText
                         font.pixelSize: 11
                         wrapMode: Text.WordWrap
@@ -662,7 +662,7 @@ Item {
                     HusButton {
                         objectName: "orphanCleanButton"
                         focusPolicy: Qt.NoFocus
-                        text: "清理"
+                        text: qsTr("清理")
                         sizeHint: "small"
                         onClicked: orphanCleanConfirm.open()
                     }
@@ -671,8 +671,8 @@ Item {
                 HusText {
                     Layout.fillWidth: true
                     text: root.pickingPartner
-                          ? "请点击键盘图选择搭档键（ESC 取消）"
-                          : "点击键盘图选择按键 → 右侧设置高级键；黄色边框为当前配对搭档键。"
+                          ? qsTr("请点击键盘图选择搭档键（ESC 取消）")
+                          : qsTr("点击键盘图选择按键 → 右侧设置高级键；黄色边框为当前配对搭档键。")
                     color: root.pickingPartner
                            ? (HusTheme.isDark ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorWarningText)
                            : HusTheme.Primary.colorTextTertiary
@@ -732,7 +732,7 @@ Item {
                     spacing: 10
 
                     HusText {
-                        text: "高级键设置"
+                        text: qsTr("高级键设置")
                         font.bold: true
                         color: HusTheme.Primary.colorTextPrimary
                     }
@@ -740,15 +740,15 @@ Item {
                     HusText {
                         Layout.fillWidth: true
                         text: root.selectedItem === null
-                              ? "未选择按键（点击左侧键盘图选择）"
-                              : ("物理键：" + root.selectedItem.display + " · 矩阵 #" + root.selectedIdx + " · " + root.layerNames[root.currentLayer])
+                              ? qsTr("未选择按键（点击左侧键盘图选择）")
+                              : (qsTr("物理键：") + root.selectedItem.display + qsTr(" · 矩阵 #") + root.selectedIdx + " · " + root.layerNames[root.currentLayer])
                         color: HusTheme.Primary.colorTextSecondary
                         wrapMode: Text.WordWrap
                     }
 
                     HusText {
                         Layout.fillWidth: true
-                        text: "当前绑定：" + root.bindingText()
+                        text: qsTr("当前绑定：") + root.bindingText()
                         color: HusTheme.Primary.colorTextPrimary
                         wrapMode: Text.WordWrap
                         font.bold: true
@@ -779,7 +779,7 @@ Item {
                     HusText {
                         Layout.fillWidth: true
                         visible: root.selectedItem === null
-                        text: "请先在键盘图上点击一个按键。"
+                        text: qsTr("请先在键盘图上点击一个按键。")
                         color: HusTheme.Primary.colorTextTertiary
                         wrapMode: Text.WordWrap
                     }
@@ -791,25 +791,25 @@ Item {
                         columnSpacing: 10
                         rowSpacing: 8
                         visible: root.selectedItem !== null && root.bindType === 0
-                        HusText { text: "单击"; color: HusTheme.Primary.colorTextSecondary }
+                        HusText { text: qsTr("单击"); color: HusTheme.Primary.colorTextSecondary }
                         LSelect { id: mtTapSelect; objectName: "mtTapSelect"
                             Layout.fillWidth: true
-                            placeholderText: "请选择按键"
+                            placeholderText: qsTr("请选择按键")
                             model: root.generalOptions
                             currentIndex: root.mtTapIndex
                             onCurrentIndexChanged: if (currentIndex !== root.mtTapIndex) root.mtTapIndex = currentIndex
                             onActivated: (index) => root.mtTapIndex = index
                         }
-                        HusText { text: "按住"; color: HusTheme.Primary.colorTextSecondary }
+                        HusText { text: qsTr("按住"); color: HusTheme.Primary.colorTextSecondary }
                         LSelect { id: mtHoldSelect; objectName: "mtHoldSelect"
                             Layout.fillWidth: true
-                            placeholderText: "请选择按键"
+                            placeholderText: qsTr("请选择按键")
                             model: root.generalOptions
                             currentIndex: root.mtHoldIndex
                             onCurrentIndexChanged: if (currentIndex !== root.mtHoldIndex) root.mtHoldIndex = currentIndex
                             onActivated: (index) => root.mtHoldIndex = index
                         }
-                        HusText { text: "判定延迟"; color: HusTheme.Primary.colorTextSecondary }
+                        HusText { text: qsTr("判定延迟"); color: HusTheme.Primary.colorTextSecondary }
                         HusInputNumber {
                             Layout.fillWidth: true
                             min: 10
@@ -830,7 +830,7 @@ Item {
                         spacing: 8
                         visible: root.selectedItem !== null && root.bindType === 1
 
-                        HusText { text: "4 个深度点（mm）与动作"; color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
+                        HusText { text: qsTr("4 个深度点（mm）与动作"); color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
 
                         RowLayout {
                             Layout.fillWidth: true
@@ -851,7 +851,7 @@ Item {
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 6
-                            HusText { text: "深度"; color: HusTheme.Primary.colorTextTertiary; Layout.preferredWidth: 32 }
+                            HusText { text: qsTr("深度"); color: HusTheme.Primary.colorTextTertiary; Layout.preferredWidth: 32 }
                             HusInputNumber { Layout.fillWidth: true; Layout.minimumWidth: 36; min: 0.1; max: 3.5; step: 0.1; precision: 1; value: root.dksD1; onValueChanged: if (Math.abs(root.dksD1 - value) > 0.001) root.dksD1 = value }
                             HusInputNumber { Layout.fillWidth: true; Layout.minimumWidth: 36; min: 0.1; max: 3.5; step: 0.1; precision: 1; value: root.dksD2; onValueChanged: if (Math.abs(root.dksD2 - value) > 0.001) root.dksD2 = value }
                             HusInputNumber { Layout.fillWidth: true; Layout.minimumWidth: 36; min: 0.1; max: 3.5; step: 0.1; precision: 1; value: root.dksD3; onValueChanged: if (Math.abs(root.dksD3 - value) > 0.001) root.dksD3 = value }
@@ -861,11 +861,11 @@ Item {
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: 6
-                            HusText { text: "动作"; color: HusTheme.Primary.colorTextTertiary; Layout.preferredWidth: 32 }
-                            LSelect { id: dksAction0; objectName: "dksAction0"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA1; onCurrentIndexChanged: if (currentIndex !== root.dksA1) root.dksA1 = currentIndex; onActivated: (index) => root.dksA1 = index }
-                            LSelect { id: dksAction1; objectName: "dksAction1"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA2; onCurrentIndexChanged: if (currentIndex !== root.dksA2) root.dksA2 = currentIndex; onActivated: (index) => root.dksA2 = index }
-                            LSelect { id: dksAction2; objectName: "dksAction2"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA3; onCurrentIndexChanged: if (currentIndex !== root.dksA3) root.dksA3 = currentIndex; onActivated: (index) => root.dksA3 = index }
-                            LSelect { id: dksAction3; objectName: "dksAction3"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA4; onCurrentIndexChanged: if (currentIndex !== root.dksA4) root.dksA4 = currentIndex; onActivated: (index) => root.dksA4 = index }
+                            HusText { text: qsTr("动作"); color: HusTheme.Primary.colorTextTertiary; Layout.preferredWidth: 32 }
+                            LSelect { id: dksAction0; objectName: "dksAction0"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: qsTr("空"); model: root.dksActionOptions; currentIndex: root.dksA1; onCurrentIndexChanged: if (currentIndex !== root.dksA1) root.dksA1 = currentIndex; onActivated: (index) => root.dksA1 = index }
+                            LSelect { id: dksAction1; objectName: "dksAction1"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: qsTr("空"); model: root.dksActionOptions; currentIndex: root.dksA2; onCurrentIndexChanged: if (currentIndex !== root.dksA2) root.dksA2 = currentIndex; onActivated: (index) => root.dksA2 = index }
+                            LSelect { id: dksAction2; objectName: "dksAction2"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: qsTr("空"); model: root.dksActionOptions; currentIndex: root.dksA3; onCurrentIndexChanged: if (currentIndex !== root.dksA3) root.dksA3 = currentIndex; onActivated: (index) => root.dksA3 = index }
+                            LSelect { id: dksAction3; objectName: "dksAction3"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: qsTr("空"); model: root.dksActionOptions; currentIndex: root.dksA4; onCurrentIndexChanged: if (currentIndex !== root.dksA4) root.dksA4 = currentIndex; onActivated: (index) => root.dksA4 = index }
                         }
 
                         
@@ -873,14 +873,14 @@ Item {
                             Layout.fillWidth: true
                             spacing: 8
                             HusText {
-                                text: "区间（按住格左右拖选）"
+                                text: qsTr("区间（按住格左右拖选）")
                                 color: HusTheme.Primary.colorTextTertiary
                                 font.pixelSize: 12
                             }
                             Item { Layout.fillWidth: true }
                             HusButton {
                                 focusPolicy: Qt.NoFocus
-                                text: "清空全部"
+                                text: qsTr("清空全部")
                                 sizeHint: "small"
                                 onClicked: root.resetDksMasks()
                             }
@@ -989,7 +989,7 @@ Item {
                         HusText {
                             Layout.fillWidth: true
                             visible: !root.hasAction
-                            text: "⚠ 至少选择一个动作（最多 4 个，未用的动作留空即可）。"
+                            text: qsTr("⚠ 至少选择一个动作（最多 4 个，未用的动作留空即可）。")
                             color: HusTheme.isDark ? HusTheme.Primary.colorWarning
                                                    : HusTheme.Primary.colorWarningText
                             font.pixelSize: 11
@@ -999,7 +999,7 @@ Item {
                         HusText {
                             Layout.fillWidth: true
                             visible: root.hasAction && !root.hasDksMask
-                            text: "⚠ 至少拖选一个区间，否则这个键不会触发。"
+                            text: qsTr("⚠ 至少拖选一个区间，否则这个键不会触发。")
                             color: HusTheme.isDark ? HusTheme.Primary.colorWarning
                                                    : HusTheme.Primary.colorWarningText
                             font.pixelSize: 11
@@ -1009,7 +1009,7 @@ Item {
                         HusText {
                             Layout.fillWidth: true
                             visible: root.nonCanonicalMaskBits !== 0 && !root.dksMasksDirty
-                            text: "当前掩码含非标准位 0x" + root.nonCanonicalMaskBits.toString(16).toUpperCase() + "，不拖区间时原样保留。"
+                            text: qsTr("当前掩码含非标准位 0x") + root.nonCanonicalMaskBits.toString(16).toUpperCase() + qsTr("，不拖区间时原样保留。")
                             color: HusTheme.isDark ? HusTheme.Primary.colorWarning
                                                    : HusTheme.Primary.colorWarningText
                             font.pixelSize: 11
@@ -1018,7 +1018,7 @@ Item {
 
                         HusText {
                             Layout.fillWidth: true
-                            text: "按住区间格左右拖动选择，方向不限；至少填一个动作和一个区间才能保存。"
+                            text: qsTr("按住区间格左右拖动选择，方向不限；至少填一个动作和一个区间才能保存。")
                             color: HusTheme.Primary.colorTextTertiary
                             font.pixelSize: 11
                             wrapMode: Text.WordWrap
@@ -1030,12 +1030,12 @@ Item {
                         Layout.fillWidth: true
                         spacing: 10
                         visible: root.selectedItem !== null && root.bindType === 2
-                        HusText { text: "切换目标"; color: HusTheme.Primary.colorTextSecondary }
+                        HusText { text: qsTr("切换目标"); color: HusTheme.Primary.colorTextSecondary }
                         LSelect {
                             id: tglSelect
                             objectName: "tglSelect"
                             Layout.fillWidth: true
-                            placeholderText: "请选择按键"
+                            placeholderText: qsTr("请选择按键")
                             model: root.generalOptions
                             currentIndex: root.tglIndex
                             onCurrentIndexChanged: if (currentIndex !== root.tglIndex) root.tglIndex = currentIndex
@@ -1050,7 +1050,7 @@ Item {
                         visible: root.selectedItem !== null && (root.bindType === 3 || root.bindType === 4 || root.bindType === 5)
                         HusText {
                             Layout.fillWidth: true
-                            text: root.partnerIdx >= 0 ? ("搭档键：#" + root.partnerIdx + "（黄色边框）") : "搭档键：未选择"
+                            text: root.partnerIdx >= 0 ? (qsTr("搭档键：#") + root.partnerIdx + qsTr("（黄色边框）")) : qsTr("搭档键：未选择")
                             color: root.partnerIdx >= 0
                                    ? (HusTheme.isDark ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorWarningText)
                                    : HusTheme.Primary.colorTextSecondary
@@ -1059,13 +1059,13 @@ Item {
                             spacing: 8
                             HusButton {
                                 focusPolicy: Qt.NoFocus
-                                text: root.pickingPartner ? "点键盘取消..." : "在键盘上选择搭档键"
+                                text: root.pickingPartner ? qsTr("点键盘取消...") : qsTr("在键盘上选择搭档键")
                                 type: root.pickingPartner ? HusButton.Type_Primary : HusButton.Type_Default
                                 onClicked: root.pickingPartner = !root.pickingPartner
                             }
                             HusButton {
                                 focusPolicy: Qt.NoFocus
-                                text: "清除"
+                                text: qsTr("清除")
                                 visible: root.partnerIdx >= 0
                                 onClicked: root.partnerIdx = -1
                             }
@@ -1087,7 +1087,7 @@ Item {
                         Layout.fillWidth: true
                         spacing: 10
                         visible: root.selectedItem !== null && root.bindType === 6
-                        HusText { text: "宏编号"; color: HusTheme.Primary.colorTextSecondary }
+                        HusText { text: qsTr("宏编号"); color: HusTheme.Primary.colorTextSecondary }
                         HusSelect {
                             objectName: "macroNumberSelect"
                             Layout.fillWidth: true
@@ -1119,14 +1119,14 @@ Item {
                         spacing: 10
                         HusButton {
                             focusPolicy: Qt.NoFocus
-                            text: "应用绑定"
+                            text: qsTr("应用绑定")
                             type: HusButton.Type_Primary
                             enabled: root.selectedIdx >= 0 && root.partnerConflictText() === ""
                             onClicked: root.applyBinding()
                         }
                         HusButton {
                             focusPolicy: Qt.NoFocus
-                            text: "解除高级键"
+                            text: qsTr("解除高级键")
                             enabled: root.selectedIdx >= 0
                             onClicked: backend.resetKey(root.currentLayer, root.selectedIdx)
                         }
@@ -1135,7 +1135,7 @@ Item {
 
                     HusText {
                         Layout.fillWidth: true
-                        text: "解除高级键会恢复出厂普通键并释放对应槽位；配对键的搭档键也会恢复出厂普通键。"
+                        text: qsTr("解除高级键会恢复出厂普通键并释放对应槽位；配对键的搭档键也会恢复出厂普通键。")
                         color: HusTheme.Primary.colorTextTertiary
                         font.pixelSize: 11
                         wrapMode: Text.WordWrap
@@ -1152,10 +1152,10 @@ Item {
         id: conflictConfirm
         modal: true
         tone: "warning"
-        title: "高级键冲突"
-        description: root.conflictText() + " 确定继续？"
-        confirmText: "解除并应用"
-        cancelText: "取消"
+        title: qsTr("高级键冲突")
+        description: root.conflictText() + qsTr(" 确定继续？")
+        confirmText: qsTr("解除并应用")
+        cancelText: qsTr("取消")
         onConfirm: {
             conflictConfirm.closeForWork();
             Qt.callLater(function() { root.doApplyBinding(); });
@@ -1175,12 +1175,12 @@ Item {
         objectName: "orphanCleanDialog"
         modal: true
         tone: "info"
-        title: "清理孤儿槽位"
-        description: "将把 " + root.orphanTotal + " 个未被键位引用的高级键槽位（MT " + root.orphanMtCount
+        title: qsTr("清理孤儿槽位")
+        description: qsTr("将把 ") + root.orphanTotal + qsTr(" 个未被键位引用的高级键槽位（MT ") + root.orphanMtCount
                      + " / TGL " + root.orphanTglCount + " / DKS " + root.orphanDskCount
-                     + "）清零，不影响任何按键。继续？"
-        confirmText: "清理"
-        cancelText: "取消"
+                     + qsTr("）清零，不影响任何按键。继续？")
+        confirmText: qsTr("清理")
+        cancelText: qsTr("取消")
         onConfirm: {
             orphanCleanConfirm.closeForWork();
             Qt.callLater(function() { root.performOrphanClean(); });

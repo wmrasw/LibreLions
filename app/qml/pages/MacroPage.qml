@@ -17,7 +17,7 @@ Item {
     property var macros: []
     property var steps: []
     property var generalOptions: []
-    property var dirOptions: [{ "label": "按下" }, { "label": "抬起" }]
+    property var dirOptions: [{ "label": qsTr("按下") }, { "label": qsTr("抬起") }]
     property var macroList: []
     property bool recording: false
     readonly property bool compact: width < 1040
@@ -69,7 +69,7 @@ Item {
         var out = [];
         for (var i = 0; i < all.length; i++) {
             var g = all[i].group;
-            if (g === "字母" || g === "数字" || g === "功能" || g === "功能键" || g === "修饰键")
+            if (g === qsTr("字母") || g === qsTr("数字") || g === qsTr("功能") || g === qsTr("功能键") || g === qsTr("修饰键"))
                 out.push(all[i]);
         }
         generalOptions = out;
@@ -94,7 +94,7 @@ Item {
             if (!backend.message || backend.message.length === 0) {
                 var win = root.Window.window;
                 if (win && win.showToast)
-                    win.showToast("读取宏失败，已保留当前编辑");
+                    win.showToast(qsTr("读取宏失败，已保留当前编辑"));
             }
             return false;
         }
@@ -175,7 +175,7 @@ Item {
         draggingStep = true;
         dropTargetIndex = index;
         var s = steps[index];
-        dragGhostText = "第 " + (index + 1) + " 步 · " + (s.down ? "按下" : "抬起") + " "
+        dragGhostText = qsTr("第 ") + (index + 1) + qsTr(" 步 · ") + (s.down ? qsTr("按下") : qsTr("抬起")) + " "
                         + s.token + " · " + s.delay + "ms";
     }
 
@@ -307,7 +307,7 @@ Item {
         root.refreshDirty();
         var win = root.Window.window;
         if (win && win.showToast)
-            win.showToast("已清空编辑列表（未写入设备），点「保存宏」后生效");
+            win.showToast(qsTr("已清空编辑列表（未写入设备），点「保存宏」后生效"));
     }
 
     function doBeginRecord() {
@@ -419,14 +419,14 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     HusText {
-                        text: "宏槽位"
+                        text: qsTr("宏槽位")
                         font.bold: true
                         color: HusTheme.Primary.colorTextPrimary
                     }
                     Item { Layout.fillWidth: true }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "重新读取"
+                        text: qsTr("重新读取")
                         sizeHint: "small"
                         enabled: !root.recording
                         onClicked: root.loadMacros()
@@ -466,7 +466,7 @@ Item {
                             }
                             Item { Layout.fillWidth: true }
                             HusText {
-                                text: modelData.count > 0 ? (modelData.count + " 步") : "空"
+                                text: modelData.count > 0 ? (modelData.count + qsTr(" 步")) : qsTr("空")
                                 color: HusTheme.Primary.colorTextTertiary
                                 font.pixelSize: 12
                             }
@@ -477,7 +477,7 @@ Item {
 
                 HusText {
                     Layout.fillWidth: true
-                    text: "宏需要绑定到按键才生效：高级键页 → 绑定类型选「宏」。"
+                    text: qsTr("宏需要绑定到按键才生效：高级键页 → 绑定类型选「宏」。")
                     color: HusTheme.Primary.colorTextTertiary
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
@@ -506,14 +506,14 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     HusText {
-                        text: "M" + root.selectedMacro + " 步骤（" + root.steps.length + " 步）"
+                        text: "M" + root.selectedMacro + qsTr(" 步骤（") + root.steps.length + qsTr(" 步）")
                         font.bold: true
                         color: HusTheme.Primary.colorTextPrimary
                     }
                     Item { Layout.fillWidth: true }
                     HusText {
                         visible: root.recording
-                        text: "● 录制中…按键盘录入，停止前请松开所有按键"
+                        text: qsTr("● 录制中…按键盘录入，停止前请松开所有按键")
                         color: HusTheme.isDark ? HusTheme.Primary.colorWarning
                                                : HusTheme.Primary.colorWarningText
                         font.pixelSize: 12
@@ -527,25 +527,25 @@ Item {
                         id: recordButton
                         objectName: "recordButton"
                         focusPolicy: Qt.NoFocus
-                        text: root.recording ? ("停止录制（" + root.steps.length + " 步）") : "录制宏"
+                        text: root.recording ? (qsTr("停止录制（") + root.steps.length + qsTr(" 步）")) : qsTr("录制宏")
                         type: HusButton.Type_Primary
                         onClicked: root.toggleRecord()
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "添加步骤"
+                        text: qsTr("添加步骤")
                         enabled: !root.recording
                         onClicked: root.addStep()
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "保存宏"
+                        text: qsTr("保存宏")
                         enabled: !root.recording
                         onClicked: root.saveMacro()
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "清空列表"
+                        text: qsTr("清空列表")
                         enabled: !root.recording
                         onClicked: root.clearMacro()
                     }
@@ -555,8 +555,8 @@ Item {
                         visible: !root.compact
                         horizontalAlignment: Text.AlignRight
                         wrapMode: Text.WordWrap
-                        text: root.recording ? "录制中：按键会按实际顺序/间隔追加步骤"
-                                            : "步骤按顺序执行；delay 为执行到该步前等待的毫秒数。"
+                        text: root.recording ? qsTr("录制中：按键会按实际顺序/间隔追加步骤")
+                                            : qsTr("步骤按顺序执行；delay 为执行到该步前等待的毫秒数。")
                         color: root.recording
                                ? (HusTheme.isDark ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorWarningText)
                                : HusTheme.Primary.colorTextTertiary
@@ -568,11 +568,11 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: root.stepSpacing
-                    HusText { Layout.preferredWidth: root.colDrag; text: "拖动"; color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
-                    HusText { Layout.preferredWidth: root.colSeq; text: "序号"; color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
-                    HusText { Layout.preferredWidth: root.colDir; text: "方向"; color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
-                    HusText { Layout.preferredWidth: root.colKey; text: "按键"; color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
-                    HusText { Layout.preferredWidth: root.colDelay; text: "延迟 (ms)"; color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
+                    HusText { Layout.preferredWidth: root.colDrag; text: qsTr("拖动"); color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
+                    HusText { Layout.preferredWidth: root.colSeq; text: qsTr("序号"); color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
+                    HusText { Layout.preferredWidth: root.colDir; text: qsTr("方向"); color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
+                    HusText { Layout.preferredWidth: root.colKey; text: qsTr("按键"); color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
+                    HusText { Layout.preferredWidth: root.colDelay; text: qsTr("延迟 (ms)"); color: HusTheme.Primary.colorTextTertiary; font.pixelSize: 12 }
                     Item { Layout.fillWidth: true }
                 }
 
@@ -657,7 +657,7 @@ Item {
                                 objectName: "macroKeySelect"
                                 Layout.preferredWidth: root.colKey
                                 enabled: !root.recording
-                                placeholderText: "请选择按键"
+                                placeholderText: qsTr("请选择按键")
                                 model: root.generalOptions
                                 currentIndex: root.stepIndex(modelData.token)
                                 onCurrentIndexChanged: {
@@ -699,7 +699,7 @@ Item {
                             }
                             HusButton {
                                 focusPolicy: Qt.NoFocus
-                                text: "删除"
+                                text: qsTr("删除")
                                 sizeHint: "small"
                                 enabled: !root.recording
                                 onClicked: root.removeStep(index)
@@ -768,13 +768,13 @@ Item {
 
                         HusText {
                             Layout.alignment: Qt.AlignHCenter
-                            text: "当前宏暂无步骤"
+                            text: qsTr("当前宏暂无步骤")
                             color: HusTheme.Primary.colorTextSecondary
                             font.pixelSize: 14
                         }
                         HusText {
                             Layout.alignment: Qt.AlignHCenter
-                            text: "点击「添加步骤」开始编辑，或点「录制宏」自动记录按键。"
+                            text: qsTr("点击「添加步骤」开始编辑，或点「录制宏」自动记录按键。")
                             color: HusTheme.Primary.colorTextTertiary
                             font.pixelSize: 12
                         }
@@ -783,7 +783,7 @@ Item {
 
                 HusText {
                     Layout.fillWidth: true
-                    text: "提示：宏区总大小上限 0x400 字节（数据区约 960 字节），步骤过多时保存会报错；宏的按下/抬起用 HID 键码，支持字母/数字/功能键/修饰键。"
+                    text: qsTr("提示：宏区总大小上限 0x400 字节（数据区约 960 字节），步骤过多时保存会报错；宏的按下/抬起用 HID 键码，支持字母/数字/功能键/修饰键。")
                     color: HusTheme.Primary.colorTextTertiary
                     font.pixelSize: 11
                     wrapMode: Text.WrapAnywhere
@@ -821,10 +821,10 @@ Item {
         id: recordConfirm
         modal: true
         tone: "warning"
-        title: "开始录制宏"
-        description: "录制会清空当前编辑中的步骤（不会立即写入设备）。继续？"
-        confirmText: "清空并开始"
-        cancelText: "取消"
+        title: qsTr("开始录制宏")
+        description: qsTr("录制会清空当前编辑中的步骤（不会立即写入设备）。继续？")
+        confirmText: qsTr("清空并开始")
+        cancelText: qsTr("取消")
         onConfirm: {
             recordConfirm.closeForWork();
             Qt.callLater(function() { root.doBeginRecord(); });

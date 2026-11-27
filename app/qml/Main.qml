@@ -89,7 +89,7 @@ HusWindow {
                         color: HusTheme.Primary.colorTextSecondary
                     }
                     HusText {
-                        text: "首页"
+                        text: qsTr("首页")
                         font.pixelSize: 12
                         color: HusTheme.Primary.colorTextSecondary
                     }
@@ -127,20 +127,20 @@ HusWindow {
     property int keysTab: 0
     readonly property bool inSubpage: (currentKey === "lighting" && lightingTab === 1)
                                       || (currentKey === "keys" && keysTab === 1)
-    readonly property string subpageTitle: currentKey === "lighting" ? "自定义键灯"
-                                          : (currentKey === "keys" ? "性能" : "")
+    readonly property string subpageTitle: currentKey === "lighting" ? qsTr("自定义键灯")
+                                          : (currentKey === "keys" ? qsTr("性能") : "")
     property string viewMode: "devices"
     property var dev: ({ ok: false })
     property bool initialLoading: true
     property string nameDraft: ""
     property var navItems: [
-        { key: "remap", label: "改键", iconSource: HusIcon.IcoMoonKeyboard },
-        { key: "lighting", label: "灯效", iconSource: HusIcon.BgColorsOutlined },
-        { key: "keys", label: "行程", iconSource: HusIcon.ThunderboltOutlined },
-        { key: "advanced", label: "高级键", iconSource: HusIcon.ExperimentOutlined },
-        { key: "macro", label: "宏", iconSource: HusIcon.PlayCircleOutlined },
-        { key: "calibration", label: "校准", iconSource: HusIcon.AimOutlined },
-        { key: "config", label: "配置", iconSource: HusIcon.AppstoreOutlined }
+        { key: "remap", label: qsTr("改键"), iconSource: HusIcon.IcoMoonKeyboard },
+        { key: "lighting", label: qsTr("灯效"), iconSource: HusIcon.BgColorsOutlined },
+        { key: "keys", label: qsTr("行程"), iconSource: HusIcon.ThunderboltOutlined },
+        { key: "advanced", label: qsTr("高级键"), iconSource: HusIcon.ExperimentOutlined },
+        { key: "macro", label: qsTr("宏"), iconSource: HusIcon.PlayCircleOutlined },
+        { key: "calibration", label: qsTr("校准"), iconSource: HusIcon.AimOutlined },
+        { key: "config", label: qsTr("配置"), iconSource: HusIcon.AppstoreOutlined }
     ]
 
     function showToast(text) {
@@ -230,7 +230,7 @@ HusWindow {
                     Qt.callLater(action);
             } else if (!backend.message || backend.message.length === 0) {
                 // 具体失败原因由 backend.message 的现有 toast 展示。
-                window.showToast("写入失败，配置未保存");
+                window.showToast(qsTr("写入失败，配置未保存"));
             }
         });
     }
@@ -334,7 +334,7 @@ HusWindow {
                 unsavedDialog.close();
             }
             if (window.viewMode === "config") {
-                window.showToast("设备已断开");
+                window.showToast(qsTr("设备已断开"));
                 window.leaveDevice();
             }
         }
@@ -391,13 +391,13 @@ HusWindow {
 
     function pageTitle(key) {
         switch (key) {
-        case "lighting": return "灯效";
-        case "remap": return "改键";
-        case "keys": return "行程";
-        case "advanced": return "高级键";
-        case "macro": return "宏";
-        case "calibration": return "校准";
-        case "config": return "配置";
+        case "lighting": return qsTr("灯效");
+        case "remap": return qsTr("改键");
+        case "keys": return qsTr("行程");
+        case "advanced": return qsTr("高级键");
+        case "macro": return qsTr("宏");
+        case "calibration": return qsTr("校准");
+        case "config": return qsTr("配置");
         }
         return "";
     }
@@ -491,7 +491,7 @@ HusWindow {
                                     color: HusTheme.Primary.colorTextPrimary
                                 }
                                 HusText {
-                                    text: window.dev.ok ? ("已连接 · 固件 " + window.dev.version) : "未连接"
+                                    text: window.dev.ok ? (qsTr("已连接 · 固件 ") + window.dev.version) : qsTr("未连接")
                                     font.pixelSize: 10
                                     color: HusTheme.Primary.colorTextTertiary
                                 }
@@ -501,7 +501,7 @@ HusWindow {
 
                     HusText {
                         Layout.leftMargin: 8
-                        text: "键盘配置"
+                        text: qsTr("键盘配置")
                         font.pixelSize: 11
                         color: HusTheme.Primary.colorTextQuaternary
                     }
@@ -654,7 +654,7 @@ HusWindow {
 
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "刷新"
+                        text: qsTr("刷新")
                         onClicked: window.dev = backend.refresh()
                     }
                 }
@@ -741,10 +741,10 @@ HusWindow {
         objectName: "nameDialog"
         modal: true
         tone: "none"
-        title: "设备名称"
-        description: "自定义名称会显示在侧栏设备卡和主页设备卡上。"
-        confirmText: "保存"
-        cancelText: "取消"
+        title: qsTr("设备名称")
+        description: qsTr("自定义名称会显示在侧栏设备卡和主页设备卡上。")
+        confirmText: qsTr("保存")
+        cancelText: qsTr("取消")
         onConfirm: {
             var r = backend.renameDevice(window.nameDraft);
             if (r && r.ok === true) close();
@@ -760,7 +760,7 @@ HusWindow {
                 id: nameInput
                 objectName: "nameInput"
                 Layout.fillWidth: true
-                placeholderText: "输入设备名称"
+                placeholderText: qsTr("输入设备名称")
                 onTextChanged: window.nameDraft = text
             }
 
@@ -779,7 +779,7 @@ HusWindow {
                 spacing: 8
                 HusButton {
                     focusPolicy: Qt.NoFocus
-                    text: "恢复默认名称"
+                    text: qsTr("恢复默认名称")
                     sizeHint: "small"
                     onClicked: {
                         backend.resetDeviceName();
@@ -789,7 +789,7 @@ HusWindow {
                 }
                 Item { Layout.fillWidth: true }
                 HusText {
-                    text: "默认：MADLIONS Nano 68"
+                    text: qsTr("默认：MADLIONS Nano 68")
                     color: HusTheme.Primary.colorTextQuaternary
                     font.pixelSize: 10
                 }
@@ -798,7 +798,7 @@ HusWindow {
             HusText {
                 Layout.fillWidth: true
                 elide: Text.ElideRight
-                text: "设备标识：" + (backend.deviceId || "未连接")
+                text: qsTr("设备标识：") + (backend.deviceId || qsTr("未连接"))
                 color: HusTheme.Primary.colorTextQuaternary
                 font.pixelSize: 10
             }
@@ -812,11 +812,11 @@ HusWindow {
         closable: true
         maskClosable: true
         tone: "warning"
-        title: "配置未保存"
-        description: "当前页面有未写入设备的修改。可保存修改后离开，也可以放弃这些修改直接离开。"
-        cancelText: "留在此页"
-        extraText: "放弃并离开"
-        confirmText: "保存并离开"
+        title: qsTr("配置未保存")
+        description: qsTr("当前页面有未写入设备的修改。可保存修改后离开，也可以放弃这些修改直接离开。")
+        cancelText: qsTr("留在此页")
+        extraText: qsTr("放弃并离开")
+        confirmText: qsTr("保存并离开")
         cancelObjectName: "unsavedStayButton"
         extraObjectName: "unsavedDiscardButton"
         confirmObjectName: "unsavedSaveButton"
@@ -832,8 +832,8 @@ HusWindow {
     BusyOverlay {
         objectName: "busyOverlay"
         forceVisible: window.initialLoading || window.applyingAppearance
-        textOverride: window.initialLoading ? "正在读取设备配置…"
-                                             : (window.applyingAppearance ? "应用中…" : "")
+        textOverride: window.initialLoading ? qsTr("正在读取设备配置…")
+                                             : (window.applyingAppearance ? qsTr("应用中…") : "")
         // 只有「应用中…」（主题/配色重算）用无转圈遮罩；设备读取/写入等常规忙碌仍保留转圈。
         showSpinner: !window.applyingAppearance || window.initialLoading
     }

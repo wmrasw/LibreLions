@@ -155,13 +155,13 @@ Item {
                     Layout.fillWidth: true
                     spacing: 10
                     HusText {
-                        text: "自定义键灯"
+                        text: qsTr("自定义键灯")
                         font.bold: true
                         color: HusTheme.Primary.colorTextPrimary
                     }
                     Item { Layout.fillWidth: true }
                     HusText {
-                        text: root.dev.ok ? ("当前灯效模式：" + root.dev.modeName) : ""
+                        text: root.dev.ok ? (qsTr("当前灯效模式：") + root.dev.modeName) : ""
                         color: root.customMode
                                ? HusTheme.Primary.colorSuccess
                                : (HusTheme.isDark ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorWarningText)
@@ -171,7 +171,7 @@ Item {
 
                 HusText {
                     Layout.fillWidth: true
-                    text: "点击键盘图选择按键（可多选）→ 右侧取色后应用。固件写入逐键颜色后会立即按自定义灯色显示，但模式字段可能仍是旧值；开启下面的开关会在写入后同步切换模式。"
+                    text: qsTr("点击键盘图选择按键（可多选）→ 右侧取色后应用。固件写入逐键颜色后会立即按自定义灯色显示，但模式字段可能仍是旧值；开启下面的开关会在写入后同步切换模式。")
                     color: HusTheme.Primary.colorTextTertiary
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
@@ -182,25 +182,25 @@ Item {
                     spacing: 8
                     HusText {
                         Layout.fillWidth: true
-                        text: "已选 " + root.selectionCount() + " 键"
+                        text: qsTr("已选 ") + root.selectionCount() + qsTr(" 键")
                         color: HusTheme.Primary.colorTextSecondary
                         font.pixelSize: 12
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "全选"
+                        text: qsTr("全选")
                         sizeHint: "small"
                         onClicked: root.selectAllKeys()
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "反选"
+                        text: qsTr("反选")
                         sizeHint: "small"
                         onClicked: root.invertKeySelection()
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "取消全选"
+                        text: qsTr("取消全选")
                         sizeHint: "small"
                         onClicked: root.clearSelection()
                     }
@@ -244,7 +244,7 @@ Item {
                 spacing: 10
 
                 HusText {
-                    text: "自定义键灯设置"
+                    text: qsTr("自定义键灯设置")
                     font.bold: true
                     color: HusTheme.Primary.colorTextPrimary
                 }
@@ -252,9 +252,9 @@ Item {
                 HusText {
                     Layout.fillWidth: true
                     text: root.selectedItem === null
-                          ? "未选择按键（点击左侧键盘图选择）"
-                          : ((root.selectionCount() > 1 ? ("已选 " + root.selectionCount() + " 键 · 主键：") : "物理键：")
-                             + root.selectedItem.display + " · 矩阵 #" + root.selectedIdx)
+                          ? qsTr("未选择按键（点击左侧键盘图选择）")
+                          : ((root.selectionCount() > 1 ? (qsTr("已选 ") + root.selectionCount() + qsTr(" 键 · 主键：")) : qsTr("物理键："))
+                             + root.selectedItem.display + qsTr(" · 矩阵 #") + root.selectedIdx)
                     color: HusTheme.Primary.colorTextSecondary
                     wrapMode: Text.WordWrap
                 }
@@ -275,19 +275,19 @@ Item {
                     spacing: 8
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: root.selectionCount() > 1 ? ("应用到 " + root.selectionCount() + " 键") : "应用该键"
+                        text: root.selectionCount() > 1 ? (qsTr("应用到 ") + root.selectionCount() + qsTr(" 键")) : qsTr("应用该键")
                         type: HusButton.Type_Primary
                         enabled: root.selectionCount() > 0
                         onClicked: root.applyKey()
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "全部填充"
+                        text: qsTr("全部填充")
                         onClicked: root.beginBulk("fill")
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "全部关闭"
+                        text: qsTr("全部关闭")
                         onClicked: root.beginBulk("clear")
                     }
                     Item { Layout.fillWidth: true }
@@ -296,7 +296,7 @@ Item {
                 
                 HusText {
                     Layout.fillWidth: true
-                    text: root.dev.ok ? ("当前灯效模式：" + root.dev.modeName) : "灯效模式：—"
+                    text: root.dev.ok ? (qsTr("当前灯效模式：") + root.dev.modeName) : qsTr("灯效模式：—")
                     color: root.customMode
                            ? HusTheme.Primary.colorTextSecondary
                            : (HusTheme.isDark ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorWarningText)
@@ -308,7 +308,7 @@ Item {
                     spacing: 8
                     HusText {
                         Layout.fillWidth: true
-                        text: "写入后切换到「自定义」模式"
+                        text: qsTr("写入后切换到「自定义」模式")
                         color: HusTheme.Primary.colorTextSecondary
                         font.pixelSize: 11
                     }
@@ -322,14 +322,14 @@ Item {
                 HusButton {
                     focusPolicy: Qt.NoFocus
                     Layout.fillWidth: true
-                    text: "切换到「自定义」模式"
+                    text: qsTr("切换到「自定义」模式")
                     visible: root.dev.ok && root.dev.mode !== 0
                     onClicked: backend.setCustomLightMode()
                 }
 
                 HusText {
                     Layout.fillWidth: true
-                    text: "逐键颜色保存在单独的数据块（384 字节）；写入后固件会立即显示自定义灯色，模式字段同步由上面的开关控制。"
+                    text: qsTr("逐键颜色保存在单独的数据块（384 字节）；写入后固件会立即显示自定义灯色，模式字段同步由上面的开关控制。")
                     color: HusTheme.Primary.colorTextTertiary
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap
@@ -345,12 +345,12 @@ Item {
         id: bulkConfirm
         modal: true
         tone: "warning"
-        title: root.bulkMode === "clear" ? "关闭全部键灯" : "填充全部键灯"
+        title: root.bulkMode === "clear" ? qsTr("关闭全部键灯") : qsTr("填充全部键灯")
         description: root.bulkMode === "clear"
-                     ? "将把全部物理按键的逐键灯色写为关闭，继续？"
-                     : "将把当前颜色写入全部物理按键，继续？"
-        confirmText: "写入全部"
-        cancelText: "取消"
+                     ? qsTr("将把全部物理按键的逐键灯色写为关闭，继续？")
+                     : qsTr("将把当前颜色写入全部物理按键，继续？")
+        confirmText: qsTr("写入全部")
+        cancelText: qsTr("取消")
         onConfirm: {
             bulkConfirm.closeForWork();
             Qt.callLater(function() { root.doBulk(); });

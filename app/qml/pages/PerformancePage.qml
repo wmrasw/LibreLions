@@ -47,7 +47,7 @@ Item {
 
             HusCard {
                 Layout.fillWidth: true
-                title: "性能设置"
+                title: qsTr("性能设置")
                 bodyDelegate: ColumnLayout {
                     spacing: 14
                     Row {
@@ -93,7 +93,7 @@ Item {
                         spacing: 10
                         HusButton {
                             focusPolicy: Qt.NoFocus
-                            text: "应用性能设置"
+                            text: qsTr("应用性能设置")
                             type: HusButton.Type_Primary
                             // 异步执行：切换轮询率会等待 USB 重枚举并回读校验，
                             // 放到后台线程，避免主界面冻结。
@@ -105,12 +105,12 @@ Item {
                         }
                         HusButton {
                             focusPolicy: Qt.NoFocus
-                            text: "重新读取"
+                            text: qsTr("重新读取")
                             onClicked: backend.refresh()
                         }
                         Item { Layout.fillWidth: true }
                         HusText {
-                            text: "当前：" + (root.dev.ok ? (root.dev.rateName + " / " + root.dev.debounceName) : "—")
+                            text: qsTr("当前：") + (root.dev.ok ? (root.dev.rateName + " / " + root.dev.debounceName) : "—")
                             color: HusTheme.Primary.colorTextSecondary
                         }
                     }
@@ -119,7 +119,7 @@ Item {
                         Layout.rightMargin: 15
                         Layout.bottomMargin: 14
                         Layout.fillWidth: true
-                        text: "修改轮询率会让键盘重新枚举 USB（设备短暂断开），程序会自动重连并校验，请耐心等待 1-3 秒。"
+                        text: qsTr("修改轮询率会让键盘重新枚举 USB（设备短暂断开），程序会自动重连并校验，请耐心等待 1-3 秒。")
                         color: HusTheme.Primary.colorTextTertiary
                         wrapMode: Text.WordWrap
                     }
@@ -128,7 +128,7 @@ Item {
 
             HusCard {
                 Layout.fillWidth: true
-                title: "说明"
+                title: qsTr("说明")
                 bodyDelegate: ColumnLayout {
                     spacing: 8
                     HusText {
@@ -137,7 +137,7 @@ Item {
                         Layout.topMargin: 12
                         Layout.bottomMargin: 14
                         Layout.fillWidth: true
-                        text: "轮询率越高键盘上报越快（8K 需要较高性能的 USB 控制器）；防抖等级越低触发越灵敏，遇到双击或断触问题可以升高一档。"
+                        text: qsTr("轮询率越高键盘上报越快（8K 需要较高性能的 USB 控制器）；防抖等级越低触发越灵敏，遇到双击或断触问题可以升高一档。")
                         color: HusTheme.Primary.colorTextSecondary
                         wrapMode: Text.WordWrap
                     }

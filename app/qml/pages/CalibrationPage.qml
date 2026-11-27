@@ -90,7 +90,7 @@ Item {
                 spacing: 8
 
                 HusText {
-                    text: "键盘图实时显示按压行程（开关开启时生效）"
+                    text: qsTr("键盘图实时显示按压行程（开关开启时生效）")
                     color: HusTheme.Primary.colorTextTertiary
                     font.pixelSize: 12
                 }
@@ -124,7 +124,7 @@ Item {
                 spacing: 12
 
                 HusText {
-                    text: "轴体校准"
+                    text: qsTr("轴体校准")
                     font.bold: true
                     font.pixelSize: 20
                     color: HusTheme.Primary.colorTextPrimary
@@ -135,7 +135,7 @@ Item {
                     spacing: 12
                     HusText {
                         Layout.fillWidth: true
-                        text: "开启开关后将会实时上报行程数据，可能会导致设备性能下降，请校准完毕后关闭开关"
+                        text: qsTr("开启开关后将会实时上报行程数据，可能会导致设备性能下降，请校准完毕后关闭开关")
                         color: HusTheme.Primary.colorTextTertiary
                         wrapMode: Text.WordWrap
                     }
@@ -162,7 +162,7 @@ Item {
                     Layout.fillWidth: true
                     visible: root.monitorOn && !root.calibrating
                     focusPolicy: Qt.NoFocus
-                    text: "开始校准"
+                    text: qsTr("开始校准")
                     type: HusButton.Type_Primary
                     onClicked: backend.calBegin()
                 }
@@ -171,7 +171,7 @@ Item {
                     Layout.fillWidth: true
                     visible: root.calibrating
                     focusPolicy: Qt.NoFocus
-                    text: "保存校准"
+                    text: qsTr("保存校准")
                     type: HusButton.Type_Primary
                     onClicked: backend.calSave()
                 }
@@ -194,7 +194,7 @@ Item {
 
                         HusText {
                             Layout.fillWidth: true
-                            text: "温馨提示：为了使键盘达到更好的稳定性与一致性，点击校准按键后需手动按下按键，保持每个按键稳定按压1秒钟，重复2-3次。"
+                            text: qsTr("温馨提示：为了使键盘达到更好的稳定性与一致性，点击校准按键后需手动按下按键，保持每个按键稳定按压1秒钟，重复2-3次。")
                             color: HusTheme.isDark ? "#ffd8a8" : HusTheme.Primary.colorWarningText
                             wrapMode: Text.WordWrap
                             font.pixelSize: 13
@@ -204,7 +204,7 @@ Item {
 
                 HusText {
                     Layout.fillWidth: true
-                    text: "校准数据固件不可读取/备份，误校准只能重新校准；校准完成后请关闭实时上报开关以恢复性能。"
+                    text: qsTr("校准数据固件不可读取/备份，误校准只能重新校准；校准完成后请关闭实时上报开关以恢复性能。")
                     color: HusTheme.Primary.colorTextTertiary
                     font.pixelSize: 11
                     wrapMode: Text.WordWrap

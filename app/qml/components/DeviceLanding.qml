@@ -32,13 +32,13 @@ Item {
             spacing: 8
 
             HusText {
-                text: root.emptyState ? "设备" : "已连接的设备"
+                text: root.emptyState ? qsTr("设备") : qsTr("已连接的设备")
                 font.bold: true
                 font.pixelSize: HusTheme.Primary.fontPrimarySizeHeading2
                 color: HusTheme.Primary.colorTextPrimary
             }
             HusText {
-                text: root.emptyState ? "连接兼容的键盘后即可开始配置。" : "点击设备卡片进入设置。"
+                text: root.emptyState ? qsTr("连接兼容的键盘后即可开始配置。") : qsTr("点击设备卡片进入设置。")
                 font.pixelSize: 15
                 color: HusTheme.Primary.colorTextTertiary
             }
@@ -59,8 +59,8 @@ Item {
                                                                   : HusTheme.Primary.colorTextTertiary)
             }
             HusText {
-                text: root.dev.ok ? "1 台设备已连接"
-                                  : (backend.deviceSeenThisSession ? "未连接设备" : "未检测到设备")
+                text: root.dev.ok ? qsTr("1 台设备已连接")
+                                  : (backend.deviceSeenThisSession ? qsTr("未连接设备") : qsTr("未检测到设备"))
                 font.pixelSize: 13
                 color: HusTheme.Primary.colorTextTertiary
             }
@@ -153,7 +153,7 @@ Item {
                 HusText {
                     anchors.centerIn: parent
                     visible: !root.dev.ok
-                    text: "未连接设备"
+                    text: qsTr("未连接设备")
                     color: HusTheme.Primary.colorTextTertiary
                     font.pixelSize: 15
                 }
@@ -200,7 +200,7 @@ Item {
                         color: root.dev.ok ? HusTheme.Primary.colorSuccess : HusTheme.Primary.colorError
                     }
                     HusText {
-                        text: root.dev.ok ? ("已连接 · 固件 " + root.dev.version) : "未连接"
+                        text: root.dev.ok ? (qsTr("已连接 · 固件 ") + root.dev.version) : qsTr("未连接")
                         font.pixelSize: 13
                         color: root.dev.ok ? HusTheme.Primary.colorTextSecondary : HusTheme.Primary.colorTextTertiary
                         Layout.alignment: Qt.AlignVCenter
@@ -274,14 +274,14 @@ Item {
         spacing: 8
 
         HusText {
-            text: "未识别到设备？请点击"
+            text: qsTr("未识别到设备？请点击")
             color: HusTheme.Primary.colorTextTertiary
             font.pixelSize: 13
             Layout.alignment: Qt.AlignVCenter
         }
 
         HusButton {
-            text: "刷新设备"
+            text: qsTr("刷新设备")
             sizeHint: "small"
             onClicked: backend.refresh()
         }
@@ -397,20 +397,20 @@ Item {
 
             HusText {
                 Layout.alignment: Qt.AlignHCenter
-                text: "未找到兼容的键盘"
+                text: qsTr("未找到兼容的键盘")
                 font.bold: true
                 font.pixelSize: 20
                 color: HusTheme.Primary.colorTextPrimary
             }
             HusText {
                 Layout.alignment: Qt.AlignHCenter
-                text: "请连接 NANO68 或其他兼容键盘后重试。"
+                text: qsTr("请连接 NANO68 或其他兼容键盘后重试。")
                 font.pixelSize: 13
                 color: HusTheme.Primary.colorTextTertiary
             }
             HusButton {
                 Layout.alignment: Qt.AlignHCenter
-                text: "刷新设备"
+                text: qsTr("刷新设备")
                 type: HusButton.Type_Primary
                 onClicked: backend.refresh()
             }
@@ -451,7 +451,7 @@ Item {
             }
 
             HusText {
-                text: "键盘测试"
+                text: qsTr("键盘测试")
                 font.pixelSize: 13
                 color: HusTheme.Primary.colorTextSecondary
                 Layout.alignment: Qt.AlignVCenter
