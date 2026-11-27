@@ -1,14 +1,14 @@
 # LibreLions 交接说明（HANDOFF）
 
-> 当前版本：**v1.102**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.102，审计/路线见 AUDIT.md / ROADMAP.md。
+> 当前版本：**v1.103**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.103，审计/路线见 AUDIT.md / ROADMAP.md。
 
 ## 1. 项目与运行
 
 - 项目：Madlions NANO68（USB `373B:1064`，固件 1.10）的第三方离线本地驱动。
 - 代码：Python 3.10+ / PySide6 / PyHuskarUI QML / `n68.py` HID 核心。
 - 启动：`python run_app.py` 或 `start.bat`。
-- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.102.0")`；离线测试 59 项。
-- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.102（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.102 的修复状态）。
+- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.103.0")`；离线测试 59 项。
+- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.103（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.103 的修复状态）。
 
 ### v1.81 改动（2026-11-26，历史）
 
@@ -197,13 +197,22 @@
 - 真实 Windows 窗口验证：场景1 librelions 拉到底→PyHuskarUI：t0/t50ms 占位可见、viewerOpacity=0、非底色像素约 62；t300ms 占位隐藏、opacity=1、darkPx=2469、contentY=0；场景2 同理 PASS；长→短/短→长（qt 9.5 万字符重建约 0.1s）/连续切换均 PASS；菜单/复制/全选/主题颜色回归 PASS；tests 59、qmllint 0、selftest 通过、无设备 IO。占位+淡入总过渡约 0.24–0.34s。
 - 规模：SettingsPage.qml 733 行、QML 9448 行；59 项离线测试保持全通过；版本入口 1.101.0。
 
-### 本轮 v1.102 改动（2026-11-27）
+### v1.102 改动（2026-11-27，历史）
 
 - 下拉框清除审计：全项目 16 个 HusSelect（此前 grep 的 18 行含 README 两处描述），按「空状态是否合法」分类为 8 个保留 × / 8 个 clearEnabled:false（只显示向下箭头）；保留 ×：AdvancedPage MT 单击/按住目标、DKS 动作 0-3、TGL 切换目标、MacroPage 宏步骤按键；禁用清除：AdvancedPage 高级键类型/SOCD 模式/宏编号、KeysPage 轴体型号、MacroPage 步骤方向、PerformancePage 轮询率/防抖等级、SettingsPage 语言。
 - 额外修复：HusSelect 用户点选/清除后 currentIndex 绑定断开，切换按键时下拉框不再跟随页面状态；AdvancedPage 新增 id 与 syncFormSelects()，在 refreshSelected 末尾命令式回写（配合守卫，不反触发保存/死循环）。
 - SettingsPage：删除原 5 个 HusButton（主题浅色/深色/跟随系统、配色跟随系统/自定义），改为两个 HusSegmented（主题 3 段宽 330、配色 2 段宽 240，均 block:true 等宽铺满）；currentIndex 与 HusTheme.darkMode / themeBridge.accentMode 双向同步（外部变化回写不重复保存，用户点击才 saveThemeMode/setAccentMode 一次）；LColorPicker 保留在配色段右侧、仅自定义可用；语言下拉保留 clearEnabled:false。
 - 验证：16 控件 8/8 分类 PASS；禁用后 indicator 恒为 DownOutlined、启用出现 × 且清除后状态同步；分段选择器 offscreen harness 点击主题中段→currentIndex=1/saveThemeMode(1)、配色右段→currentIndex=1/setAccentMode('custom')，外部状态可回写；qmllint 0 syntax、tests 59 PASS、offscreen selftest 通过；未写设备；ui-settings.json 已恢复 themeMode=0/custom/#722ed1。
 - 规模：SettingsPage.qml 776 行、AdvancedPage.qml 1192 行、QML 9530 行；59 项离线测试保持全通过；版本入口 1.102.0。
+
+### 本轮 v1.103 改动（2026-11-27）
+
+- 清除 × 命中区加大：新增 components/LSelect.qml（继承 HusSelect），在控件右侧加透明命中层（整行高度、宽约 30px/按控件宽度自适应），仅在有值且悬停时生效，点击行为与原清除一致（currentIndex=-1 + clickClear）；已替换 8 个可清除下拉（AdvancedPage MT 单击/按住、DKS 动作 0-3、TGL 目标；MacroPage 步骤按键）。8 个不可清除下拉保持 clearEnabled:false 只显示箭头。
+- AdvancedPage DKS 区间 1-4 格删除常驻外框：未选中透明（无 border/无灰底），选中或拖选时显示主色块 + 白色数字；拖选逻辑不变。
+- MacroPage 每次进入页面时先把选中槽位重置为 M1，再做进入时的静默重读/重置步骤；返回宏页不再停留在上次选中的 M2-M10。
+- 分段选择器配色：新增 components/LSegmented.qml（继承 HusSegmented）：轨道背景用 colorFillSecondary（亮色比卡片深一点的灰，暗色为淡灰），选中胶囊用主题强调色 colorPrimary、文字白色；SettingsPage 的主题/配色两个分段选择器改用 LSegmented，交互/双向同步不变。
+- 验证：qmllint 0 syntax、tests 59 PASS、offscreen selftest 通过；真实 Windows 窗口 harness 验证 LSelect：hover 后右侧 30px 命中层出现，点击控件右侧 12px 处 currentIndex 变 -1 且 clickClear 触发 1 次；LSegmented 亮/暗截图显示灰色轨道 + 紫色选中胶囊，点击/外部同步正常；无设备 IO。
+- 规模：SettingsPage.qml 776 行、AdvancedPage.qml 1189 行、MacroPage.qml 801 行、components 11 个文件 2125 行（LSelect 43、LSegmented 59）、QML 9632 行；59 项离线测试保持全通过；版本入口 1.103.0。
 
 ## 2. 当前 UI 结构/约定
 
@@ -233,8 +242,8 @@
   - 底部按钮顺序 [取消][次操作][确认(主色)]，按钮统一 `focusPolicy: Qt.NoFocus`；输入型弹窗 tone=none，说明文字放 description。
   - 16 个弹窗已迁移：none 3 / info 3 / warning 8 / danger 2；既有 objectName（nameDialog / unsavedGuardDialog / applyProfileDialog / orphanCleanDialog 及 unsaved 三按钮）保留。
   - 确认后先关闭、再执行（v1.92）：会触发设备写入/跳转的确认弹窗一律先 `closeForWork()` 无动画关闭弹窗，再用 `Qt.callLater` 在事件循环下一拍执行写入/跳转，避免弹窗与全局忙碌遮罩同屏重叠。
-- 下拉框清除规范（v1.102）：16 个 HusSelect 按「空状态是否合法」区分——可清空/未选合法（业务有 -1/空处理）的保留 ×，必须有值的加 `clearEnabled:false`（只显示向下箭头）。当前 8 个保留 ×：AdvancedPage MT 单击/按住目标、DKS 动作 0-3、TGL 切换目标、MacroPage 宏步骤按键；8 个禁用清除：AdvancedPage 高级键类型/SOCD 模式/宏编号、KeysPage 轴体型号、MacroPage 步骤方向、PerformancePage 轮询率/防抖等级、SettingsPage 语言。
-- HusSegmented 用法（v1.102）：用于 2-3 段互斥选择（主题 3 段宽 330、配色 2 段宽 240），`block:true` 让每段等宽铺满；currentIndex 与外部状态双向同步时用 onXxxChanged 命令式回写，仅用户点击且值变化时保存一次。
+- 下拉框清除规范（v1.102 起；v1.103 加大命中区）：16 个 HusSelect 按「空状态是否合法」区分——可清空/未选合法（业务有 -1/空处理）的保留 ×，必须有值的加 `clearEnabled:false`（只显示向下箭头）。当前 8 个保留 ×：AdvancedPage MT 单击/按住目标、DKS 动作 0-3、TGL 切换目标、MacroPage 宏步骤按键；8 个禁用清除：AdvancedPage 高级键类型/SOCD 模式/宏编号、KeysPage 轴体型号、MacroPage 步骤方向、PerformancePage 轮询率/防抖等级、SettingsPage 语言。8 个可清除下拉自 v1.103 起用 `components/LSelect.qml`（右侧透明命中层，整行高、约 30px/自适应宽，仅悬停有值时生效，点击等价 currentIndex=-1 + clickClear）。
+- HusSegmented/LSegmented 用法（v1.102 起；v1.103 配色统一）：用于 2-3 段互斥选择（主题 3 段宽 330、配色 2 段宽 240），`block:true` 让每段等宽铺满；currentIndex 与外部状态双向同步时用 onXxxChanged 命令式回写，仅用户点击且值变化时保存一次。v1.103 起设置页改用 `components/LSegmented.qml`：轨道 colorFillSecondary、选中胶囊 colorPrimary、文字白色。
 - 忙碌遮罩（v1.93）：BusyOverlay 使用 Overlay 层 Popup 覆盖整个窗口（含自绘标题栏），忙碌期间拦截标题栏/窗口按钮的 QML 点击，初始加载（forceVisible）同样覆盖整窗；颜色/旋转图标/文案不变。已知限制：HusWindow 原生 WM_NCHITTEST 使标题栏空白处仍可拖动窗口（QML 拦不到原生命中），按钮点击已被拦截。
 - 动画约定：
   - 配置页内部换页：页面区域淡入 + 上浮（180/220ms）。
@@ -264,15 +273,17 @@
 
 - `app/qml/Main.qml`：窗口、侧栏、页面栈、页面切换/首页过渡、设置层、键盘测试覆盖层（testOpen/openTest/closeTest）、焦点/滚动重置；v1.89 起含统一未保存拦截 `requestGuardedNavigation` 与「配置未保存」对话框；v1.91 起弹窗统一为 LModal，v1.92 起保存并离开先 closeForWork 再执行写入；v1.93 起 BusyOverlay 不再放在 content 内（821 行）。
 - `app/qml/pages/LightingPage.qml`：灯效页（552 行）；v1.89 起含未保存保护（表单快照 dirty、`savePending`/`discardPending`、进入 `syncFromDev` 重置）。
-- `app/qml/pages/MacroPage.qml`：宏页（800 行）；v1.89 起含未保存保护（步骤快照 dirty、宏槽位切换 guard、`savePending`/`discardPending`、进入重新读取）；v1.90 起进入自动重读改用 `readMacrosQuiet()` 静默读取。
-- `app/qml/pages/SettingsPage.qml`：设置页 UI、面包屑、主题/配色（HusSegmented 分段选择器）、语言下拉、关于页（776 行）；v1.94 起关于页含版权卡「项目许可证：Apache License 2.0」与「开源许可声明」LModal（info tone、940 宽、左侧 9 项列表 + 右侧只读等宽全文）；v1.95 起关于卡新增 Qt/PySide6（LGPL-3.0 动态链接）醒目声明；v1.96 更新为 PySide6 三选一许可说明（LGPL-3.0/GPL-2.0/GPL-3.0，本项目选 LGPL-3.0）；v1.97 版权措辞改为「归各自的著作权人所有（详见源码文件头部声明）」，许可文本区新增右键菜单（HusContextMenu：「复制 / 全选」）；v1.98 许可文本区选中文字亮色 #ffffff/暗色主题默认、边框恒为 colorBorder 灰色；v1.99 尝试修复滚动后切换条目空白（真实窗口仍复现）；v1.100 改为每次切换条目用 Loader 销毁并重建 HusTextArea；v1.101 重建期间显示「加载中…」占位（≥80ms）+ 新查看器 160ms OutCubic 淡入（loading/viewerOpacity/fadeIn/loadGeneration 状态机、代次校验）。
+- `app/qml/pages/MacroPage.qml`：宏页（801 行）；v1.89 起含未保存保护（步骤快照 dirty、宏槽位切换 guard、`savePending`/`discardPending`、进入重新读取）；v1.90 起进入自动重读改用 `readMacrosQuiet()` 静默读取。
+- `app/qml/pages/SettingsPage.qml`：设置页 UI、面包屑、主题/配色（LSegmented 分段选择器）、语言下拉、关于页（776 行）；v1.94 起关于页含版权卡「项目许可证：Apache License 2.0」与「开源许可声明」LModal（info tone、940 宽、左侧 9 项列表 + 右侧只读等宽全文）；v1.95 起关于卡新增 Qt/PySide6（LGPL-3.0 动态链接）醒目声明；v1.96 更新为 PySide6 三选一许可说明（LGPL-3.0/GPL-2.0/GPL-3.0，本项目选 LGPL-3.0）；v1.97 版权措辞改为「归各自的著作权人所有（详见源码文件头部声明）」，许可文本区新增右键菜单（HusContextMenu：「复制 / 全选」）；v1.98 许可文本区选中文字亮色 #ffffff/暗色主题默认、边框恒为 colorBorder 灰色；v1.99 尝试修复滚动后切换条目空白（真实窗口仍复现）；v1.100 改为每次切换条目用 Loader 销毁并重建 HusTextArea；v1.101 重建期间显示「加载中…」占位（≥80ms）+ 新查看器 160ms OutCubic 淡入（loading/viewerOpacity/fadeIn/loadGeneration 状态机、代次校验）。
 - `app/qml/components/DeviceLanding.qml`：设备主页 + 右下角设置齿轮左侧 12px 的「键盘测试」入口（同一行，pill 样式不变）。
 - `app/qml/pages/TestPage.qml`：键盘测试页（923 行；固定物理布局（backend.testLayout()，无设备也可用、@FN 显示 FN）、本地按键事件捕获、按下缩放/回弹、三态与「统计」（APM 3 秒/清空）、重进清空、三行提示、面包屑/标题栏首页按钮关闭（Esc 计入按键统计），无设备通信）。
 - `app/qml/components/KeyboardView.qml`：键盘图组件（426 行）；v1.84 新增可选 `testPressed` / `testTested` 三态参数与按下缩放/回弹动画，其它页面不受影响。
-- `app/qml/pages/AdvancedPage.qml`：高级键编辑（1192 行）；v1.83 起含孤儿槽位检测 warning 与「清理」入口（确认后调 `backend.cleanOrphanSlots()`）；v1.102 起表单下拉用 `syncFormSelects()` 在切换按键时命令式回写。
+- `app/qml/pages/AdvancedPage.qml`：高级键编辑（1189 行）；v1.83 起含孤儿槽位检测 warning 与「清理」入口（确认后调 `backend.cleanOrphanSlots()`）；v1.102 起表单下拉用 `syncFormSelects()` 在切换按键时命令式回写。
 - `app/qml/pages/ConfigPage.qml`：本地配置、导入/导出（含导出文件名预填）。
 - `app/qml/components/LColorPicker.qml`：HusColorPicker 包装；禁用时变灰。
 - `app/qml/components/BusyOverlay.qml`：全局忙碌遮罩（114 行）；v1.93 起改为 Overlay 层 `T.Popup`，覆盖整个窗口（含自绘标题栏）并拦截 QML 点击，行为/颜色/文案不变。
+- `app/qml/components/LSelect.qml`：清除命中区加大版 HusSelect（43 行；右侧透明命中层，整行高、宽约 30px/按控件宽自适应，仅悬停有值时生效，点击等价 currentIndex=-1 + clickClear）。
+- `app/qml/components/LSegmented.qml`：Settings 分段选择器（59 行；轨道 colorFillSecondary、选中胶囊 colorPrimary、文字白色）。
 - `app/qml/components/LModal.qml`：全项目统一弹窗外壳（188 行）；继承 HusModal，提供 tone 图标（none/info/warning/danger）、description 副标题与 [取消][次操作][确认] 底部按钮；v1.91 起 16 个弹窗全部迁移；v1.92 新增 `closeForWork()`（确认后先无动画关闭再执行写入）。
 - `app/theme_bridge.py`：系统强调色/自定义强调色桥接、应用主题主色、持久化。
 - `app/ui_settings.py`：`ui-settings.json` 读写（themeMode/accentMode/customAccent）。
@@ -304,7 +315,7 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
   - 清理前的完整备份：`backups/pre-orphan-clean-20261126-202850.json`（本地材料，不入库）。
 - **残余风险（v1.83 更新）**：高级键绑定已事务化——失败自动回滚旧 keymap/槽位/travel，回滚失败还会自动清理无引用孤儿槽位；同时提供 `orphan_slots()` / `clean-orphans` / `orphanReport()` / `cleanOrphanSlots()` 供检测与清理。仍可能的残余：回滚本身也失败时只能尽力清理 + 提示重试；GUI 入口已在 v1.83 完成（高级键页检测 warning +「清理」按钮），遇到异常也可先用 `python n68.py clean-orphans` 只读检查。
 - **不要为了“校验基线”直接 restore-all / 覆盖用户设备配置**。当前设备已与 FULL-BACKUP6 一致，无还原必要；只有用户明确要求恢复时才写。
-- 本轮（v1.102）为下拉框清除审计与设置分段选择器（纯 UI，无设备 IO），未写入/改动设备配置；设备键位仍与 FULL-BACKUP6 一致。
+- 本轮（v1.103）为清除命中区/区间外框/宏页 M1/分段配色 4 项 UI 细化（纯 UI，无设备 IO），未写入/改动设备配置；设备键位仍与 FULL-BACKUP6 一致。
 - 设备读写仍可能被官方网页驱动/HID 工具抢占；同一时间只允许一个程序操作键盘。
 - 主题/强调色/设置页相关代码不要重新引入已撤回的“设置页自身进场动画/额外 stop 逻辑”。
 
@@ -317,7 +328,7 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
 5. 设置页截图可纳入 `--shots` 或单独生成脚本（键盘测试页已纳入 --shots）。
 6. 键盘测试页可扩展：记录按键历史、测试结果导出（当前只有实时统计，关闭页面即清空）。
 7. 语言目前只有简体中文；若要英文需补 i18n。
-8. 发布前检查：版本已统一 v1.102；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；分发包携带 `LICENSE`、`licenses/`（含 LGPL-3.0/GPL-3.0/GPL-2.0 全文）、`THIRD_PARTY_NOTICES.md`；二进制分发用 PyInstaller `--onedir`（不要 onefile 隐藏 Qt）；应用内关于页/「开源许可声明」窗口的 LGPL-3.0 声明可见（版权、许可证全文、源码获取方式），不得添加限制替换 Qt 库/反向调试的条款。
+8. 发布前检查：版本已统一 v1.103；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；分发包携带 `LICENSE`、`licenses/`（含 LGPL-3.0/GPL-3.0/GPL-2.0 全文）、`THIRD_PARTY_NOTICES.md`；二进制分发用 PyInstaller `--onedir`（不要 onefile 隐藏 Qt）；应用内关于页/「开源许可声明」窗口的 LGPL-3.0 声明可见（版权、许可证全文、源码获取方式），不得添加限制替换 Qt 库/反向调试的条款。
 
 ## 7. 新对话开场建议
 
