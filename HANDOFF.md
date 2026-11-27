@@ -1,14 +1,14 @@
 # LibreLions 交接说明（HANDOFF）
 
-> 当前版本：**v1.107**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.107，审计/路线见 AUDIT.md / ROADMAP.md。
+> 当前版本：**v1.108**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.108，审计/路线见 AUDIT.md / ROADMAP.md。
 
 ## 1. 项目与运行
 
 - 项目：Madlions NANO68（USB `373B:1064`，固件 1.10）的第三方离线本地驱动。
 - 代码：Python 3.10+ / PySide6 / PyHuskarUI QML / `n68.py` HID 核心。
 - 启动：`python run_app.py` 或 `start.bat`。
-- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.107.0")`；离线测试 59 项。
-- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.107（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.107 的修复状态）。
+- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.108.0")`；离线测试 59 项。
+- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.108（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.108 的修复状态）。
 
 ### v1.81 改动（2026-11-26，历史）
 
@@ -239,12 +239,20 @@
 - 验证：qmllint MacroPage 0 syntax；tests 59 PASS；offscreen selftest 通过；临时 harness（MacroPage + fake backend，30 步，1120×720）验证 finishStepDrag 后 contentY=782（列表高 538，定位到插入点而非 0）、clearMacro 后 steps=0 且 dirty=true；无设备 IO。
 - 规模：MacroPage.qml 834 行、QML 9743 行；59 项离线测试保持全通过；版本入口 1.106.0。
 
-### 本轮 v1.107 改动（2026-11-27）
+### v1.107 改动（2026-11-27，历史）
 
 - 优化宏页「清空列表」toast 文案：旧「列表已清空，要保存再点一下」→ 新「已清空编辑列表（未写入设备），点「保存宏」后生效」。
 - 语义不变：仍只清空本地编辑列表、不写设备；点「保存宏」后才写入设备。
 - 无设备 IO；无其他行为变化。
 - 59 项离线测试保持全通过；版本入口 1.107.0。
+
+### 本轮 v1.108 改动（2026-11-27）
+
+- 协议来源：官方 webdriver bundle 中 FactoryDataReset 命令 = 0xEE，空 payload；已用 n68 帧格式验证 `55 EE 00 00 ...`（checksum 正确），无需 USB 抓包（本机无 USBPcap/Wireshark，官方 bundle 已足够）。
+- 实现：CLI `python n68.py factory-reset` 默认 dry-run，`--apply` 会先读取完整配置并保存 pre-restore 备份、再发送 0xEE；backend 新增 `factoryReset` slot（先备份、再发送、等待设备恢复、刷新状态，返回 saved 路径）；GUI 配置页底部新增「危险操作」卡片（红色标题），「恢复出厂设置」按钮只在设备连接时可用，点击弹 danger LModal 二次确认（说明会清空全部配置、可能清除校准数据、不可撤销、执行前自动备份）。
+- 真机验证（用户明确授权发送一次）：设备回复 `aa ee ...`；复位后 func（灯效等）与 travel 块、macro 块被重置，info 仍正常；复位前 `cal status` 显示 19 个键 calibrated，复位后即使临时打开 debugMode 也收不到 debug reports，`cal_get` 无回复——**校准很可能被清除，需要重新校准**；配置可备份还原，但校准数据不可读不可备份。
+- 复位前完整备份：`backups/FACTORY-TEST-before-20261127-202317.json`，以及设备端 pre-restore 备份 `%LOCALAPPDATA%/LibreLions/pre-restore/pre-restore-*.json`；当前设备处于出厂默认状态，待用户决定是否恢复配置/重新校准。
+- 代码尚未提交（等文档同步后由 lead 提交）；59 项离线测试保持全通过；版本入口 1.108.0。
 
 ## 2. 当前 UI 结构/约定
 
@@ -278,6 +286,7 @@
 - HusSegmented/LSegmented 用法（v1.102 起；v1.103 配色统一；v1.104 配色改 3 段）：用于 2-3 段互斥选择（主题 3 段宽 330、配色 3 段宽 330：默认紫/跟随系统/自定义），`block:true` 让每段等宽铺满；currentIndex 与外部状态双向同步时用 onXxxChanged 命令式回写，仅用户点击且值变化时保存一次。v1.103 起设置页改用 `components/LSegmented.qml`：轨道 colorFillSecondary、选中胶囊 colorPrimary、文字白色。
 - 取色器与主题应用（v1.104）：LColorPicker 拖动只更新面板，`committed(color)` 仅在 popup 关闭时发出，SettingsPage 用 committed 调 `setCustomAccent` 一次；切换主题/配色统一走 Main `applyAppearance(action)`（BusyOverlay `showSpinner=false`、`textOverride="应用中…"`，30ms 后执行主题重算、40ms 后关闭）；标题栏主题按钮同样走该路径，初始加载仍保留转圈。
 - 宏页拖拽与清空（v1.106）：拖拽命中层固定在 `stepList` 视口左侧拖动列（`macroStepDragHandle`，不随 delegate 回收），按 `contentY + mouse.y`（行高 44）计算行号，修复最小窗口自动滚动时拖拽中断；`finishStepDrag` 记录插入下标，model 更新/`forceLayout` 后用 `positionViewAtIndex(index, ListView.Center)` 定位到插入点；「清空列表」只清空当前编辑列表并 `refreshDirty`、不写设备（toast「已清空编辑列表（未写入设备），点「保存宏」后生效」），保存宏时才真正写设备。
+- 危险操作/恢复出厂（v1.108）：配置页「危险操作」卡片仅设备连接时可用；点击「恢复出厂设置」弹 danger LModal 二次确认（说明会清空全部配置、可能清除校准数据、不可撤销、执行前自动备份）；确认后 `dismissForWork` + `Qt.callLater` 调 `backend.factoryReset()`（备份→发送 0xEE→等待设备恢复→刷新，返回 saved）。CLI `factory-reset` 默认 dry-run，`--apply` 才发送且先自动备份。
 - 忙碌遮罩（v1.93 起；v1.105 修正转圈范围）：BusyOverlay 使用 Overlay 层 Popup 覆盖整个窗口（含自绘标题栏），忙碌期间拦截标题栏/窗口按钮的 QML 点击，初始加载（forceVisible）同样覆盖整窗；颜色/旋转图标/文案不变。转圈规则：只有主题/配色「应用中…」遮罩无转圈，设备读写等常规忙碌与初始加载均保留转圈（`showSpinner = !applyingAppearance || initialLoading`）。已知限制：HusWindow 原生 WM_NCHITTEST 使标题栏空白处仍可拖动窗口（QML 拦不到原生命中），按钮点击已被拦截。
 - 动画约定：
   - 配置页内部换页：页面区域淡入 + 上浮（180/220ms）。
@@ -313,7 +322,7 @@
 - `app/qml/pages/TestPage.qml`：键盘测试页（923 行；固定物理布局（backend.testLayout()，无设备也可用、@FN 显示 FN）、本地按键事件捕获、按下缩放/回弹、三态与「统计」（APM 3 秒/清空）、重进清空、三行提示、面包屑/标题栏首页按钮关闭（Esc 计入按键统计），无设备通信）。
 - `app/qml/components/KeyboardView.qml`：键盘图组件（426 行）；v1.84 新增可选 `testPressed` / `testTested` 三态参数与按下缩放/回弹动画，其它页面不受影响。
 - `app/qml/pages/AdvancedPage.qml`：高级键编辑（1190 行）；v1.83 起含孤儿槽位检测 warning 与「清理」入口（确认后调 `backend.cleanOrphanSlots()`）；v1.102 起表单下拉用 `syncFormSelects()` 在切换按键时命令式回写。
-- `app/qml/pages/ConfigPage.qml`：本地配置、导入/导出（含导出文件名预填）。
+- `app/qml/pages/ConfigPage.qml`：本地配置、导入/导出（含导出文件名预填）（599 行）；v1.108 底部新增「危险操作」卡片（恢复出厂设置按钮 + danger 二次确认）。
 - `app/qml/components/LColorPicker.qml`：HusColorPicker 包装（94 行）；禁用时变灰；v1.104 新增 `committed(color)` 信号（仅 popup 关闭时发出），供主题重算延后提交。
 - `app/qml/components/BusyOverlay.qml`：全局忙碌遮罩（117 行）；v1.93 起改为 Overlay 层 `T.Popup`，覆盖整个窗口（含自绘标题栏）并拦截 QML 点击，行为/颜色/文案不变；v1.104 新增 `showSpinner`（false 时显示无转圈小卡片，高度 96）；v1.105 由 Main 绑定为 `!applyingAppearance || initialLoading`（仅应用中遮罩无转圈）。
 - `app/qml/components/LSelect.qml`：清除命中区加大版 HusSelect（43 行；右侧透明命中层，整行高、宽约 30px/按控件宽自适应，仅悬停有值时生效，点击等价 currentIndex=-1 + clickClear）。
@@ -322,9 +331,9 @@
 - `app/theme_bridge.py`：强调色桥接、应用主题主色、持久化（88 行）；v1.104 新增 default 模式（#722ED1），setAccentMode 允许 default/system/custom。
 - `app/ui_settings.py`：`ui-settings.json` 读写（themeMode/accentMode/customAccent，80 行）；v1.104 起 accentMode 校验允许 default/system/custom。
 - `app/main.py`：版本、启动、主题初始化、`themeBridge` context property。
-- `app/backend.py`：QML ↔ n68.py；`appVersion()`、`openLogFolder()`、主题设置槽；v1.82 起高级键绑定事务化回滚（`_adv_undo_*` / `_adv_failure_message`）、孤儿槽位 `orphanReport()` / `cleanOrphanSlots()`、restore/applyPerf 连续遮罩与阶段文案；v1.85 新增只读静态布局槽 `testLayout()`；v1.90 新增静默读取槽 `readMacrosQuiet()`；v1.94 新增只读许可目录槽 `licenseCatalog()`（无设备 IO）；v1.95 在 Qt/PySide6 条目正文前生成「合规提示（LGPL-3.0 动态链接）」块；v1.96 更新为「PySide6 三选一许可」块并依次附 LGPL-3.0、GPL-3.0、GPL-2.0 全文；v1.97 版权措辞改为「归各自的著作权人所有」、catalog 的 Qt license 字段精简为「LGPL-3.0 / GPL-2.0 / GPL-3.0」（71 个 @Slot，3028 行）。
+- `app/backend.py`：QML ↔ n68.py；`appVersion()`、`openLogFolder()`、主题设置槽；v1.82 起高级键绑定事务化回滚（`_adv_undo_*` / `_adv_failure_message`）、孤儿槽位 `orphanReport()` / `cleanOrphanSlots()`、restore/applyPerf 连续遮罩与阶段文案；v1.85 新增只读静态布局槽 `testLayout()`；v1.90 新增静默读取槽 `readMacrosQuiet()`；v1.94 新增只读许可目录槽 `licenseCatalog()`（无设备 IO）；v1.95 在 Qt/PySide6 条目正文前生成「合规提示（LGPL-3.0 动态链接）」块；v1.96 更新为「PySide6 三选一许可」块并依次附 LGPL-3.0、GPL-3.0、GPL-2.0 全文；v1.97 版权措辞改为「归各自的著作权人所有」、catalog 的 Qt license 字段精简为「LGPL-3.0 / GPL-2.0 / GPL-3.0」；v1.108 新增恢复出厂槽 `factoryReset()`（先备份→发送 0xEE→等待恢复→刷新，返回 saved）（72 个 @Slot，3066 行）。
 - `licenses/`：9 份许可证文本；v1.94 新增 `colorama-BSD-3-Clause.txt`、`win32-setctime-MIT.txt`、`Python-PSF-LICENSE.txt`；v1.96 新增 `GPL-2.0.txt`（官方 SPDX GPL-2.0-only 全文），与 THIRD_PARTY_NOTICES.md 及关于页许可窗口对应。
-- `n68.py`：驱动核心 + CLI；v1.82 新增纯函数 `orphan_slots()` 与子命令 `clean-orphans`（默认 dry-run），dump 增加 `schema=1`；v1.87 修复 `resolve_key()` 裸数字解析（KC 名字优先，0-9 → KC_0..KC_9，原始键码用 0x 前缀）。
+- `n68.py`：驱动核心 + CLI（2557 行）；v1.82 新增纯函数 `orphan_slots()` 与子命令 `clean-orphans`（默认 dry-run），dump 增加 `schema=1`；v1.87 修复 `resolve_key()` 裸数字解析（KC 名字优先，0-9 → KC_0..KC_9，原始键码用 0x 前缀）；v1.108 新增 `factory_reset()`（0xEE 空 payload）与 CLI `factory-reset`（默认 dry-run，--apply 先备份再发送）。
 - `app/qml/pages/SettingsPage.qml` 的 `githubUrl` 目前硬编码为 `https://github.com/wmrasw/LibreLions`，发布前请和用户确认。
 
 ## 4. 验证命令
@@ -340,16 +349,18 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
 
 ## 5. 设备状态/风险（重要）
 
-- 完整备份基线：`backups/FULL-BACKUP6.json`（func/travel/4 层键位/宏/灯效等）。
-- **2026-11-26 20:28 已清理历史孤儿槽位，当前设备与基线完全一致**：固件 1.10（build Apr  7 2025,18:22:58）；func / app / travel / 4 层键位 / 宏 / DKS / 逐键 RGB / MT / TGL 全部与 FULL-BACKUP6 相同（整机指纹 `8e152910…`）；高级键占用 MT 0/32、DKS 0/32、TGL 0/32。
+- **当前设备状态（2026-11-27 v1.108 真机验证后）：已按用户明确授权执行一次恢复出厂设置，设备处于出厂默认状态**：键位/灯效/宏/性能/高级键等配置已被重置；复位前 `cal status` 显示 19 个键 calibrated，复位后即使临时打开 debugMode 也收不到 debug reports、`cal_get` 无回复——**校准很可能已被清除，需要重新校准**（校准数据固件不可读/不可备份）。
+- 复位前完整配置备份：`backups/FACTORY-TEST-before-20261127-202317.json`（另有 after 对照）；设备端 pre-restore 快照：`%LOCALAPPDATA%\LibreLions\pre-restore\pre-restore-20261127-202320-931.json`。**未经用户明确同意不要 restore 这些备份**；是否恢复配置/重新校准由用户决定。
+- 历史基线：`backups/FULL-BACKUP6.json`（func/travel/4 层键位/宏/灯效等）。v1.108 复位前设备曾与该基线完全一致；**现在设备已是出厂默认状态，不要再按“当前设备与 FULL-BACKUP6 一致”判断**。
+- 历史记录（复位前，2026-11-26 20:28 清理孤儿槽位后）：固件 1.10（build Apr  7 2025,18:22:58）；func / app / travel / 4 层键位 / 宏 / DKS / 逐键 RGB / MT / TGL 全部与 FULL-BACKUP6 相同（整机指纹 `8e152910…`）；高级键占用 MT 0/32、DKS 0/32、TGL 0/32。
 - 清理前状态与成因（2026-11-26 复核）：
   - 清理前 MT slot0=`10 00 06 14 00 19`、slot1=`10 00 19 14 00 06`（OKS C↔V 的槽位结构：本方动作 + `0x14 00 对方键码`），TGL slot0=`10 00 41`（动作=F8）；三者均无 keymap 条目引用（`python n68.py adv` 显示 `keymap entries with advanced types: 0`），但 UI 高级键页按槽位占用显示 MT 2/32、TGL 1/32，且整机指纹与 FULL-BACKUP6 不同。
   - **成因：v0.62（2026-11-25）之前的 CLI 改键/重绑路径（remap 及部分 bind-*）在写新 keymap 前没有释放旧高级键槽位**（README v0.62 记录了该修复）。残留字节形态正好是“OKS 配对 + TGL 绑定”写过的槽位数据，而 keymap 已被改回普通键、槽位未清。
   - 时间线证据：`backups/` 里 11-23 23:32 之前的全部备份 MT/TGL 均为 0；11-24 22:19 的代码快照 `backups/code-before-cal-20261124.zip` 中 n68.py 仍只有 1 处 `_release_advanced`（CLI 未释放）；11-26 17:45 的两份 pre-restore 快照已带这 3 个孤儿槽位（与 FULL-BACKUP6 仅差 MT/TGL）。因此残留产生于 11-24～11-25 的高级键手工测试，v0.62 修复后该缺陷不再产生孤儿槽位。
   - 清理前的完整备份：`backups/pre-orphan-clean-20261126-202850.json`（本地材料，不入库）。
 - **残余风险（v1.83 更新）**：高级键绑定已事务化——失败自动回滚旧 keymap/槽位/travel，回滚失败还会自动清理无引用孤儿槽位；同时提供 `orphan_slots()` / `clean-orphans` / `orphanReport()` / `cleanOrphanSlots()` 供检测与清理。仍可能的残余：回滚本身也失败时只能尽力清理 + 提示重试；GUI 入口已在 v1.83 完成（高级键页检测 warning +「清理」按钮），遇到异常也可先用 `python n68.py clean-orphans` 只读检查。
-- **不要为了“校验基线”直接 restore-all / 覆盖用户设备配置**。当前设备已与 FULL-BACKUP6 一致，无还原必要；只有用户明确要求恢复时才写。
-- 本轮（v1.107）仅优化「清空列表」toast 文案（纯 UI，无设备 IO），未写入/改动设备配置；设备键位仍与 FULL-BACKUP6 一致。
+- **不要为了“校验基线”直接 restore-all / 覆盖用户设备配置**。当前设备处于出厂默认状态（v1.108 授权复位），是否恢复配置由用户决定；只有用户明确要求时才写备份。
+- 本轮（v1.108）按用户授权执行恢复出厂设置（0xEE）并完成真机验证；设备已复位、校准可能丢失（见上）。
 - 设备读写仍可能被官方网页驱动/HID 工具抢占；同一时间只允许一个程序操作键盘。
 - 主题/强调色/设置页相关代码不要重新引入已撤回的“设置页自身进场动画/额外 stop 逻辑”。
 
@@ -362,8 +373,8 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
 5. 设置页截图可纳入 `--shots` 或单独生成脚本（键盘测试页已纳入 --shots）。
 6. 键盘测试页可扩展：记录按键历史、测试结果导出（当前只有实时统计，关闭页面即清空）。
 7. 语言目前只有简体中文；若要英文需补 i18n。
-8. 发布前检查：版本已统一 v1.107；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；分发包携带 `LICENSE`、`licenses/`（含 LGPL-3.0/GPL-3.0/GPL-2.0 全文）、`THIRD_PARTY_NOTICES.md`；二进制分发用 PyInstaller `--onedir`（不要 onefile 隐藏 Qt）；应用内关于页/「开源许可声明」窗口的 LGPL-3.0 声明可见（版权、许可证全文、源码获取方式），不得添加限制替换 Qt 库/反向调试的条款。
+8. 发布前检查：版本已统一 v1.108；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；分发包携带 `LICENSE`、`licenses/`（含 LGPL-3.0/GPL-3.0/GPL-2.0 全文）、`THIRD_PARTY_NOTICES.md`；二进制分发用 PyInstaller `--onedir`（不要 onefile 隐藏 Qt）；应用内关于页/「开源许可声明」窗口的 LGPL-3.0 声明可见（版权、许可证全文、源码获取方式），不得添加限制替换 Qt 库/反向调试的条款。
 
 ## 7. 新对话开场建议
 
-> 先读 HANDOFF.md、README.md 和要改的 QML/Python 文件；不要覆盖设备配置，尤其不要直接 restore FULL-BACKUP6（当前设备已与基线一致，见 §5）；UI 改动后跑 tests/run_tests.py（59 项）和 app --shots，需要时生成设置页截图。
+> 先读 HANDOFF.md、README.md 和要改的 QML/Python 文件；当前设备已按授权恢复出厂（见 §5），未经用户同意不要 restore 任何备份；固件刷写不提供，恢复出厂命令危险。UI 改动后跑 tests/run_tests.py（59 项）和 app --shots，需要时生成设置页截图。
