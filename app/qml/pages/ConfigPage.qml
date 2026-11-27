@@ -407,8 +407,8 @@ Item {
             Layout.fillWidth: true
             implicitHeight: factoryCol.implicitHeight + 28
             radius: 8
-            // 普通卡片底色（亮色纯白、暗色容器色），不要危险操作的灰底。
-            color: HusTheme.isDark ? HusTheme.Primary.colorBgContainer : "#ffffff"
+            // 背景透明，只保留细边框。
+            color: "transparent"
             border.color: HusTheme.Primary.colorBorder
             border.width: 1
 
@@ -439,7 +439,8 @@ Item {
                         id: factoryResetButton
                         objectName: "factoryResetButton"
                         focusPolicy: Qt.NoFocus
-                        text: "恢复出厂"
+                        text: "恢复出厂设置"
+                        sizeHint: "small"
                         type: HusButton.Type_Primary
                         enabled: root.dev.ok
                         colorText: "#ffffff"
