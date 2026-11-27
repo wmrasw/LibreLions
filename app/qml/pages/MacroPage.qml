@@ -195,12 +195,18 @@ Item {
         var item = arr.splice(from, 1)[0];
         if (target > from) target -= 1;
         target = Math.max(0, Math.min(arr.length, target));
+        var insertedIndex = target;
         arr.splice(target, 0, item);
         cancelStepDrag();
         steps = arr;
         stepList.forceLayout();
         Qt.callLater(function() {
-            if (stepList) stepList.forceLayout();
+            if (!stepList)
+                return;
+            stepList.forceLayout();
+            // 拖拽完成后定位到插入位置附近，而不是因 model 重置回到顶部。
+            stepList.positionViewAtIndex(
+                Math.max(0, Math.min(steps.length - 1, insertedIndex)), ListView.Center);
         });
     }
 
@@ -293,16 +299,15 @@ Item {
         root.dirty = false;
     }
 
+    // 只清空当前编辑列表，不写入设备；保存宏时才真正写设备。
     function clearMacro() {
-        var res = backend.clearMacro(selectedMacro);
-        if (res && res.ok === true) {
-            if (loadMacros() !== true) {
-                // 清空已成功写入设备，回读失败时直接以空宏为基线。
-                root.steps = [];
-                root.deviceSteps = [];
-                root.dirty = false;
-            }
-        }
+        if (root.recording)
+            return;
+        root.steps = [];
+        root.refreshDirty();
+        var win = root.Window.window;
+        if (win && win.showToast)
+            win.showToast("列表已清空，要保存再点一下");
     }
 
     function doBeginRecord() {
@@ -540,7 +545,7 @@ Item {
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
-                        text: "清空该宏"
+                        text: "清空列表"
                         enabled: !root.recording
                         onClicked: root.clearMacro()
                     }
@@ -571,13 +576,16 @@ Item {
                     Item { Layout.fillWidth: true }
                 }
 
-                ListView {
-                    id: stepList
-                    objectName: "macroStepList"
+                Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     visible: root.steps.length > 0
-                    clip: true
+
+                    ListView {
+                        id: stepList
+                        objectName: "macroStepList"
+                        anchors.fill: parent
+                        clip: true
                     interactive: !root.draggingStep
                     model: root.steps
                     boundsBehavior: Flickable.StopAtBounds
@@ -625,30 +633,6 @@ Item {
                                     text: "≡"
                                     color: root.recording ? HusTheme.Primary.colorTextQuaternary : HusTheme.Primary.colorTextTertiary
                                     font.pixelSize: 16
-                                }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    enabled: !root.recording
-                                    preventStealing: true
-                                    cursorShape: Qt.SizeVerCursor
-                                    onPressed: (mouse) => {
-                                        root.beginStepDrag(index);
-                                        var lp0 = stepList.mapFromItem(stepRow, 0, mouse.y);
-                                        var rp0 = root.mapFromItem(stepRow, mouse.x, mouse.y);
-                                        root.updateStepDrag(lp0.y, rp0.x, rp0.y);
-                                    }
-                                    onPositionChanged: (mouse) => {
-                                        var lp = stepList.mapFromItem(stepRow, 0, mouse.y);
-                                        var rp = root.mapFromItem(stepRow, mouse.x, mouse.y);
-                                        root.updateStepDrag(lp.y, rp.x, rp.y);
-                                    }
-                                    onReleased: (mouse) => {
-                                        var lp = stepList.mapFromItem(stepRow, 0, mouse.y);
-                                        var rp = root.mapFromItem(stepRow, mouse.x, mouse.y);
-                                        root.updateStepDrag(lp.y, rp.x, rp.y);
-                                        root.finishStepDrag(index);
-                                    }
-                                    onCanceled: root.cancelStepDrag()
                                 }
                             }
 
@@ -720,6 +704,55 @@ Item {
                                 enabled: !root.recording
                                 onClicked: root.removeStep(index)
                             }
+                        }
+                    }
+                    }
+
+                    // 拖拽手柄的全局命中层：固定在列表视口上，不随 delegate 回收而消失，
+                    // 小窗口下向下拖拽/自动滚动时也能持续保持拖拽状态。
+                    MouseArea {
+                        id: stepDragHandleArea
+                        objectName: "macroStepDragHandle"
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: root.colDrag + 8
+                        visible: root.steps.length > 0
+                        enabled: !root.recording
+                        preventStealing: true
+                        cursorShape: Qt.SizeVerCursor
+                        property int pressedIndex: -1
+
+                        function syncDrag(mouse) {
+                            var pt = stepList.mapToItem(root, mouse.x, mouse.y);
+                            root.updateStepDrag(mouse.y, pt.x, pt.y);
+                        }
+
+                        onPressed: (mouse) => {
+                            var idx = Math.floor((stepList.contentY + mouse.y) / 44);
+                            if (idx < 0 || idx >= root.steps.length) {
+                                pressedIndex = -1;
+                                return;
+                            }
+                            pressedIndex = idx;
+                            root.beginStepDrag(idx);
+                            syncDrag(mouse);
+                        }
+                        onPositionChanged: (mouse) => {
+                            if (pressedIndex >= 0)
+                                syncDrag(mouse);
+                        }
+                        onReleased: (mouse) => {
+                            if (pressedIndex < 0)
+                                return;
+                            syncDrag(mouse);
+                            var from = pressedIndex;
+                            pressedIndex = -1;
+                            root.finishStepDrag(from);
+                        }
+                        onCanceled: {
+                            pressedIndex = -1;
+                            root.cancelStepDrag();
                         }
                     }
                 }
