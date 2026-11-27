@@ -398,6 +398,8 @@ Item {
             height: 520
             implicitHeight: 520
             spacing: 12
+            // 当前已展示的条目下标；同一条目重复调用时跳过，避免把用户滚动位置拉回顶部。
+            property int shownEntryIndex: -1
 
             function applyCatalog() {
                 var items = licenseDialog.catalog || [];
@@ -414,23 +416,54 @@ Item {
                     });
                 }
                 var target = items.length > 0 ? 0 : -1;
+                // 每次打开都从第一项顶部重新展示（同一文本的不同条目也要复位滚动）。
+                licenseBody.shownEntryIndex = -1;
                 licenseDialog.selectedIndex = target;
                 licenseList.currentIndex = target;
                 licenseBody.showEntry(target);
             }
 
+            // HusTextArea.scrollToBeginning() 只把光标移到 0，不会重置内部 T.ScrollView 的
+            // contentY；切换条目时需要沿 textArea.parent 链找到真正的滚动容器并复位。
+            function resetTextScroll() {
+                var node = licenseTextArea.textArea;
+                for (var guard = 0; node && guard < 8; ++guard) {
+                    if (node.contentY !== undefined) {
+                        if (node.contentY !== 0)
+                            node.contentY = 0;
+                        return;
+                    }
+                    node = node.parent;
+                }
+            }
+
             function showEntry(index) {
                 if (index < 0 || index >= licenseModel.count) {
+                    licenseBody.shownEntryIndex = index;
                     licenseTextArea.text = "";
                     return;
                 }
                 var body = String(licenseModel.get(index).text || "");
-                if (licenseTextArea.text === body)
+                // 同一条目的重复调用（例如 applyCatalog 之后的二次触发）不重设文本，
+                // 保留用户已经滚动到的位置；不同条目即使文本完全相同也必须回到顶部。
+                if (index === licenseBody.shownEntryIndex && licenseTextArea.text === body)
                     return;
+                licenseBody.shownEntryIndex = index;
+                // 关键：先让旧文本的滚动容器回到顶部，再替换文本。
+                // 若在滚动位置非 0 时直接换文本，内部 ScrollView 偶发不重绘（整块空白），
+                // 先在顶部停住再换可避免该问题；替换后再复位一次作为兜底。
+                licenseBody.resetTextScroll();
+                licenseTextArea.scrollToBeginning();
                 // 先清空再赋值，让右侧文本区域切条目时回到顶部。
                 licenseTextArea.text = "";
                 licenseTextArea.text = body;
                 licenseTextArea.scrollToBeginning();
+                // 文本赋值后的内容高度/滚动范围在布局时才更新，等本轮事件处理结束后
+                // 再把内部 ScrollView 拉回顶部；只针对本次切换复位一次，避免干扰后续用户滚动。
+                Qt.callLater(function() {
+                    if (licenseTextArea.text === body)
+                        licenseBody.resetTextScroll();
+                });
             }
 
             function openContextMenu(mouseX, mouseY) {
