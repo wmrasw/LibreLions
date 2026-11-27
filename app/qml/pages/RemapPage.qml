@@ -278,9 +278,10 @@ Item {
         }
     }
 
-    HusModal {
+    LModal {
         id: resetKeyConfirm
         modal: true
+        tone: "info"
         title: "恢复默认键值"
         description: "将把当前键恢复为出厂默认键值，确定继续？"
         confirmText: "恢复"
@@ -289,9 +290,10 @@ Item {
         onCancel: close()
     }
 
-    HusModal {
+    LModal {
         id: factoryBindConfirm
         modal: true
+        tone: "danger"
         title: "危险绑定确认"
         description: "「长按恢复出厂」会清空键盘配置，仅建议在明确需要时绑定。确定继续？"
         confirmText: "仍然绑定"

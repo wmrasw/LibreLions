@@ -341,9 +341,10 @@ Item {
     }
 
 
-    HusModal {
+    LModal {
         id: bulkConfirm
         modal: true
+        tone: "warning"
         title: root.bulkMode === "clear" ? "关闭全部键灯" : "填充全部键灯"
         description: root.bulkMode === "clear"
                      ? "将把全部物理按键的逐键灯色写为关闭，继续？"

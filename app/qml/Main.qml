@@ -716,11 +716,13 @@ HusWindow {
         }
     }
 
-    HusModal {
+    LModal {
         id: nameDialog
         objectName: "nameDialog"
         modal: true
+        tone: "none"
         title: "设备名称"
+        description: "自定义名称会显示在侧栏设备卡和主页设备卡上。"
         confirmText: "保存"
         cancelText: "取消"
         onConfirm: {
@@ -730,18 +732,9 @@ HusWindow {
         }
         onCancel: close()
 
-
         bodyDelegate: ColumnLayout {
             width: 360
             spacing: 10
-
-            HusText {
-                text: "自定义名称会显示在侧栏设备卡和主页设备卡上。"
-                color: HusTheme.Primary.colorTextTertiary
-                font.pixelSize: 12
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-            }
 
             HusInput {
                 id: nameInput
@@ -792,64 +785,28 @@ HusWindow {
         }
     }
 
-    HusModal {
+    LModal {
         id: unsavedDialog
         objectName: "unsavedGuardDialog"
         modal: true
         closable: true
         maskClosable: true
+        tone: "warning"
         title: "配置未保存"
-        iconSource: HusIcon.ExclamationCircleFilled
-        colorIcon: HusTheme.Primary.colorWarning
-        description: ""
+        description: "当前页面有未写入设备的修改。可保存修改后离开，也可以放弃这些修改直接离开。"
+        cancelText: "留在此页"
+        extraText: "放弃并离开"
+        confirmText: "保存并离开"
+        cancelObjectName: "unsavedStayButton"
+        extraObjectName: "unsavedDiscardButton"
+        confirmObjectName: "unsavedSaveButton"
+        buttonsEnabled: !window.savingGuard
 
         // Esc / 点击遮罩 / 右上角关闭都等同于「留在此页」：保留修改，不执行跳转。
         onClosed: window.pendingNavigationAction = null
-
-        bodyDelegate: HusText {
-            width: 400
-            text: "当前页面有未写入设备的修改。可保存修改后离开，也可以放弃这些修改直接离开。"
-            color: HusTheme.Primary.colorTextSecondary
-            font.pixelSize: 13
-            wrapMode: Text.WordWrap
-        }
-
-        footerDelegate: Item {
-            height: unsavedFooter.height
-
-            Row {
-                id: unsavedFooter
-                anchors.right: parent.right
-                spacing: 10
-
-                HusButton {
-                    objectName: "unsavedStayButton"
-                    focusPolicy: Qt.NoFocus
-                    enabled: !window.savingGuard
-                    text: "留在此页"
-                    type: HusButton.Type_Default
-                    onClicked: window.stayOnUnsavedPage()
-                }
-
-                HusButton {
-                    objectName: "unsavedDiscardButton"
-                    focusPolicy: Qt.NoFocus
-                    enabled: !window.savingGuard
-                    text: "放弃并离开"
-                    type: HusButton.Type_Default
-                    onClicked: window.discardUnsavedAndNavigate()
-                }
-
-                HusButton {
-                    objectName: "unsavedSaveButton"
-                    focusPolicy: Qt.NoFocus
-                    enabled: !window.savingGuard
-                    text: "保存并离开"
-                    type: HusButton.Type_Primary
-                    onClicked: window.saveUnsavedAndNavigate()
-                }
-            }
-        }
+        onCancel: window.stayOnUnsavedPage()
+        onExtraTriggered: window.discardUnsavedAndNavigate()
+        onConfirm: window.saveUnsavedAndNavigate()
     }
 
     BusyOverlay {

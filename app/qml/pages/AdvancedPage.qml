@@ -1129,9 +1129,10 @@ Item {
     }
 
 
-    HusModal {
+    LModal {
         id: conflictConfirm
         modal: true
+        tone: "warning"
         title: "高级键冲突"
         description: root.conflictText() + " 确定继续？"
         confirmText: "解除并应用"
@@ -1147,10 +1148,11 @@ Item {
         onTriggered: root.refreshOrphanReport()
     }
 
-    HusModal {
+    LModal {
         id: orphanCleanConfirm
         objectName: "orphanCleanDialog"
         modal: true
+        tone: "info"
         title: "清理孤儿槽位"
         description: "将把 " + root.orphanTotal + " 个未被键位引用的高级键槽位（MT " + root.orphanMtCount
                      + " / TGL " + root.orphanTglCount + " / DKS " + root.orphanDskCount

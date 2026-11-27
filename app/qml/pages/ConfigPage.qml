@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import HuskarUI.Basic
+import "../components"
 
 Item {
     id: root
@@ -392,10 +393,12 @@ Item {
         }
     }
 
-    HusModal {
+    LModal {
         id: createDialog
         modal: true
+        tone: "none"
         title: "新建配置"
+        description: "保存当前键盘的全部配置，名称可以随时修改。"
         confirmText: "保存"
         cancelText: "取消"
         onConfirm: {
@@ -411,13 +414,6 @@ Item {
         bodyDelegate: ColumnLayout {
             width: 360
             spacing: 10
-            HusText {
-                Layout.fillWidth: true
-                text: "保存当前键盘的全部配置，名称可以随时修改。"
-                color: HusTheme.Primary.colorTextTertiary
-                font.pixelSize: 12
-                wrapMode: Text.WordWrap
-            }
             HusInput {
                 id: createInput
                 Layout.fillWidth: true
@@ -433,9 +429,10 @@ Item {
         }
     }
 
-    HusModal {
+    LModal {
         id: renameDialog
         modal: true
+        tone: "none"
         title: "重命名配置"
         confirmText: "保存"
         cancelText: "取消"
@@ -468,10 +465,11 @@ Item {
         }
     }
 
-    HusModal {
+    LModal {
         id: applyDialog
         objectName: "applyProfileDialog"
         modal: true
+        tone: "warning"
         title: "应用配置"
         description: "将把「" + root.pendingName + "」写入当前键盘，当前键盘状态会被覆盖。继续？"
         confirmText: "应用"
@@ -488,9 +486,10 @@ Item {
         onCancel: close()
     }
 
-    HusModal {
+    LModal {
         id: deleteDialog
         modal: true
+        tone: "danger"
         title: "删除配置"
         description: "确定删除「" + root.pendingName + "」？删除后无法恢复。"
         confirmText: "删除"

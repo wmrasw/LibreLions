@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import HuskarUI.Basic
+import "../components"
 
 Item {
     id: root
@@ -778,9 +779,10 @@ Item {
         }
     }
 
-    HusModal {
+    LModal {
         id: recordConfirm
         modal: true
+        tone: "warning"
         title: "开始录制宏"
         description: "录制会清空当前编辑中的步骤（不会立即写入设备）。继续？"
         confirmText: "清空并开始"

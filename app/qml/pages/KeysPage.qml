@@ -793,9 +793,10 @@ Item {
     }
 
 
-    HusModal {
+    LModal {
         id: multiTravelConfirm
         modal: true
+        tone: "info"
         title: "批量写入行程参数"
         description: "将把当前触发/RT 参数写入 " + root.selectedIndices.length + " 个按键，继续？"
         confirmText: "写入"
@@ -804,9 +805,10 @@ Item {
         onCancel: close()
     }
 
-    HusModal {
+    LModal {
         id: allTravelConfirm
         modal: true
+        tone: "warning"
         title: "应用到全部按键"
         description: "将把当前行程 " + root.fAct.toFixed(2) + " mm 写入全部物理按键，继续？"
         confirmText: "写入全部"
@@ -815,9 +817,10 @@ Item {
         onCancel: close()
     }
 
-    HusModal {
+    LModal {
         id: allDeadzoneConfirm
         modal: true
+        tone: "warning"
         title: "死区应用到全部按键"
         description: "将把当前死区设置（触发 " + root.fPdz.toFixed(2) + " mm / 重置 "
                      + root.fRdz.toFixed(2) + " mm）写入全部物理按键，继续？"
@@ -827,9 +830,10 @@ Item {
         onCancel: close()
     }
 
-    HusModal {
+    LModal {
         id: allRtConfirm
         modal: true
+        tone: "warning"
         title: "RT 应用到全部按键"
         description: "将把当前 RT 设置（" + (root.fRtOn ? (root.fContinuous ? "开启 + 连续快速触发" : "开启") : "关闭")
                      + "，按下 " + root.fPrt.toFixed(2) + " mm / 抬起 " + root.fRrt.toFixed(2)
