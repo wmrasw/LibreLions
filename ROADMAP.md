@@ -1,4 +1,4 @@
-# LibreLions 路线图（v1.96，2026-11-27）
+# LibreLions 路线图（v1.97，2026-11-27）
 
 基于 AUDIT.md 的审计结果。原则：先保证配置不丢/不写坏，再增加功能，最后才碰固件升级。
 
@@ -38,6 +38,7 @@
 - v1.94 关于页开源许可声明窗口：版权卡改「项目许可证：Apache License 2.0」，新增「开源许可声明」LModal（info tone、940 宽、左侧 9 个第三方项目 + 右侧只读等宽全文、可滚动、单按钮关闭）；backend 新增只读 licenseCatalog()（无设备 IO）；新增 colorama/win32-setctime/Python 三份许可证文本并更新 THIRD_PARTY_NOTICES。
 - v1.95 LGPL 动态链接合规标注：关于页新增 Qt/PySide6（LGPL-3.0 动态链接）醒目声明，许可窗口 Qt 条目增加「合规提示」块（版权/可替换库/LGPL+GPL 全文/源码链接），THIRD_PARTY_NOTICES §1 补充分发要点（携带许可证文件、onedir、in-app 声明、不得限制替换/反向调试），按 LGPLv3 §4 a/b/c/d1 对齐。
 - v1.96 PySide6 三选一许可说明：核实 PySide6-Essentials/shiboken6 METADATA 为 LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only；关于页与许可窗口明确三选项及本项目选择（LGPL-3.0 动态链接），窗口依次附 LGPL/GPL-3.0/GPL-2.0 全文；新增 licenses/GPL-2.0.txt（licenses 共 9 份）；THIRD_PARTY_NOTICES §1 同步。
+- v1.97 许可窗口版权措辞与右键菜单：版权措辞改为「版权归各自的著作权人所有，详见其源码文件头部声明」；许可列表 license 字段精简为三选项（选择说明只在正文合规块）；许可文本区新增 PyHuskarUI HusContextMenu 右键菜单（复制/全选，无选中复制置灰、已全选只显示复制）。
 - 59 项离线测试全通过。
 
 ## P1：下一步优先做
@@ -51,7 +52,7 @@
 | P1-4 | HID I/O 移后台线程 | 备份/恢复/轮询率切换时 UI 不冻结；错误回传主线程 | L |
 | P1-5 | 打包与 CI | 暂缓：用户明确暂不考虑发布打包；将来发布再评估 PyInstaller onedir + CI | 暂缓 |
 | P1-6 | 亮色模式逐页回归 | 部分完成：v1.82 已修硬编码色与 warning token（亮暗成对）；设备选择页 + 9 配置页亮色/暗色截图回归未做 | S/M |
-| P1-7 | 文档同步 | 已完成（v1.81，v1.82/v1.83/v1.84/v1.85/v1.86/v1.87/v1.88/v1.89/v1.90/v1.91/v1.92/v1.93/v1.94/v1.95/v1.96 再次同步）：PROJECT/REVIEW/AUDIT/README/HANDOFF/ROADMAP 的页数、行数、版本一致 | 已完成 |
+| P1-7 | 文档同步 | 已完成（v1.81，v1.82/v1.83/v1.84/v1.85/v1.86/v1.87/v1.88/v1.89/v1.90/v1.91/v1.92/v1.93/v1.94/v1.95/v1.96/v1.97 再次同步）：PROJECT/REVIEW/AUDIT/README/HANDOFF/ROADMAP 的页数、行数、版本一致 | 已完成 |
 | P1-8 | 高级键写入事务化 + 孤儿槽位清理 | 已完成（v1.82 后端 + v1.83 GUI）：失败自动回滚、孤儿槽位检测/清理、高级键页检测 warning +「清理」按钮；离线测试覆盖 | 已完成 |
 
 ## P2：之后考虑
