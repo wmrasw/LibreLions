@@ -1,6 +1,6 @@
 # LibreLions — NANO68 控制中心
 
-> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.103（2026-11-27）** 的架构与现状。
+> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.104（2026-11-27）** 的架构与现状。
 
 Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软件，包含命令行 `n68.py` 与 PySide6 + QML 图形界面 `app/`。协议由官方网页驱动逆向并实机验证，完全离线运行、不需要管理员权限。本项目为非官方工具，与 Madlions（美加狮）无关联。
 
@@ -17,16 +17,16 @@ Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软
 
 ```text
 nano68/
-├─ app/                     # PySide6 + QML 图形界面（QML 共 9632 行）
+├─ app/                     # PySide6 + QML 图形界面（QML 共 9709 行）
 │  ├─ main.py               # 入口（184 行）：QGuiApplication + HuskarUI 主题 + 引擎（--selftest / --shots）、单实例锁、日志
 │  ├─ backend.py            # QObject 桥接：QML <-> n68.py（3028 行，71 个 @Slot / 15 个 Signal / 7 个 @Property）
-│  ├─ theme_bridge.py       # 系统强调色/自定义强调色桥接与持久化
-│  ├─ ui_settings.py        # ui-settings.json 读写（themeMode/accentMode/customAccent）
+│  ├─ theme_bridge.py       # 强调色桥接与持久化（v1.104 新增 default 模式 #722ED1；setAccentMode 允许 default/system/custom）
+│  ├─ ui_settings.py        # ui-settings.json 读写（themeMode/accentMode/customAccent；v1.104 起 accentMode 校验允许 default/system/custom）
 │  ├─ layout.json           # 68 键物理布局
 │  └─ qml/
-│     ├─ Main.qml           # HusWindow（无边框标题栏）+ HusMenu 侧边栏 + 页面栈 + 设置层/键盘测试覆盖层 + 未保存拦截（821 行）
-│     ├─ pages/             # 11 个页面文件，共 6667 行（7 主导航页 + 2 子页 + 设置页 + 键盘测试页）
-│     └─ components/        # 11 个组件文件，共 2125 行（键盘图、设备页、LModal 统一弹窗、BusyOverlay 全窗遮罩、LSelect 加大清除命中区、LSegmented 分段配色等）
+│     ├─ Main.qml           # HusWindow（无边框标题栏）+ HusMenu 侧边栏 + 页面栈 + 设置层/键盘测试覆盖层 + 未保存拦截 + 外观应用遮罩（861 行）
+│     ├─ pages/             # 11 个页面文件，共 6691 行（7 主导航页 + 2 子页 + 设置页 + 键盘测试页）
+│     └─ components/        # 11 个组件文件，共 2138 行（键盘图、设备页、LModal 统一弹窗、BusyOverlay 全窗遮罩（含「应用中…」无转圈模式）、LSelect、LSegmented、LColorPicker committed 信号等）
 ├─ n68.py                   # 驱动核心 + CLI（2519 行，仅标准库；含 clean-orphans 等维护子命令）
 ├─ run_app.py / start.bat   # 图形界面启动
 ├─ install.bat              # 一次性安装依赖
@@ -67,12 +67,12 @@ NANO68 键盘
   1. **改键**：68 键键盘图 4 层切换 + 右侧「键盘按键/系统/宏/灯效/扩展」分类键值网格 +「恢复默认键值」（确认框，只恢复当前键默认值）。
   2. **灯效**：主灯模式/亮度/速度（5 档吸附、显示百分比）/全彩/自定义颜色/箱灯；子页「自定义键灯」逐键 RGB（可多选）。每次进入重置为设备当前状态（丢弃未保存编辑、不主动 refresh）；有未写入修改时离开会弹「配置未保存」对话框。
   3. **行程**：行程/RT/死区编辑 + 每键 RT 开关/连续 RT/换轴 + 全局断触优化 + 实时预览；子页「性能」轮询率/防抖。
-  4. **高级键**：键盘图选键，图形化编辑 MT / DKS / TGL / RS / OKS / SOCD / 宏绑定，槽位占用显示与解除；写入失败自动回滚；检测到无 keymap 引用的孤儿槽位时显示 warning +「清理」按钮（确认后调用 backend.cleanOrphanSlots()，无孤儿时隐藏）。DKS 区间 1-4 格无常驻外框（未选中透明，选中/拖选显示主色块 + 白色数字）。
+  4. **高级键**：键盘图选键，图形化编辑 MT / DKS / TGL / RS / OKS / SOCD / 宏绑定，槽位占用显示与解除；写入失败自动回滚；检测到无 keymap 引用的孤儿槽位时显示 warning +「清理」按钮（确认后调用 backend.cleanOrphanSlots()，无孤儿时隐藏）。DKS 区间 1-4 格保留浅灰底（`colorFillQuaternary`）但无常驻边框（`border.width=0`），选中/拖选显示主色块 + 白色数字。
   5. **宏**：M1-M10 步骤编辑（按下/抬起、按键、延迟），支持键盘录制、增删/上下移动/保存/清空与回读校验。每次进入先把选中槽位重置为 M1，再静默重读设备（`readMacrosQuiet()`，不闪加载遮罩）并重置选中宏步骤；显式「重新读取」仍走普通 readMacros() 并显示加载提示；有未保存修改时离开或切换宏槽位会弹「配置未保存」对话框。
   6. **校准**：官方流程校准页（实时上报开关、开始/保存、键盘图实时按压深度）。
   7. **配置**：本地配置档管理与整机备份/还原。
 - **未保存保护（v1.89，灯效/宏）**：离开前拦截并记录目标（侧栏页、标题栏首页/设备页、灯效「自定义键灯」子页、面包屑返回、宏槽位切换），三按钮「留在此页」「放弃并离开」「保存并离开」（保存为主色）；保存并离开调用 savePending（灯效 backend.applyLight / 宏 backend.writeMacro），成功才跳转，失败留在当前页；点当前页/同宏槽位、设备断开回首页不弹窗；显式「重新读取/刷新」按钮仍是直接重置语义。v1.90 起宏页进入自动重读为静默读取（不闪遮罩）。
-- **设置全屏层（不占侧栏）**：界面设置（主题/配色为两个 LSegmented 分段选择器：主题 3 段宽 330、配色 2 段宽 240，均 `block:true` 等宽铺满；轨道用 colorFillSecondary 灰色、选中胶囊用 colorPrimary 且文字白色；右侧保留 LColorPicker、仅自定义模式可用；语言 HusSelect 保留且 `clearEnabled:false`）与关于；每次打开都回到「界面设置」。主题/强调色持久化到 `%LOCALAPPDATA%\LibreLions\ui-settings.json`，主题默认深色。
+- **设置全屏层（不占侧栏）**：界面设置（主题/配色为两个 LSegmented 分段选择器：主题 3 段宽 330、配色 3 段宽 330（默认紫/跟随系统/自定义），均 `block:true` 等宽铺满；轨道 colorFillSecondary 灰色、选中胶囊 colorPrimary 且文字白色；默认紫=#722ED1 并持久化 `accentMode="default"`；右侧 LColorPicker 仅自定义可用且改为关闭后 `committed` 提交一次；主题/配色切换走 Main `applyAppearance()`：全窗「应用中…」无转圈遮罩先绘制 30ms 再重算，40ms 后关闭；语言 HusSelect 保留且 `clearEnabled:false`）与关于；每次打开都回到「界面设置」。主题/强调色持久化到 `%LOCALAPPDATA%\LibreLions\ui-settings.json`，主题默认深色。
   - 关于页：版权卡显示「项目许可证：Apache License 2.0」；「开源许可声明」按钮打开独立 LModal（info tone、约 940 宽、左侧 9 个第三方项目列表 + 右侧只读等宽许可证全文、可滚动、单按钮「关闭」）；文本来自 backend 只读 Slot `licenseCatalog()`（读仓库 LICENSE/licenses/docs 文件，无设备 IO，缺失文件给提示不抛错）。关于卡另有醒目三选一许可声明：PySide6 / shiboken6 提供 LGPL-3.0、GPL-2.0、GPL-3.0 三种开源许可选项（另可商业许可），本项目选择 LGPL-3.0 并按动态链接使用；Qt 库按 LGPL-3.0 使用，共享库独立可替换。许可窗口 Qt/PySide6 条目正文前有「合规提示（PySide6 三选一许可；本项目选择 LGPL-3.0 动态链接）」块（列出三种选项与选择、著作权人说明、可替换库、qt.io/code.qt.io 链接，并依次附 LGPL-3.0、GPL-3.0、GPL-2.0 全文）；右侧文本区支持右键菜单（PyHuskarUI HusContextMenu，「复制 / 全选」）。v1.98 起许可文本区选中文字亮色为 #ffffff、暗色为主题默认 #f3f3f3，边框始终为对应主题灰色（`colorBorder`），hover/focus/选中不再变主色；v1.99 尝试切换条目时复位滚动（真实窗口仍复现白屏）；v1.100 改为每次切换条目用 Loader 销毁并重建 HusTextArea（新实例天然 contentY=0、无滚动/渲染残留，同条目跳过、不同条目即使文本相同也重建；右键菜单改从当前 Loader.item.textArea 取），彻底修复滚动后切换条目白屏；v1.101 重建期间显示无边框/无背景「加载中…」占位（至少 80ms），新查看器 160ms OutCubic 淡入（关闭动画直接显示），快速连续切换用代次校验丢弃旧 Timer，占位+淡入总过渡约 0.24–0.34s。
 - **键盘测试（独立全屏覆盖层，不占侧栏，v1.83 起；v1.86 入口/提示细节调整）**：主页右下角、设置齿轮左侧 12px（同一行）「键盘测试」pill 按钮进入，pill 样式不变（1120×720 不重叠）；主标题「键盘测试」+ 副标题「按下键盘上的按键进行测试。」整体右移 14px。每次重新进入测试页会清空上次测试内容（当前按下 / 最大同时 / 累计次数 / 已测试键 / 最近按键 / APM 全部归零；隐藏时只清按下防卡键，焦点变化不会误清空）；键盘图为固定物理布局（`backend.testLayout()` 只读读取 app/layout.json，不依赖设备 keymap / labels），未连接设备也能显示与测试（可测键固定 67，@FN 显示「FN」）；只捕获本机窗口的按键事件，不做任何设备 I/O、不与键盘通信：按下键帽缩小（scale 0.93）并高亮、松开回弹，键位三态（按下 / 已释放 / 未测试）；「统计」面板显示当前按下、最大同时按下、累计按键次数、已测试 N/67、最近按键、APM（3 秒，最近 3 秒次数 × 20）并可清空；黄色提示三行：部分按键可能由硬件处理而无法被捕获 / 更改过绑定的按键可能无法被正常捕获 / 测试时需窗口在前台（本页只读本地按键，不与键盘通信）。页面无右上角「返回首页」按钮，点左上角「首页」面包屑或标题栏首页按钮关闭；Esc 不退出，作为可测试按键计入统计；与设置层互斥。
 
