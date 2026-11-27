@@ -342,6 +342,15 @@ class Nano68:
     def start(self):
         return self.xfer(CMD["start"])
 
+    def factory_reset(self):
+        """Ask firmware to restore factory defaults (0xEE, no payload).
+
+        DANGEROUS: this wipes device configuration; calibration data is not
+        readable via HID and may be reset too. Always back up first and require
+        explicit user confirmation.
+        """
+        return self.xfer(CMD["factory_reset"], timeout=3.0)
+
     def stop(self):
         return self.xfer(CMD["stop"])
 
@@ -1045,6 +1054,32 @@ def cmd_bind_macro(a):
     print("  RESULT:", "OK" if got_entry == entry else "MISMATCH")
 
 # ---------------------------------------------------------------- CLI
+
+def cmd_factory_reset(a):
+    if not a.apply:
+        print("DRY-RUN: would send FactoryDataReset (0xEE), no payload.")
+        print("This wipes device configuration and may clear calibration data; use --apply to send.")
+        return
+    with Nano68() as kb:
+        kb.start()
+        info = kb.get_info() or {}
+        data = collect_all(kb)
+        saved = save_pre_restore(dump_to_dict(data, info))
+        print("full config backup:", saved)
+        print("sending FactoryDataReset (0xEE) ...")
+        rep = kb.factory_reset()
+        if rep is None:
+            print("no reply (device may have reset/disconnected); check connection")
+            return
+        print("reply:", rep["raw"][:16].hex())
+        try:
+            kb.stop()
+        except Exception:
+            pass
+    time.sleep(2.0)
+    print("factory reset command sent; device configuration should now be factory defaults.")
+    print("NOTE: calibration may require redoing; restore the backup with --apply only if applicable.")
+
 
 def cmd_info(a):
     with Nano68() as kb:
@@ -2495,6 +2530,9 @@ def main():
     p = sub.add_parser("bind-macro", help="bind a macro to a key")
     p.add_argument("index", type=int); p.add_argument("number", type=int)
     p.add_argument("--layer", type=int, default=0); p.add_argument("--apply", action="store_true"); p.set_defaults(fn=cmd_bind_macro)
+    p = sub.add_parser("factory-reset", help="factory reset device (dangerous; dry-run unless --apply)")
+    p.add_argument("--apply", action="store_true")
+    p.set_defaults(fn=cmd_factory_reset)
     p = sub.add_parser("cal", help="switch calibration: start / finish / status")
     p.add_argument("action", choices=["start", "finish", "status"])
     p.add_argument("--seconds", type=int, default=6, help="status read duration")

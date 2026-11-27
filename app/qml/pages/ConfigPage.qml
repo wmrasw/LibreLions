@@ -28,6 +28,12 @@ Item {
             backend.showToast(r.message);
     }
 
+    function doFactoryReset() {
+        var r = backend.factoryReset();
+        if (r && r.ok === true) root.reload();
+        else root.notifyResult(r);
+    }
+
     function openCreate() {
         draftName = "配置 " + (profiles.length + 1);
         createDialog.open();
@@ -391,6 +397,50 @@ Item {
             font.pixelSize: 11
             wrapMode: Text.WordWrap
         }
+
+        Rectangle {
+            objectName: "factoryResetCard"
+            Layout.fillWidth: true
+            implicitHeight: dangerCol.implicitHeight + 28
+            radius: 8
+            color: HusTheme.Primary.colorFillQuaternary
+            border.color: HusTheme.Primary.colorBorder
+            border.width: 1
+
+            ColumnLayout {
+                id: dangerCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 14
+                spacing: 8
+
+                HusText {
+                    text: "危险操作"
+                    font.bold: true
+                    font.pixelSize: 13
+                    color: HusTheme.Primary.colorError
+                }
+                HusText {
+                    Layout.fillWidth: true
+                    text: "恢复出厂设置会清空键盘全部配置（键位、灯效、宏、性能、高级键等），并可能清除校准数据；操作不可撤销。执行前会自动保存一份完整配置备份到本机。"
+                    color: HusTheme.Primary.colorTextTertiary
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    HusButton {
+                        objectName: "factoryResetButton"
+                        focusPolicy: Qt.NoFocus
+                        text: "恢复出厂设置"
+                        enabled: root.dev.ok
+                        onClicked: factoryResetDialog.open()
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+            }
+        }
     }
 
     LModal {
@@ -502,6 +552,22 @@ Item {
                 if (r && r.ok === true) root.reload();
                 else root.notifyResult(r);
             });
+        }
+        onCancel: close()
+    }
+
+    LModal {
+        id: factoryResetDialog
+        objectName: "factoryResetDialog"
+        modal: true
+        tone: "danger"
+        title: "恢复出厂设置"
+        description: "将清空键盘全部配置（键位、灯效、宏、性能、高级键等），并可能清除校准数据；操作不可撤销。确定继续？"
+        confirmText: "恢复出厂设置"
+        cancelText: "取消"
+        onConfirm: {
+            root.dismissForWork(factoryResetDialog);
+            Qt.callLater(function() { root.doFactoryReset(); });
         }
         onCancel: close()
     }

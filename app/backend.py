@@ -2176,6 +2176,44 @@ class Backend(QObject):
             self._say("备份失败：%s" % exc)
             return {"ok": False, "message": str(exc)}
 
+    @Slot(result="QVariantMap")
+    def factoryReset(self) -> dict:
+        """Restore device factory defaults (HID command 0xEE, empty payload).
+
+        A full configuration backup is saved first; calibration data is not
+        readable via HID and may be reset as well, so the GUI must warn users.
+        """
+        if self._long_op_active:
+            return {"ok": False, "message": "已有设备操作进行中，请稍候"}
+        self._long_op_active = True
+        saved = None
+        try:
+            with self._busy_guard("正在恢复出厂设置…"):
+                self._set_busy_stage("正在备份当前配置…")
+                with n68.Nano68() as kb:
+                    kb.start()
+                    info = kb.get_info() or {}
+                    data = n68.collect_all(kb)
+                    saved = n68.save_pre_restore(n68.dump_to_dict(data, info))
+                    self._set_busy_stage("正在发送恢复出厂设置…")
+                    rep = kb.factory_reset()
+                if rep is None:
+                    raise RuntimeError("设备没有响应恢复出厂设置命令")
+                self._set_busy_stage("等待设备恢复…")
+                self._sleep_pumping(2.0)
+                try:
+                    self._info = self._read_state()
+                except Exception:  # noqa: BLE001
+                    pass
+                self.updated.emit()
+                self._say("已恢复出厂设置（配置备份：%s）" % saved)
+                return {"ok": True, "saved": saved}
+        except (Exception, SystemExit) as exc:  # noqa: BLE001
+            self._say("恢复出厂设置失败：%s" % exc)
+            return {"ok": False, "message": str(exc)}
+        finally:
+            self._long_op_active = False
+
     @Slot(str, result="QVariantMap")
     def restore(self, path) -> dict:
         if self._long_op_active:
