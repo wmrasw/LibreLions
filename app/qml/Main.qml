@@ -21,6 +21,10 @@ HusWindow {
     property var pendingNavigationAction: null
     // 防重复点击「保存并离开」：写入进行中/已触发后置位。
     property bool savingGuard: false
+    // 主题/配色切换会触发 HuskarUI 重新生成大量主题数据，主线程会卡一下；
+    // 先显示一个无转圈的「应用中…」遮罩，再把重活放到下一拍执行。
+    property bool applyingAppearance: false
+    property var pendingAppearanceAction: null
 
     captionBar.visible: Qt.platform.os === "windows" || Qt.platform.os === "linux"
     captionBar.height: captionBar.visible ? 40 : 0
@@ -30,9 +34,11 @@ HusWindow {
     captionBar.showThemeButton: true
     captionBar.showTopButton: false
     captionBar.themeCallback: () => {
-        var mode = HusTheme.isDark ? HusTheme.Light : HusTheme.Dark;
-        HusTheme.darkMode = mode;
-        backend.saveThemeMode(mode);
+        window.applyAppearance(function() {
+            var mode = HusTheme.isDark ? HusTheme.Light : HusTheme.Dark;
+            HusTheme.darkMode = mode;
+            backend.saveThemeMode(mode);
+        });
     }
 
     captionBar.winNavButtonsDelegate: Component {
@@ -139,6 +145,16 @@ HusWindow {
 
     function showToast(text) {
         messenger.info(text);
+    }
+
+    // 在「应用中…」遮罩下执行会重算主题的操作：先让遮罩绘制出来，再执行动作，
+    // 动作返回后等一帧再关闭遮罩；期间重复调用直接忽略，避免叠加。
+    function applyAppearance(action) {
+        if (typeof action !== "function" || window.applyingAppearance)
+            return;
+        window.applyingAppearance = true;
+        window.pendingAppearanceAction = action;
+        appearanceStartTimer.restart();
     }
 
     // ---------------- 未保存修改统一拦截 ----------------
@@ -815,7 +831,31 @@ HusWindow {
 
     BusyOverlay {
         objectName: "busyOverlay"
-        forceVisible: window.initialLoading
-        textOverride: window.initialLoading ? "正在读取设备配置…" : ""
+        forceVisible: window.initialLoading || window.applyingAppearance
+        textOverride: window.initialLoading ? "正在读取设备配置…"
+                                             : (window.applyingAppearance ? "应用中…" : "")
+        showSpinner: window.initialLoading
+    }
+
+    // 主题/配色应用遮罩的时序：先让遮罩至少绘制一帧，再执行主题重算，
+    // 返回后延迟一帧关闭（重算期间主线程阻塞，关闭由事件循环恢复后执行）。
+    Timer {
+        id: appearanceStartTimer
+        interval: 30
+        repeat: false
+        onTriggered: {
+            var action = window.pendingAppearanceAction;
+            window.pendingAppearanceAction = null;
+            if (action)
+                action();
+            appearanceEndTimer.restart();
+        }
+    }
+
+    Timer {
+        id: appearanceEndTimer
+        interval: 40
+        repeat: false
+        onTriggered: window.applyingAppearance = false
     }
 }

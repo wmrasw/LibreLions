@@ -9,7 +9,10 @@ Item {
     opacity: enabled ? 1.0 : 0.45
     Behavior on opacity { NumberAnimation { duration: 120 } }
     property bool alphaEnabled: false
+    // changed 是拖动过程中的实时颜色；committed 只在取色器关闭时发出，
+    // 供需要重算主题的场景延后到用户完成选择后一次性应用。
     signal changed(color c)
+    signal committed(color c)
 
     implicitWidth: pickerLoader.item ? pickerLoader.item.implicitWidth : 160
     implicitHeight: pickerLoader.item ? pickerLoader.item.implicitHeight : 40
@@ -58,11 +61,18 @@ Item {
                 picker.popup.y = y;
             }
 
+            property bool wasOpen: false
+
             Connections {
                 target: picker.popup
                 function onVisibleChanged() {
-                    if (picker.popup.visible)
+                    if (picker.popup.visible) {
+                        picker.wasOpen = true;
                         Qt.callLater(picker.repositionPopup);
+                    } else if (picker.wasOpen) {
+                        picker.wasOpen = false;
+                        root.committed(picker.value);
+                    }
                 }
             }
         }

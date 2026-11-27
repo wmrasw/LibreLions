@@ -24,7 +24,7 @@ class ThemeBridge(QObject):
         if not self._custom.isValid():
             self._custom = QColor("#722ED1")
         self._system = QColor(self._helper.themeColor)
-        self._current = self._system if self._mode == "system" else self._custom
+        self._current = self._resolve_color()
         self._apply(self._current)
         self._helper.themeColorChanged.connect(self._on_system_color_changed)
 
@@ -50,8 +50,15 @@ class ThemeBridge(QObject):
         self._current = QColor(color)
         self._theme.installThemePrimaryColorBase(self._current)
 
+    def _resolve_color(self) -> QColor:
+        if self._mode == "system":
+            return QColor(self._system)
+        if self._mode == "default":
+            return QColor("#722ED1")
+        return QColor(self._custom)
+
     def _refresh(self) -> None:
-        self._apply(self._system if self._mode == "system" else self._custom)
+        self._apply(self._resolve_color())
         self.accentChanged.emit()
 
     def _on_system_color_changed(self, color) -> None:
@@ -64,7 +71,7 @@ class ThemeBridge(QObject):
     @Slot(str)
     def setAccentMode(self, mode: str) -> None:
         mode = str(mode).lower()
-        if mode not in ("system", "custom"):
+        if mode not in ("default", "system", "custom"):
             return
         self._mode = mode
         save_accent(mode, self._custom.name())

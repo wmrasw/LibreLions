@@ -20,7 +20,9 @@ Item {
     // 因此外部状态变化（标题栏主题按钮、系统配色、其它入口）统一由 onXxxChanged 命令式回写；
     // 用户点击只在选中值真正变化时保存一次，避免双向同步互相触发造成重复保存。
     readonly property int themeModeIndex: HusTheme.darkMode
-    readonly property int accentModeIndex: themeBridge.accentMode === "custom" ? 1 : 0
+    // 0=默认紫 1=跟随系统 2=自定义；模式由 ThemeBridge 持久化。
+    readonly property int accentModeIndex: themeBridge.accentMode === "system" ? 1
+                                           : (themeBridge.accentMode === "default" ? 0 : 2)
 
     onThemeModeIndexChanged: {
         if (themeSegmented && themeSegmented.currentIndex !== themeModeIndex)
@@ -31,15 +33,33 @@ Item {
             accentSegmented.currentIndex = accentModeIndex;
     }
 
+    // 主题/配色重算会卡主线程：统一交给 Main 先显示「应用中…」遮罩再执行。
+    function runAppearance(action) {
+        var win = root.Window.window;
+        if (win && win.applyAppearance)
+            win.applyAppearance(action);
+        else
+            action();
+    }
+
     function applyThemeMode(index) {
         if (index < 0 || index > 2)
             return;
-        HusTheme.darkMode = index;
-        backend.saveThemeMode(index);
+        runAppearance(function() {
+            HusTheme.darkMode = index;
+            backend.saveThemeMode(index);
+        });
     }
 
     function applyAccentMode(index) {
-        themeBridge.setAccentMode(index === 1 ? "custom" : "system");
+        runAppearance(function() {
+            if (index === 0)
+                themeBridge.setAccentMode("default");
+            else if (index === 1)
+                themeBridge.setAccentMode("system");
+            else
+                themeBridge.setAccentMode("custom");
+        });
     }
 
     onSectionChanged: {
@@ -284,12 +304,13 @@ Item {
                                 LSegmented {
                                     id: accentSegmented
                                     objectName: "accentSegmented"
-                                    Layout.preferredWidth: 240
+                                    Layout.preferredWidth: 330
                                     Layout.alignment: Qt.AlignVCenter
                                     focusPolicy: Qt.NoFocus
                                     // 每段等宽铺满控件，避免整段点击区域只包裹文字。
                                     block: true
                                     options: [
+                                        { "label": "默认紫", "value": "default" },
                                         { "label": "跟随系统", "value": "system" },
                                         { "label": "自定义", "value": "custom" }
                                     ]
@@ -307,9 +328,11 @@ Item {
                                     enabled: themeBridge.accentMode === "custom"
                                     value: themeBridge.customAccent
                                     alphaEnabled: false
-                                    onChanged: (color) => {
-                                        if (themeBridge.accentMode === "custom")
-                                            themeBridge.setCustomAccent(color.toString())
+                                    // 拖动取色时只更新面板，不实时重算主题；关闭取色器才应用最终颜色。
+                                    onCommitted: (color) => {
+                                        runAppearance(function() {
+                                            themeBridge.setCustomAccent(color.toString());
+                                        });
                                     }
                                 }
                             }

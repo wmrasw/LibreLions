@@ -60,7 +60,7 @@ def save_theme_mode(mode: int) -> None:
 
 def load_accent_mode() -> str:
     value = str(load_ui_settings().get("accentMode", _DEFAULT_ACCENT_MODE)).lower()
-    return value if value in ("system", "custom") else _DEFAULT_ACCENT_MODE
+    return value if value in ("default", "system", "custom") else _DEFAULT_ACCENT_MODE
 
 
 def load_custom_accent() -> str:
@@ -70,8 +70,8 @@ def load_custom_accent() -> str:
 
 def save_accent(mode: str, custom_accent: str | None = None) -> None:
     mode = str(mode).lower()
-    if mode not in ("system", "custom"):
-        raise ValueError("accent mode must be system or custom")
+    if mode not in ("default", "system", "custom"):
+        raise ValueError("accent mode must be default, system or custom")
     values = {"accentMode": mode}
     if custom_accent:
         if not (custom_accent.startswith("#") and len(custom_accent) in (7, 9)):

@@ -939,7 +939,7 @@ Item {
                                                 width: (parent.width - 9) / 4
                                                 height: parent.height
                                                 radius: 4
-                                                // 不显示常驻外框：未选中时透明，选中/拖选时才用主色块提示。
+                                                // 保留浅灰底但去掉常驻边框；选中/拖选时换成主色块。
                                                 readonly property bool cellActive: {
                                                     if (root.dragActive && root.dragRow === maskRow.actionIndex) {
                                                         var lo = Math.min(root.dragStartCol, root.dragEndCol);
@@ -948,7 +948,8 @@ Item {
                                                     }
                                                     return (root.dksMaskValue(maskRow.actionIndex) & root.dksColMask(index)) !== 0;
                                                 }
-                                                color: cellActive ? HusTheme.Primary.colorPrimary : "transparent"
+                                                color: cellActive ? HusTheme.Primary.colorPrimary
+                                                                  : HusTheme.Primary.colorFillQuaternary
                                                 border.width: 0
                                                 HusText {
                                                     anchors.centerIn: parent

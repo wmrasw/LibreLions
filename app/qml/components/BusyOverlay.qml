@@ -24,6 +24,8 @@ T.Popup {
     // 外部强制可见（初始加载等），与 backend.busy 一起决定遮罩是否显示。
     property bool forceVisible: false
     property string textOverride: ""
+    // 主题/配色切换时用无转圈的纯文字遮罩（"应用中…"）。
+    property bool showSpinner: true
 
     // 期望的可见状态；变化时同步到 Popup 的 open()/close()。
     readonly property bool wantVisible: forceVisible || backend.busy
@@ -77,7 +79,7 @@ T.Popup {
 
         Rectangle {
             width: 300
-            height: 150
+            height: root.showSpinner ? 150 : 96
             anchors.centerIn: parent
             radius: 12
             color: HusTheme.Primary.colorBgContainer
@@ -90,6 +92,7 @@ T.Popup {
 
                 HusIconText {
                     Layout.alignment: Qt.AlignHCenter
+                    visible: root.showSpinner
                     iconSource: HusIcon.LoadingOutlined
                     iconSize: 34
                     color: HusTheme.Primary.colorPrimary
@@ -98,7 +101,7 @@ T.Popup {
                         to: 360
                         duration: 900
                         loops: Animation.Infinite
-                        running: root.visible
+                        running: root.visible && root.showSpinner
                     }
                 }
 
