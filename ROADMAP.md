@@ -1,4 +1,4 @@
-# LibreLions 路线图（v1.105，2026-11-27）
+# LibreLions 路线图（v1.106，2026-11-27）
 
 基于 AUDIT.md 的审计结果。原则：先保证配置不丢/不写坏，再增加功能，最后才碰固件升级。
 
@@ -47,6 +47,7 @@
 - v1.103 清除命中区与 4 项 UI 细化：新增 LSelect（右侧透明清除命中层，整行高、约 30px/自适应，仅悬停有值生效）替换 8 个可清除下拉；DKS 区间 1-4 格去掉常驻外框（未选中透明、选中/拖选主色块+白字）；宏页每次进入先重置 M1 再静默重读；新增 LSegmented（灰色轨道 + colorPrimary 选中胶囊/白字）替换设置页两个分段选择器。
 - v1.104 配色默认紫/取色器延迟提交/主题应用中遮罩/DKS 浅灰底：DKS 区间恢复 colorFillQuaternary 浅灰底、仅去掉边框；配色分段改 3 段（默认紫/跟随系统/自定义），ThemeBridge 新增 default 模式 #722ED1 并持久化 accentMode=default；LColorPicker 新增 committed 信号，关闭取色器才提交；Main 新增 applyAppearance（BusyOverlay 无转圈「应用中…」，30ms 后执行主题重算、40ms 后关闭），SettingsPage 与标题栏主题按钮统一走该路径。
 - v1.105 修正 BusyOverlay 转圈范围：v1.104 的 showSpinner 绑定为 initialLoading 导致常规忙碌遮罩丢转圈；改为 `!applyingAppearance || initialLoading`，仅主题/配色「应用中…」无转圈，设备读写等常规忙碌与初始加载保留转圈；其余遮罩样式/文案/覆盖/拦截不变。
+- v1.106 宏页拖拽稳定性/插入定位/清空列表：拖拽命中层固定在列表视口左侧（不随 delegate 回收，修复最小窗口向下拖拽消失）；finishStepDrag 记录插入下标并用 positionViewAtIndex(..., Center) 定位；「清空列表」只清当前编辑列表并 refreshDirty、不写设备（toast 提示，保存宏时才写）。
 - 59 项离线测试全通过。
 
 ## P1：下一步优先做
@@ -60,7 +61,7 @@
 | P1-4 | HID I/O 移后台线程 | 备份/恢复/轮询率切换时 UI 不冻结；错误回传主线程 | L |
 | P1-5 | 打包与 CI | 暂缓：用户明确暂不考虑发布打包；将来发布再评估 PyInstaller onedir + CI | 暂缓 |
 | P1-6 | 亮色模式逐页回归 | 部分完成：v1.82 已修硬编码色与 warning token（亮暗成对）；设备选择页 + 9 配置页亮色/暗色截图回归未做 | S/M |
-| P1-7 | 文档同步 | 已完成（v1.81，v1.82/v1.83/v1.84/v1.85/v1.86/v1.87/v1.88/v1.89/v1.90/v1.91/v1.92/v1.93/v1.94/v1.95/v1.96/v1.97/v1.98/v1.99/v1.100/v1.101/v1.102/v1.103/v1.104/v1.105 再次同步）：PROJECT/REVIEW/AUDIT/README/HANDOFF/ROADMAP 的页数、行数、版本一致 | 已完成 |
+| P1-7 | 文档同步 | 已完成（v1.81，v1.82/v1.83/v1.84/v1.85/v1.86/v1.87/v1.88/v1.89/v1.90/v1.91/v1.92/v1.93/v1.94/v1.95/v1.96/v1.97/v1.98/v1.99/v1.100/v1.101/v1.102/v1.103/v1.104/v1.105/v1.106 再次同步）：PROJECT/REVIEW/AUDIT/README/HANDOFF/ROADMAP 的页数、行数、版本一致 | 已完成 |
 | P1-8 | 高级键写入事务化 + 孤儿槽位清理 | 已完成（v1.82 后端 + v1.83 GUI）：失败自动回滚、孤儿槽位检测/清理、高级键页检测 warning +「清理」按钮；离线测试覆盖 | 已完成 |
 
 ## P2：之后考虑
