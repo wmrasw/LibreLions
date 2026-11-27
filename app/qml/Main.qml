@@ -17,6 +17,10 @@ HusWindow {
     property bool suppressPageTransition: false
     property bool settingsOpen: false
     property bool testOpen: false
+    // 未保存修改被拦截时，记录用户本来要去的目标（JS action）。
+    property var pendingNavigationAction: null
+    // 防重复点击「保存并离开」：写入进行中/已触发后置位。
+    property bool savingGuard: false
 
     captionBar.visible: Qt.platform.os === "windows" || Qt.platform.os === "linux"
     captionBar.height: captionBar.visible ? 40 : 0
@@ -94,7 +98,7 @@ HusWindow {
                         else if (window.settingsOpen)
                             window.closeSettings();
                         else
-                            window.leaveDevice();
+                            window.requestGuardedNavigation(function() { window.leaveDevice(); });
                     }
                 }
 
@@ -135,6 +139,80 @@ HusWindow {
 
     function showToast(text) {
         messenger.info(text);
+    }
+
+    // ---------------- 未保存修改统一拦截 ----------------
+    // 当前可见、需要做未保存保护的页面；灯效子页/性能子页等不参与。
+    function activeUnsavedPage() {
+        if (window.viewMode !== "config" || window.settingsOpen || window.testOpen)
+            return null;
+        if (window.currentKey === "lighting" && window.lightingTab === 0)
+            return lightingPage;
+        if (window.currentKey === "macro")
+            return macroPage;
+        return null;
+    }
+
+    // 任何会带离当前页面的入口都走这里：dirty 时记录目标 action 并弹窗，否则直接执行。
+    function requestGuardedNavigation(action) {
+        if (typeof action !== "function")
+            return;
+        if (unsavedDialog.visible)
+            return;
+        var page = window.activeUnsavedPage();
+        if (!page || page.dirty !== true) {
+            action();
+            return;
+        }
+        // 例如宏页正在实时录制：先停止录制再弹窗，避免弹窗期间按键继续追加步骤。
+        if (page.prepareLeave)
+            page.prepareLeave();
+        window.pendingNavigationAction = action;
+        unsavedDialog.open();
+    }
+
+    // 「留在此页」：关闭对话框，保留修改，不执行任何跳转。
+    function stayOnUnsavedPage() {
+        window.pendingNavigationAction = null;
+        unsavedDialog.close();
+    }
+
+    // 「放弃并离开」：丢弃本页未保存修改，然后执行记录的跳转目标。
+    function discardUnsavedAndNavigate() {
+        var action = window.pendingNavigationAction;
+        window.pendingNavigationAction = null;
+        var page = window.activeUnsavedPage();
+        if (page && page.discardPending)
+            page.discardPending();
+        unsavedDialog.close();
+        if (action)
+            Qt.callLater(action);
+    }
+
+    // 「保存并离开」：写入成功才执行记录的跳转目标；失败留在本页并保留未保存状态。
+    function saveUnsavedAndNavigate() {
+        // 防重复点击：无待执行目标或已有保存流程在跑时直接忽略。
+        if (window.savingGuard || window.pendingNavigationAction === null)
+            return;
+        var action = window.pendingNavigationAction;
+        window.pendingNavigationAction = null;
+        var page = window.activeUnsavedPage();
+        var ok = false;
+        window.savingGuard = true;
+        try {
+            if (page && page.savePending)
+                ok = page.savePending() === true;
+        } finally {
+            window.savingGuard = false;
+        }
+        unsavedDialog.close();
+        if (ok) {
+            if (action)
+                Qt.callLater(action);
+        } else if (!backend.message || backend.message.length === 0) {
+            // 具体失败原因由 backend.message 的现有 toast 展示。
+            window.showToast("写入失败，配置未保存");
+        }
     }
 
     function openDeviceRename() {
@@ -230,6 +308,11 @@ HusWindow {
             window.syncHomePolling();
         }
         function onDeviceLost() {
+            // 设备没了：不弹未保存对话框，直接丢弃页面状态并回首页。
+            if (unsavedDialog.visible) {
+                window.pendingNavigationAction = null;
+                unsavedDialog.close();
+            }
             if (window.viewMode === "config") {
                 window.showToast("设备已断开");
                 window.leaveDevice();
@@ -462,10 +545,20 @@ HusWindow {
                                 anchors.fill: parent
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    window.currentKey = modelData.key;
-                                    if (modelData.key === "lighting") window.lightingTab = 0;
-                                    if (modelData.key === "keys") window.keysTab = 0;
-                                    window.resetFocus();
+                                    var key = modelData.key;
+                                    if (key === window.currentKey) {
+                                        // 点击当前页不算跳转，不做未保存拦截。
+                                        if (key === "lighting") window.lightingTab = 0;
+                                        if (key === "keys") window.keysTab = 0;
+                                        window.resetFocus();
+                                        return;
+                                    }
+                                    window.requestGuardedNavigation(function() {
+                                        window.currentKey = key;
+                                        if (key === "lighting") window.lightingTab = 0;
+                                        if (key === "keys") window.keysTab = 0;
+                                        window.resetFocus();
+                                    });
                                 }
                             }
                         }
@@ -512,8 +605,10 @@ HusWindow {
                             enabled: window.inSubpage
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                if (window.currentKey === "lighting") window.lightingTab = 0;
-                                else if (window.currentKey === "keys") window.keysTab = 0;
+                                if (window.currentKey === "lighting")
+                                    window.requestGuardedNavigation(function() { window.lightingTab = 0; });
+                                else if (window.currentKey === "keys")
+                                    window.requestGuardedNavigation(function() { window.keysTab = 0; });
                             }
                         }
                     }
@@ -577,13 +672,23 @@ HusWindow {
                     currentIndex: window.pageIndex(window.currentKey)
                     onCurrentIndexChanged: if (!window.suppressPageTransition) window.playPageTransition()
 
-                    LightingPage { dev: window.dev; onPerkeyRequested: window.lightingTab = 1 }
+                    LightingPage {
+                        id: lightingPage
+                        objectName: "lightingPage"
+                        dev: window.dev
+                        onPerkeyRequested: window.requestGuardedNavigation(function() { window.lightingTab = 1; })
+                    }
                     PerKeyPage { dev: window.dev }
                     RemapPage { dev: window.dev }
                     KeysPage { dev: window.dev; onPerformanceRequested: window.keysTab = 1 }
                     PerformancePage { dev: window.dev }
                     AdvancedPage { dev: window.dev }
-                    MacroPage { dev: window.dev }
+                    MacroPage {
+                        id: macroPage
+                        objectName: "macroPage"
+                        dev: window.dev
+                        onGuardNavigationRequested: (action) => window.requestGuardedNavigation(action)
+                    }
                     CalibrationPage { dev: window.dev }
                     ConfigPage { dev: window.dev }
                     }
@@ -683,6 +788,66 @@ HusWindow {
                 text: "设备标识：" + (backend.deviceId || "未连接")
                 color: HusTheme.Primary.colorTextQuaternary
                 font.pixelSize: 10
+            }
+        }
+    }
+
+    HusModal {
+        id: unsavedDialog
+        objectName: "unsavedGuardDialog"
+        modal: true
+        closable: true
+        maskClosable: true
+        title: "配置未保存"
+        iconSource: HusIcon.ExclamationCircleFilled
+        colorIcon: HusTheme.Primary.colorWarning
+        description: ""
+
+        // Esc / 点击遮罩 / 右上角关闭都等同于「留在此页」：保留修改，不执行跳转。
+        onClosed: window.pendingNavigationAction = null
+
+        bodyDelegate: HusText {
+            width: 400
+            text: "当前页面有未写入设备的修改。可保存修改后离开，也可以放弃这些修改直接离开。"
+            color: HusTheme.Primary.colorTextSecondary
+            font.pixelSize: 13
+            wrapMode: Text.WordWrap
+        }
+
+        footerDelegate: Item {
+            height: unsavedFooter.height
+
+            Row {
+                id: unsavedFooter
+                anchors.right: parent.right
+                spacing: 10
+
+                HusButton {
+                    objectName: "unsavedStayButton"
+                    focusPolicy: Qt.NoFocus
+                    enabled: !window.savingGuard
+                    text: "留在此页"
+                    type: HusButton.Type_Default
+                    onClicked: window.stayOnUnsavedPage()
+                }
+
+                HusButton {
+                    objectName: "unsavedDiscardButton"
+                    focusPolicy: Qt.NoFocus
+                    enabled: !window.savingGuard
+                    text: "放弃并离开"
+                    type: HusButton.Type_Default
+                    onClicked: window.discardUnsavedAndNavigate()
+                }
+
+                HusButton {
+                    objectName: "unsavedSaveButton"
+                    focusPolicy: Qt.NoFocus
+                    enabled: !window.savingGuard
+                    text: "保存并离开"
+                    type: HusButton.Type_Primary
+                    onClicked: window.saveUnsavedAndNavigate()
+                }
             }
         }
     }

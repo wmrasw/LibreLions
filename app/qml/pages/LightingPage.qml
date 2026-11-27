@@ -26,6 +26,10 @@ Item {
     property var modeOptions: []
     property var sideOptions: []
 
+    // 未写入修改保护：dirty 由“当前表单 vs 上次从设备同步的快照”计算得出。
+    property bool dirty: false
+    property var deviceSnapshot: null
+
     readonly property bool mainForcedFullColor: modeIndex === 1 || modeIndex === 5
     readonly property bool mainNoSpeed: modeIndex === 2 || modeIndex === 3
     readonly property bool mainOff: modeIndex === 23
@@ -50,16 +54,100 @@ Item {
         sideG = dev.sideColor[1];
         sideB = dev.sideColor[2];
         sideFullColor = dev.sideFullColor === true;
+        // 设备快照是“已写入”的基准，表单与它不同即视为有未保存修改。
+        deviceSnapshot = formSnapshot();
+        refreshDirty();
+    }
+
+    function formSnapshot() {
+        return {
+            "modeIndex": root.modeIndex,
+            "brightness": root.brightness,
+            "speed": root.speed,
+            "colorR": root.colorR,
+            "colorG": root.colorG,
+            "colorB": root.colorB,
+            "fullColor": root.fullColor,
+            "sideIndex": root.sideIndex,
+            "sideBrightness": root.sideBrightness,
+            "sideSpeed": root.sideSpeed,
+            "sideR": root.sideR,
+            "sideG": root.sideG,
+            "sideB": root.sideB,
+            "sideFullColor": root.sideFullColor
+        };
+    }
+
+    function snapshotEquals(a, b) {
+        if (!a || !b)
+            return false;
+        return a.modeIndex === b.modeIndex
+                && a.brightness === b.brightness
+                && a.speed === b.speed
+                && a.colorR === b.colorR
+                && a.colorG === b.colorG
+                && a.colorB === b.colorB
+                && a.fullColor === b.fullColor
+                && a.sideIndex === b.sideIndex
+                && a.sideBrightness === b.sideBrightness
+                && a.sideSpeed === b.sideSpeed
+                && a.sideR === b.sideR
+                && a.sideG === b.sideG
+                && a.sideB === b.sideB
+                && a.sideFullColor === b.sideFullColor;
+    }
+
+    function refreshDirty() {
+        root.dirty = !!root.deviceSnapshot && !snapshotEquals(root.formSnapshot(), root.deviceSnapshot);
     }
 
     function applyAll() {
-        backend.applyLight(modeIndex === 23 ? 255 : modeIndex, brightness, speed,
-                           colorR, colorG, colorB, root.fullColor || root.mainForcedFullColor,
-                           sideIndex, sideBrightness, sideSpeed, sideR, sideG, sideB,
-                           root.sideFullColor || root.sideSpectrum);
+        var res = backend.applyLight(modeIndex === 23 ? 255 : modeIndex, brightness, speed,
+                                     colorR, colorG, colorB, root.fullColor || root.mainForcedFullColor,
+                                     sideIndex, sideBrightness, sideSpeed, sideR, sideG, sideB,
+                                     root.sideFullColor || root.sideSpectrum);
+        if (res && res.ok === true) {
+            // applyLight 同步写设备并回读；成功后等 dev 刷新即可视为已保存。
+            root.deviceSnapshot = root.formSnapshot();
+            root.dirty = false;
+            return true;
+        }
+        return false;
+    }
+
+    function savePending() {
+        return root.applyAll();
+    }
+
+    function discardPending() {
+        root.syncFromDev();
+        root.dirty = false;
     }
 
     onDevChanged: syncFromDev()
+
+    // 每次进入灯效主页面都重置为设备当前状态（不主动 refresh，避免“已连接”toast）。
+    onVisibleChanged: {
+        if (!visible)
+            return;
+        root.syncFromDev();
+        root.dirty = false;
+    }
+
+    onModeIndexChanged: refreshDirty()
+    onBrightnessChanged: refreshDirty()
+    onSpeedChanged: refreshDirty()
+    onColorRChanged: refreshDirty()
+    onColorGChanged: refreshDirty()
+    onColorBChanged: refreshDirty()
+    onFullColorChanged: refreshDirty()
+    onSideIndexChanged: refreshDirty()
+    onSideBrightnessChanged: refreshDirty()
+    onSideSpeedChanged: refreshDirty()
+    onSideRChanged: refreshDirty()
+    onSideGChanged: refreshDirty()
+    onSideBChanged: refreshDirty()
+    onSideFullColorChanged: refreshDirty()
 
     Component.onCompleted: {
         var names = backend.modeNames();

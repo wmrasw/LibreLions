@@ -7,6 +7,11 @@ Item {
     id: root
     property var dev: ({})
 
+    // 未写入修改保护：当前选中宏的步骤 vs 上次从设备读取的步骤。
+    property bool dirty: false
+    property var deviceSteps: []
+    signal guardNavigationRequested(var action)
+
     property int selectedMacro: 1
     property var macros: []
     property var steps: []
@@ -29,6 +34,35 @@ Item {
     property string dragGhostText: ""
     property bool macroLoaded: false
 
+    onStepsChanged: root.refreshDirty()
+
+    function cloneSteps(list) {
+        var out = [];
+        for (var i = 0; i < list.length; i++)
+            out.push({ "down": list[i].down, "token": list[i].token, "delay": list[i].delay });
+        return out;
+    }
+
+    function stepsEquals(a, b) {
+        if (!a || !b || a.length !== b.length)
+            return false;
+        for (var i = 0; i < a.length; i++) {
+            if (a[i].down !== b[i].down || a[i].token !== b[i].token || a[i].delay !== b[i].delay)
+                return false;
+        }
+        return true;
+    }
+
+    function refreshDirty() {
+        root.dirty = !stepsEquals(root.steps, root.deviceSteps);
+    }
+
+    // 设备步骤是“已写入”的基准；重新读取/切换宏后重新建立基准。
+    function markDeviceSteps(arr) {
+        root.deviceSteps = cloneSteps(arr);
+        root.refreshDirty();
+    }
+
     function rebuildOptions() {
         var all = backend.keyOptions();
         var out = [];
@@ -50,8 +84,19 @@ Item {
 
     function loadMacros() {
         if (!root.dev.ok)
-            return;
-        macros = backend.readMacros();
+            return false;
+        var read = backend.readMacros();
+        // readMacros 失败时会返回 []，而成功固定返回 10 个槽位。
+        // 读取失败不能当成“全部宏为空”，否则会清掉用户正在编辑的步骤。
+        if (!read || read.length !== 10) {
+            if (!backend.message || backend.message.length === 0) {
+                var win = root.Window.window;
+                if (win && win.showToast)
+                    win.showToast("读取宏失败，已保留当前编辑");
+            }
+            return false;
+        }
+        macros = read;
         var list = [];
         for (var n = 1; n <= 10; n++) {
             var count = 0;
@@ -62,6 +107,7 @@ Item {
         macroList = list;
         syncSteps();
         macroLoaded = true;
+        return true;
     }
 
     function syncSteps() {
@@ -75,12 +121,27 @@ Item {
                 arr.push({ "down": s.down, "token": s.token, "delay": s.delay });
             }
         }
+        markDeviceSteps(arr);
         steps = arr;
+        refreshDirty();
     }
 
     function selectMacro(n) {
+        if (n === selectedMacro)
+            return;
         selectedMacro = n;
         syncSteps();
+    }
+
+    // 切换宏槽位会丢掉当前宏的未保存步骤，因此走 Main 的统一 guard。
+    function requestSelectMacro(n) {
+        if (n === selectedMacro)
+            return;
+        if (!root.dirty) {
+            selectMacro(n);
+            return;
+        }
+        root.guardNavigationRequested(function() { root.selectMacro(n); });
     }
 
     function addStep() {
@@ -191,14 +252,55 @@ Item {
         return parts.join(",");
     }
 
+    // 离开/写入前先停掉实时录制：保证先停止键盘上报再写设备，
+    // 也避免「配置未保存」弹窗期间按键继续追加步骤。
+    function prepareLeave() {
+        if (recording)
+            stopRecord();
+        if (draggingStep)
+            cancelStepDrag();
+    }
+
     function saveMacro() {
-        backend.writeMacro(selectedMacro, buildSpec());
-        loadMacros();
+        if (root.recording)
+            root.stopRecord();
+        var res = backend.writeMacro(selectedMacro, root.buildSpec());
+        if (res && res.ok === true) {
+            var saved = root.cloneSteps(root.steps);
+            // 写入成功后重新从设备读取，并以此为新的“已写入”基准。
+            if (loadMacros() !== true) {
+                // dev.ok 陈旧或回读失败：写入本身已成功，用刚保存的步骤作为基线，
+                // 避免页面仍被判为 dirty 而重复拦截/重复写。
+                root.deviceSteps = saved;
+                root.dirty = false;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    function savePending() {
+        root.prepareLeave();
+        return root.saveMacro();
+    }
+
+    function discardPending() {
+        root.prepareLeave();
+        // 丢弃未保存步骤，回到最近一次从设备读取的状态（不主动读写设备）。
+        root.syncSteps();
+        root.dirty = false;
     }
 
     function clearMacro() {
-        backend.clearMacro(selectedMacro);
-        loadMacros();
+        var res = backend.clearMacro(selectedMacro);
+        if (res && res.ok === true) {
+            if (loadMacros() !== true) {
+                // 清空已成功写入设备，回读失败时直接以空宏为基线。
+                root.steps = [];
+                root.deviceSteps = [];
+                root.dirty = false;
+            }
+        }
     }
 
     function doBeginRecord() {
@@ -231,14 +333,25 @@ Item {
     }
 
     onVisibleChanged: {
-        if (!visible && recording)
-            backend.stopMacroRecord();
-        if (visible && root.dev.ok && !macroLoaded)
-            loadMacros();
-        if (visible) {
-            if (macroSlotList) macroSlotList.positionViewAtBeginning();
-            if (stepList) stepList.positionViewAtBeginning();
+        if (!visible) {
+            if (recording)
+                backend.stopMacroRecord();
+            if (draggingStep)
+                cancelStepDrag();
+            return;
         }
+        // 每次进入宏页都重新从设备读取并重置当前宏的步骤编辑状态；
+        // 读取失败时保留现有编辑与 dirty（loadMacros 内部已处理）。
+        if (root.dev.ok) {
+            loadMacros();
+        } else {
+            root.dirty = false;
+            root.macroLoaded = false;
+        }
+        if (macroSlotList)
+            macroSlotList.positionViewAtBeginning();
+        if (stepList)
+            stepList.positionViewAtBeginning();
     }
 
     Connections {
@@ -350,7 +463,7 @@ Item {
                                 font.pixelSize: 12
                             }
                         }
-                        TapHandler { onTapped: if (!root.recording) root.selectMacro(modelData.number) }
+                        TapHandler { onTapped: if (!root.recording) root.requestSelectMacro(modelData.number) }
                     }
                 }
 
