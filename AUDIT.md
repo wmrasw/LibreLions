@@ -1,6 +1,6 @@
-# LibreLions / NANO68 项目审计（v1.99）
+# LibreLions / NANO68 项目审计（v1.100）
 
-审计日期：2026-11-25（v1.80），2026-11-27 同步到 v1.99
+审计日期：2026-11-25（v1.80），2026-11-27 同步到 v1.100
 设备：Madlions NANO68，VID:PID 373B:1064，固件 1.10（build Apr  7 2025,18:22:58）
 基线：func / travel / 4 层键位 / 宏 / 逐键 RGB / 高级键槽位均与 FULL-BACKUP6.json 一致（v1.80 审计时）；2026-11-26 已清理历史 MT/TGL 孤儿槽位，当前设备与基线完全一致，详见 HANDOFF §5 与本文 §8
 
@@ -107,7 +107,7 @@
 
 ## 7. 结论
 
-单机日常配置已经可用，数据写入有回读保护；v1.82 补上高级键事务化回滚、孤儿槽位工具、dump schema 与配置档原子写后，数据安全一项明显改善；v1.83 补上键盘测试页与孤儿清理 GUI 入口，ROADMAP 的 P1-3/P1-8 均已关闭；v1.84 将键盘测试页重构为本地按键事件实现（放弃 0xA0 实时上报方案，不再产生设备 I/O）；v1.85 又对测试页做固定布局/无设备可用/统计与文案细节调整；v1.86 调整测试页入口位置、重进清空、提示文案与标题排版；v1.87 修复数字键改键 token 被当作十进制键码的 bug（裸数字 0-9 → KC_0..KC_9，55→59 项离线测试）；v1.89 为灯效/宏页加入未保存修改保护（进入重置、离开拦截、保存并离开）；v1.90 将宏页进入重读改为静默读取（不闪全屏加载遮罩，显式重新读取仍显示加载）；v1.91 统一全软件弹窗外壳（LModal：tone 图标/description 副标题/按钮顺序/NoFocus，16 个弹窗迁移）；v1.92 修复「保存并离开」弹窗与忙碌遮罩重叠（LModal.closeForWork + 确认后先关闭再执行写入，10 个确认弹窗统一该模式）；v1.93 将忙碌遮罩改为 Overlay 层 Popup，覆盖整个窗口（含自绘标题栏）并拦截标题栏 QML 点击；v1.94 新增关于页「开源许可声明」窗口与 backend 只读 licenseCatalog()（离线读取仓库许可证文本，无设备 IO）；v1.95 按 LGPLv3 §4 要点补齐 Qt/PySide6 动态链接合规标注（关于页声明、许可窗口合规提示块、THIRD_PARTY_NOTICES 分发要点）；v1.96 补充 PySide6/shiboken6 三选一许可说明（LGPL-3.0/GPL-2.0/GPL-3.0，本项目选 LGPL-3.0），许可窗口附 LGPL/GPL-3.0/GPL-2.0 全文并新增 GPL-2.0.txt；v1.97 修正版权措辞为「版权归各自的著作权人所有」、精简许可列表 license 字段并给许可文本区加右键菜单（复制/全选）；v1.98 微调许可文本区选中文字与边框配色（亮色选中文字 #ffffff、暗色保持主题默认，边框恒为主题灰色）；v1.99 修复许可文本滚动后切换条目显示不全/空白（复位内部 ScrollView contentY、同文本不同条目也复位、首项从顶部展示）。下一阶段重点不是继续堆功能，而是**主题回归、HID 线程化评估与工程化**（打包暂缓）。详细排期见 [ROADMAP.md](ROADMAP.md)。
+单机日常配置已经可用，数据写入有回读保护；v1.82 补上高级键事务化回滚、孤儿槽位工具、dump schema 与配置档原子写后，数据安全一项明显改善；v1.83 补上键盘测试页与孤儿清理 GUI 入口，ROADMAP 的 P1-3/P1-8 均已关闭；v1.84 将键盘测试页重构为本地按键事件实现（放弃 0xA0 实时上报方案，不再产生设备 I/O）；v1.85 又对测试页做固定布局/无设备可用/统计与文案细节调整；v1.86 调整测试页入口位置、重进清空、提示文案与标题排版；v1.87 修复数字键改键 token 被当作十进制键码的 bug（裸数字 0-9 → KC_0..KC_9，55→59 项离线测试）；v1.89 为灯效/宏页加入未保存修改保护（进入重置、离开拦截、保存并离开）；v1.90 将宏页进入重读改为静默读取（不闪全屏加载遮罩，显式重新读取仍显示加载）；v1.91 统一全软件弹窗外壳（LModal：tone 图标/description 副标题/按钮顺序/NoFocus，16 个弹窗迁移）；v1.92 修复「保存并离开」弹窗与忙碌遮罩重叠（LModal.closeForWork + 确认后先关闭再执行写入，10 个确认弹窗统一该模式）；v1.93 将忙碌遮罩改为 Overlay 层 Popup，覆盖整个窗口（含自绘标题栏）并拦截标题栏 QML 点击；v1.94 新增关于页「开源许可声明」窗口与 backend 只读 licenseCatalog()（离线读取仓库许可证文本，无设备 IO）；v1.95 按 LGPLv3 §4 要点补齐 Qt/PySide6 动态链接合规标注（关于页声明、许可窗口合规提示块、THIRD_PARTY_NOTICES 分发要点）；v1.96 补充 PySide6/shiboken6 三选一许可说明（LGPL-3.0/GPL-2.0/GPL-3.0，本项目选 LGPL-3.0），许可窗口附 LGPL/GPL-3.0/GPL-2.0 全文并新增 GPL-2.0.txt；v1.97 修正版权措辞为「版权归各自的著作权人所有」、精简许可列表 license 字段并给许可文本区加右键菜单（复制/全选）；v1.98 微调许可文本区选中文字与边框配色（亮色选中文字 #ffffff、暗色保持主题默认，边框恒为主题灰色）；v1.99 修复许可文本滚动后切换条目显示不全/空白（复位内部 ScrollView contentY、同文本不同条目也复位、首项从顶部展示，但真实窗口仍复现）；v1.100 改为切换条目时用 Loader 销毁并重建 HusTextArea（新实例 contentY=0、无滚动/渲染残留），彻底修复白屏。下一阶段重点不是继续堆功能，而是**主题回归、HID 线程化评估与工程化**（打包暂缓）。详细排期见 [ROADMAP.md](ROADMAP.md)。
 
 ## 8. v1.81 变更（2026-11-26）
 
@@ -294,3 +294,13 @@
 - 已知限制：offscreen 软件渲染偶见一帧不重绘（数据正确），真实 GPU 窗口预期正常。
 - 规模：app/backend.py 3028 行（71 个 @Slot）；SettingsPage.qml 648 行；QML 9363 行（Main.qml 821 行 + 11 个页面文件 6502 行 + 9 个组件 2023 行 + qmldir 17 行）；licenses/ 9 份；其余（n68.py 2519 行、app/main.py 184 行、tests 311 行）不变。
 - 59 项离线测试保持全通过；版本入口 1.99.0。
+
+## 27. v1.100 变更（2026-11-27）
+
+- 问题：v1.99 在用户真机仍复现白屏（librelions 拉到底立刻切 PyHuskarUI 白屏；PyHuskarUI 滚一点切 HuskarUI 同样），本轮彻底修复。
+- v1.99 根因修正：真实 Windows 窗口诊断发现 HusTextArea 内部结构是 T.ScrollView → contentItem 才是 QQuickFlickable；T.TextArea 的直接 parent 是 ScrollView，真正的 Flickable 不在 parent 链上，所以 resetTextScroll 沿 parent 链找 contentY 实际是空操作（offscreen 偶发 contentY=0 是内容高度变化自动 clamp 的假象）；且「滚动态换 text」在 Qt 渲染层不可靠，即使 contentY=0 旧实例仍可能保留白屏帧。
+- 修复方案（仅 SettingsPage，最小可靠）：每次切换条目用 Loader 销毁并重建 HusTextArea（切换 active=false → Qt.callLater active=true，新实例 text 绑定 pendingText），新实例天然 contentY=0、无 flick/滚动/渲染残留；同一条目重复调用跳过（保留用户滚动），不同条目即使文本相同也重建；打开弹窗首项同样重建。右键菜单/复制/全选改从当前 Loader.item.textArea 取；亮色白字/暗色默认/灰边框/左键框选/滚动/Esc 全部保留。
+- 真实 Windows 窗口验证（非 offscreen）：用户两个复现场景均从白屏变为正常显示（右侧文本像素 1058/1484，contentY=0、首行在顶部）；长→短、短→长、连续 0→8→2→5→1 切换均 PASS；右键菜单/复制/全选/主题颜色回归 PASS；tests 59、qmllint 0、selftest 通过、无设备 IO。
+- 说明：重建瞬间可能有短暂空白/一帧过渡，实测很快恢复；如仍有明显闪烁可再优化。
+- 规模：app/backend.py 3028 行（71 个 @Slot）；SettingsPage.qml 648 行；QML 9363 行（Main.qml 821 行 + 11 个页面文件 6502 行 + 9 个组件 2023 行 + qmldir 17 行）；licenses/ 9 份；其余（n68.py 2519 行、app/main.py 184 行、tests 311 行）不变。
+- 59 项离线测试保持全通过；版本入口 1.100.0。

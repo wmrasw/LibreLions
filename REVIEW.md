@@ -1,4 +1,4 @@
-> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.99 的修复状态见文末 §13。
+> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.100 的修复状态见文末 §13。
 
 # LibreLions 项目回顾与差距分析
 
@@ -214,7 +214,7 @@
 - 已完成官方式校准页：实时上报开关、开始/保存校准、键盘图实时按压深度（0xA0 调试帧，字段 keycode/ADC/行程/calibraCnt）；打开时按官方行为关背光，关闭时恢复。
 - 仍未处理：P0-3（GUI 可直接绑定 FN 0x08 长按恢复出厂，无确认）；P1 的 CLI 旧槽位释放、主线程 I/O、打包/CI、单实例锁等。
 
-## 13. 后续修复状态（截至 v1.99，2026-11-27）
+## 13. 后续修复状态（截至 v1.100，2026-11-27）
 
 | 原问题 | 当前状态 |
 |---|---|
@@ -225,8 +225,9 @@
 | P1 GUI 无单实例锁 | 已加 QLockFile 单实例锁；CLI/GUI/官方网页驱动并发仍靠文档约束 |
 | P1 restore 失败无自动回滚 | 已加 VID/PID 校验与失败自动回滚 pre-restore 快照 |
 | P1 qmldir 幽灵类型 | 已清理：components/qmldir 6 条 + pages/qmldir 11 条，与现有文件一致 |
-| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.99.0 |
-| 许可文本滚动后切换条目显示不全/空白 | 已修复（v1.99）：根因是 `scrollToBeginning()` 只复位 cursorPosition 未复位内部 ScrollView contentY，且文本相同时提前 return；修复为 shownEntryIndex 守卫 + resetTextScroll 沿 parent 链复位 contentY + showEntry 先复位后换文本、布局后 Qt.callLater 兜底 + applyCatalog 打开时 shownEntryIndex=-1；验证长→短/短→长/同长度/连续切换/重开后均从顶部展示 |
+| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.100.0 |
+| 许可文本滚动后切换条目白屏（v1.99 未彻底修复） | 已彻底修复（v1.100）：真实窗口诊断确认真实 Flickable 不在 parent 链（v1.99 的 contentY 复位为空操作）且滚动态换 text 渲染不可靠；改为每次切换条目用 Loader 销毁并重建 HusTextArea（新实例 contentY=0、无滚动/渲染残留），同条目跳过、不同条目即使文本相同也重建；真实窗口两个复现场景 PASS，右键菜单/复制/全选/主题颜色回归 PASS；重建瞬间可能有短暂空白/一帧过渡 |
+| 许可文本滚动后切换条目显示不全/空白 | 已修复（v1.99；真实 Windows 窗口仍复现，v1.100 改为重建查看器彻底修复）：根因是 `scrollToBeginning()` 只复位 cursorPosition 未复位内部 ScrollView contentY，且文本相同时提前 return；修复为 shownEntryIndex 守卫 + resetTextScroll 沿 parent 链复位 contentY + showEntry 先复位后换文本、布局后 Qt.callLater 兜底 + applyCatalog 打开时 shownEntryIndex=-1；验证长→短/短→长/同长度/连续切换/重开后均从顶部展示 |
 | 许可文本区选中文字/边框配色不统一 | 已微调（v1.98）：亮色选中文字 #ffffff（品牌主色选区上提高可读性）、暗色保持主题默认 #f3f3f3；边框始终为主题灰 `colorBorder`（亮 #26000000 / 暗 #26f3f3f3），hover/focus/选中不再变主色；选区底色、右键菜单、框选、滚动、Esc 不变 |
 | 许可窗口版权措辞不准确 / 文本区无复制入口 | 已修正（v1.97）：版权措辞改为「版权归各自的著作权人所有，详见其源码文件头部声明」（关于页/许可窗口/THIRD_PARTY_NOTICES）；许可列表 license 字段精简为三选项（选择说明只在正文合规块）；许可文本区新增 HusContextMenu 右键菜单（复制/全选，无选中复制置灰、已全选只显示复制） |
 | PySide6 三选一许可未说明 | 已补齐（v1.96）：核实 PySide6-Essentials/shiboken6 METADATA 为 LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only；关于页与许可窗口明确三选项及本项目选择（LGPL-3.0 动态链接）；窗口依次附 LGPL-3.0/GPL-3.0/GPL-2.0 全文；新增 licenses/GPL-2.0.txt（licenses 共 9 份）；THIRD_PARTY_NOTICES §1 同步 |
