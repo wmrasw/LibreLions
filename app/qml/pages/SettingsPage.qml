@@ -336,6 +336,14 @@ Item {
                                 wrapMode: Text.WordWrap
                             }
 
+                            HusText {
+                                Layout.fillWidth: true
+                                text: "本软件使用 Qt / PySide6（© The Qt Company Ltd. 及贡献者，LGPL-3.0，动态链接）。随包分发的 Qt/PySide6 共享库保持为独立可替换文件，可用接口兼容版本替换；完整许可证全文与源码获取方式见「开源许可声明」。"
+                                color: HusTheme.Primary.colorTextQuaternary
+                                font.pixelSize: 11
+                                wrapMode: Text.WordWrap
+                            }
+
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 10

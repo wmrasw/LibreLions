@@ -2938,7 +2938,21 @@ class Backend(QObject):
         dialog keeps working offline; a missing file degrades to a short hint.
         """
         project_version = QCoreApplication.applicationVersion() or "-"
-        qt_text = _license_text("licenses/LGPL-3.0.txt")
+        # LGPL-3.0 §4(a)(c)：执行期显示版权信息时需给出库的版权声明与许可证指引；
+        # 同时说明动态链接/可替换库机制（§4(d)(1)），便于分发时满足 LGPL 义务。
+        qt_text = (
+            "合规提示（LGPL-3.0 动态链接）\n"
+            "------------------------------------------------------------\n"
+            "本项目以动态链接方式使用 PySide6 / Qt for Python（LGPL-3.0）：\n"
+            "· 本软件使用了 Qt / PySide6 库，这些库及其使用受 GNU LGPL-3.0 约束。\n"
+            "· 随包分发的 Qt / PySide6 共享库为独立、可替换文件；你可以用接口兼容的修改版本替换它们。\n"
+            "· Qt / PySide6 的版权归 The Qt Company Ltd. 及贡献者所有\n"
+            "  （Copyright (C) The Qt Company Ltd. and other contributors）。\n"
+            "· 许可证全文：下方 LGPL-3.0 全文，以及其引用的 GPL-3.0 全文。\n"
+            "· Qt 许可说明与源码获取：https://www.qt.io/qt-licensing 、https://code.qt.io/\n\n"
+            "============================================================\n\n"
+        )
+        qt_text += _license_text("licenses/LGPL-3.0.txt")
         qt_text += (
             "\n\n" + "=" * 72 + "\n\n"
             "说明：GNU Lesser General Public License v3.0 引用 GNU General Public License v3.0，"

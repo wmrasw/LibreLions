@@ -18,11 +18,14 @@ LibreLions 代码以 **Apache License 2.0** 发布（见 `LICENSE`）。
 
 **合规要点（二进制分发时）**：
 
-1. 以动态链接方式使用 PySide6/Qt，保持库文件可替换；
-2. 分发包中附带 LGPLv3（及所引用的 GPLv3）许可证文本与本节声明；
-3. 使用可替换库文件的目录布局（例如 PyInstaller `--onedir`），不要用隐藏 Qt 库的单文件打包；
-4. 提供重新链接/替换 Qt 库所需的信息（本项目源码与构建脚本即为等效信息）；
-5. 若要静态链接 Qt，必须同时提供目标文件等安装信息，或改用 Qt 商业许可。
+1. 以动态链接方式使用 PySide6/Qt，保持库文件（.pyd/.dll）为独立、可替换文件；用户可以用接口兼容的修改版本替换；
+2. 分发包中附带 `LICENSE`、LGPLv3（及所引用的 GPLv3）许可证文本、本声明文件（`THIRD_PARTY_NOTICES.md`）与 `licenses/` 目录；
+3. 使用可替换库文件的目录布局（例如 PyInstaller `--onedir`），不要用隐藏 Qt 库的单文件（onefile）打包；
+4. 应用内需有醒目声明：本软件使用 Qt / PySide6，库及其使用受 LGPL-3.0 约束，并给出许可证与源码获取方式。当前在「软件设置 → 关于 LibreLions」（关于卡与「开源许可声明」窗口）中展示，含：
+   - The Qt Company Ltd. 及贡献者的版权声明；
+   - LGPL-3.0 与 GPL-3.0 全文；
+   - Qt 许可说明与源码获取链接：<https://www.qt.io/qt-licensing>、<https://code.qt.io/>；
+5. 不要添加限制用户修改/替换 Qt/PySide6 库或反向调试这些修改的条款；若要静态链接 Qt，必须同时提供目标文件等安装信息，或改用 Qt 商业许可。
 
 Qt 许可说明：<https://www.qt.io/qt-licensing>
 
