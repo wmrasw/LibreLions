@@ -10,6 +10,7 @@ import sys
 import time
 import uuid
 from contextlib import contextmanager
+from importlib import metadata
 
 from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, Property, QTimer, QUrl, Signal, Slot
 from loguru import logger
@@ -639,6 +640,34 @@ def _profile_meta(raw: dict, filename: str) -> dict:
         "created": str(meta.get("created_at") or ""),
         "updated": str(meta.get("updated_at") or ""),
     }
+
+
+def _repo_text(relative_path: str) -> str:
+    """Read a UTF-8 text file from the repository; '' when it cannot be read."""
+    try:
+        with open(os.path.join(ROOT, relative_path), encoding="utf-8") as fh:
+            return fh.read().strip()
+    except (OSError, UnicodeError):
+        return ""
+
+
+def _license_text(*relative_paths: str) -> str:
+    """Concatenate license files from the repository (offline, never raises)."""
+    parts = []
+    for relative_path in relative_paths:
+        body = _repo_text(relative_path)
+        parts.append(body or "（无法读取许可证文件 %s，请直接查看仓库中的该文件。）" % relative_path)
+    return ("\n\n" + "=" * 72 + "\n\n").join(parts)
+
+
+def _dist_version(*names: str) -> str:
+    """Installed package version from local metadata (no network), or '-'."""
+    for name in names:
+        try:
+            return metadata.version(name)
+        except Exception:  # noqa: BLE001
+            continue
+    return "-"
 
 
 class Backend(QObject):
@@ -2900,6 +2929,54 @@ class Backend(QObject):
             os.startfile(path)  # type: ignore[attr-defined]
         except Exception as exc:  # noqa: BLE001
             self._say("无法打开日志目录：%s" % exc)
+
+    @Slot(result="QVariantList")
+    def licenseCatalog(self) -> list:
+        """Read-only license catalog for the About page (never touches the device).
+
+        Every text is read from the repository (LICENSE / licenses/ / docs/) so the
+        dialog keeps working offline; a missing file degrades to a short hint.
+        """
+        project_version = QCoreApplication.applicationVersion() or "-"
+        qt_text = _license_text("licenses/LGPL-3.0.txt")
+        qt_text += (
+            "\n\n" + "=" * 72 + "\n\n"
+            "说明：GNU Lesser General Public License v3.0 引用 GNU General Public License v3.0，"
+            "以下为 GPL-3.0 全文（仓库文件 licenses/GPL-3.0.txt）。\n\n"
+            + "=" * 72 + "\n\n" + _license_text("licenses/GPL-3.0.txt")
+        )
+        specs = [
+            ("librelions", "LibreLions（本项目）", project_version, "Apache-2.0",
+             "https://github.com/wmrasw/LibreLions", "LICENSE"),
+            ("qt", "PySide6 / Qt for Python", _dist_version("PySide6-Essentials", "PySide6"),
+             "LGPL-3.0", "https://www.qt.io/qt-for-python", "licenses/LGPL-3.0.txt"),
+            ("pyhuskarui", "PyHuskarUI", _dist_version("pyhuskarui", "PyHuskarUI"),
+             "Apache-2.0", "https://github.com/mengps/PyHuskarUI",
+             "licenses/PyHuskarUI-Apache-2.0.txt"),
+            ("huskarui", "HuskarUI", "-", "MIT", "https://github.com/mengps/HuskarUI",
+             "licenses/HuskarUI-MIT.txt"),
+            ("loguru", "loguru", _dist_version("loguru"), "MIT",
+             "https://github.com/Delgan/loguru", "licenses/loguru-MIT.txt"),
+            ("colorama", "colorama", _dist_version("colorama"), "BSD-3-Clause",
+             "https://github.com/tartley/colorama", "licenses/colorama-BSD-3-Clause.txt"),
+            ("win32-setctime", "win32-setctime", _dist_version("win32-setctime"), "MIT",
+             "https://github.com/Delgan/win32-setctime", "licenses/win32-setctime-MIT.txt"),
+            ("python", "Python", "%d.%d.%d" % sys.version_info[:3], "PSF License",
+             "https://www.python.org/", "licenses/Python-PSF-LICENSE.txt"),
+            ("docs", "LibreLions 文档", "-", "CC BY 4.0",
+             "https://github.com/wmrasw/LibreLions", "docs/LICENSE-CC-BY-4.0.txt"),
+        ]
+        catalog = []
+        for identifier, name, version, license_name, url, relative_path in specs:
+            catalog.append({
+                "id": identifier,
+                "name": name,
+                "version": version or "-",
+                "license": license_name,
+                "url": url,
+                "text": qt_text if identifier == "qt" else _license_text(relative_path),
+            })
+        return catalog
 
     @Slot("QVariantList", int, int, int, result="QVariantMap")
     def setPerkeyMany(self, indices, r, g, b) -> dict:

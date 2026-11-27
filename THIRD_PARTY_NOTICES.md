@@ -5,6 +5,8 @@ LibreLions 代码以 **Apache License 2.0** 发布（见 `LICENSE`）。
 
 本项目为**非官方**第三方工具，与美加狮（Madlions）无关联，未分发其固件或官方网页驱动代码。
 
+应用内「软件设置 → 关于 LibreLions → 开源许可声明」窗口会完整展示以下第三方项目的许可证文本，文本直接读取本仓库 `LICENSE`、`licenses/` 与 `docs/` 下的文件，离线可用，与本文列出的文件一一对应。
+
 ---
 
 ## 1. PySide6 / Qt for Python — LGPL-3.0
@@ -39,15 +41,23 @@ Qt 许可说明：<https://www.qt.io/qt-licensing>
 - <https://github.com/Delgan/loguru>
 - 许可证：MIT（`licenses/loguru-MIT.txt`）
 
-## 5. win32-setctime — MIT
+## 5. colorama — BSD-3-Clause
+
+- 包：`colorama`（<https://github.com/tartley/colorama>）
+- 许可证：BSD 3-Clause "New" or "Revised" License（`licenses/colorama-BSD-3-Clause.txt`）
+- 用途：终端彩色输出（仅 Windows 平台的间接依赖）。
+
+## 6. win32-setctime — MIT
 
 - <https://pypi.org/project/win32-setctime/>
+- 许可证：MIT（`licenses/win32-setctime-MIT.txt`）
 
-## 6. Python 标准库 — PSF License
+## 7. Python 标准库 — PSF License
 
 - <https://docs.python.org/3/license.html>
+- 许可证：Python Software Foundation License（`licenses/Python-PSF-LICENSE.txt`）
 
-## 7. 字体
+## 8. 字体
 
 - 界面使用系统字体（Microsoft YaHei UI / Segoe UI），未捆绑字体文件。
 

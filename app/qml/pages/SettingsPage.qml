@@ -29,7 +29,7 @@ Item {
 
     Shortcut {
         sequence: "Escape"
-        enabled: root.visible
+        enabled: root.visible && !licenseDialog.visible
         onActivated: root.closeRequested()
     }
 
@@ -321,7 +321,7 @@ Item {
                                         font.pixelSize: 12
                                     }
                                     HusText {
-                                        text: "Apache-2.0"
+                                        text: "项目许可证：Apache License 2.0"
                                         color: HusTheme.Primary.colorTextTertiary
                                         font.pixelSize: 12
                                     }
@@ -351,11 +351,183 @@ Item {
                                     text: "查看日志"
                                     onClicked: backend.openLogFolder()
                                 }
+                                HusButton {
+                                    objectName: "licenseNoticeButton"
+                                    focusPolicy: Qt.NoFocus
+                                    sizeHint: "small"
+                                    text: "开源许可声明"
+                                    onClicked: licenseDialog.open()
+                                }
                                 Item { Layout.fillWidth: true }
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+
+    LModal {
+        id: licenseDialog
+        objectName: "licenseDialog"
+        tone: "info"
+        title: "开源许可声明"
+        description: "LibreLions 使用了以下第三方开源项目，选择左侧条目可查看完整许可证文本。"
+        confirmText: "关闭"
+        cancelText: ""
+        width: 940
+        implicitWidth: 940
+        onConfirm: close()
+
+        // 打开时从 backend 读取（只读仓库文本，离线可用），并默认选中第一项。
+        property var catalog: []
+        property int selectedIndex: -1
+        onAboutToShow: catalog = backend.licenseCatalog()
+
+        bodyDelegate: RowLayout {
+            id: licenseBody
+            width: 880
+            height: 520
+            implicitHeight: 520
+            spacing: 12
+
+            function applyCatalog() {
+                var items = licenseDialog.catalog || [];
+                licenseModel.clear();
+                for (var i = 0; i < items.length; ++i) {
+                    var entry = items[i];
+                    licenseModel.append({
+                        "projectId": String(entry.id || ""),
+                        "name": String(entry.name || ""),
+                        "version": String(entry.version || ""),
+                        "license": String(entry.license || ""),
+                        "url": String(entry.url || ""),
+                        "text": String(entry.text || "")
+                    });
+                }
+                var target = items.length > 0 ? 0 : -1;
+                licenseDialog.selectedIndex = target;
+                licenseList.currentIndex = target;
+                licenseBody.showEntry(target);
+            }
+
+            function showEntry(index) {
+                if (index < 0 || index >= licenseModel.count) {
+                    licenseTextArea.text = "";
+                    return;
+                }
+                var body = String(licenseModel.get(index).text || "");
+                if (licenseTextArea.text === body)
+                    return;
+                // 先清空再赋值，让右侧文本区域切条目时回到顶部。
+                licenseTextArea.text = "";
+                licenseTextArea.text = body;
+                licenseTextArea.scrollToBeginning();
+            }
+
+            Connections {
+                target: licenseDialog
+                function onCatalogChanged() { licenseBody.applyCatalog(); }
+                function onSelectedIndexChanged() {
+                    licenseBody.showEntry(licenseDialog.selectedIndex);
+                }
+            }
+
+            Rectangle {
+                Layout.preferredWidth: 240
+                Layout.fillHeight: true
+                radius: 8
+                color: HusTheme.Primary.colorFillQuaternary
+
+                ListView {
+                    id: licenseList
+                    objectName: "licenseList"
+                    anchors.fill: parent
+                    anchors.margins: 6
+                    clip: true
+                    spacing: 2
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {}
+                    model: ListModel { id: licenseModel }
+                    onCurrentIndexChanged: {
+                        if (currentIndex >= 0 && currentIndex !== licenseDialog.selectedIndex)
+                            licenseDialog.selectedIndex = currentIndex;
+                    }
+
+                    delegate: Rectangle {
+                        id: licenseRow
+                        required property int index
+                        required property string name
+                        required property string license
+
+                        width: ListView.view.width
+                        height: 54
+                        radius: 6
+                        color: licenseList.currentIndex === index
+                               ? HusTheme.Primary.colorFillSecondary
+                               : (licenseRowHover.hovered ? HusTheme.Primary.colorFillTertiary : "transparent")
+
+                        HoverHandler {
+                            id: licenseRowHover
+                            cursorShape: Qt.PointingHandCursor
+                        }
+
+                        Rectangle {
+                            visible: licenseList.currentIndex === index
+                            width: 3
+                            height: 18
+                            radius: 2
+                            anchors.left: parent.left
+                            anchors.leftMargin: 5
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: HusTheme.Primary.colorPrimary
+                        }
+
+                        Column {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 18
+                            anchors.right: parent.right
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 3
+
+                            HusText {
+                                width: parent.width
+                                text: licenseRow.name
+                                font.pixelSize: 13
+                                color: HusTheme.Primary.colorTextPrimary
+                                elide: Text.ElideRight
+                            }
+
+                            HusText {
+                                width: parent.width
+                                text: licenseRow.license
+                                font.pixelSize: 11
+                                color: HusTheme.Primary.colorTextTertiary
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: licenseList.currentIndex = licenseRow.index
+                        }
+                    }
+                }
+            }
+
+            HusTextArea {
+                id: licenseTextArea
+                objectName: "licenseTextArea"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                readOnly: true
+                textFormat: TextEdit.PlainText
+                font.family: "Consolas"
+                font.pixelSize: 12
+
+                Component.onCompleted: licenseTextArea.textArea.wrapMode = TextEdit.Wrap
             }
         }
     }
