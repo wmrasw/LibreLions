@@ -1,6 +1,6 @@
-# LibreLions / NANO68 项目审计（v1.108.1）
+# LibreLions / NANO68 项目审计（v1.108.2）
 
-审计日期：2026-11-25（v1.80），2026-11-27 同步到 v1.108.1
+审计日期：2026-11-25（v1.80），2026-11-27 同步到 v1.108.2
 设备：Madlions NANO68，VID:PID 373B:1064，固件 1.10（build Apr  7 2025,18:22:58）
 基线：**2026-11-27 按用户授权执行恢复出厂设置（0xEE）后已建立新基准** `backups/BASELINE-FACTORY.json`（时间戳副本 `BASELINE-FACTORY-20261127.json` / `FULL-BACKUP7-20261127-202903.json`），配置指纹 `e548b78f3bc5723765c9504beacbb196e1569dd4bc03a505f0b4bd240e1eb08f`；两次独立 dump 逐块一致，MT/TGL/DKS 孤儿槽位为 0。校准数据不在此备份内；复位后校准状态未验证（0xAA 不可读，`cal status` 需按键采样）。复位前历史基线 FULL-BACKUP6 及孤儿槽位清理记录见 HANDOFF §5。
 
@@ -33,7 +33,7 @@
 | n68.py | 2557 行，Python 标准库；29 个 CLI 子命令（CMD 表 27 项） |
 | app/backend.py | 3066 行，72 个 @Slot / 15 个 Signal / 7 个 @Property |
 | app/main.py | 184 行（入口、单实例锁、--selftest / --shots） |
-| QML | 9890 行：设备选择页 + 7 个主导航页（灯效/行程含子页）+ 设置层 + 键盘测试覆盖层；11 个页面文件 6871 行 + 11 个组件 2138 行 + Main.qml 862 行 + qmldir 19 行 |
+| QML | 9891 行：设备选择页 + 7 个主导航页（灯效/行程含子页）+ 设置层 + 键盘测试覆盖层；11 个页面文件 6872 行 + 11 个组件 2138 行 + Main.qml 862 行 + qmldir 19 行 |
 | 离线测试 | tests/run_tests.py 311 行，59 项 check |
 | GUI | PySide6 6.11+（实测 6.12）+ PyHuskarUI 0.7 |
 
@@ -382,9 +382,17 @@
 
 ## 36. v1.108.1 变更（2026-11-27）
 
-- 卡片：背景从灰底 colorFillQuaternary 改为普通卡片色（亮色 #ffffff、暗色 colorBgContainer），保留细边框；主标题从「危险操作」/主题红改为「恢复出厂」、正常标题色 colorTextPrimary；说明文案改为「恢复出厂会清空键盘全部配置…并清除校准数据；操作不可撤销。执行前会自动保存一份完整配置备份到本机。」
+- 卡片：背景从灰底 colorFillQuaternary 改为普通卡片色（亮色 #ffffff、暗色 colorBgContainer），保留细边框；主标题从「危险操作」/主题红改为「恢复出厂」、正常标题色 colorTextPrimary；说明文案改为「恢复出厂会清空键盘全部配置…并清除校准数据；操作不可撤销。执行前会自动保存一份完整配置备份到本机。」（v1.108.2 起卡片改透明背景、按钮改小号全称「恢复出厂设置」，见 §37）
 - 强调色固定红：恢复出厂按钮、两个确认弹窗的图标和确认按钮都用固定 #E5484D（hover #F06A6A / active #C93C42，白字），不跟随主题强调色。
 - 两步确认：点卡片按钮先弹「恢复出厂设置」说明弹窗（红色「继续」/「取消」）；点继续再弹第二个弹窗，标题「二次确认」，说明「清空之后，校准数据不可从备份中应用，是否真的要恢复出厂？」，按钮为红色「确认恢复」/「取消」；只有第二步确认才调用 backend.factoryReset。
 - 验证：qmllint ConfigPage 0 syntax、tests 59 PASS、offscreen selftest 通过；临时 QML harness 实际打开页面并点按钮验证：卡片白色、按钮/图标/确认按钮均为 #E5484D、第一弹窗出现、继续后第二弹窗标题/文案正确；无设备 IO。
 - 规模：ConfigPage.qml 680 行；QML 9890 行（Main.qml 862 行 + 11 个页面文件 6871 行 + 11 个组件 2138 行 + qmldir 19 行）；其余（n68.py 2557 行、app/backend.py 3066 行、app/main.py 184 行、tests 311 行）不变。
 - 59 项离线测试保持全通过；版本入口 1.108.1。
+
+## 37. v1.108.2 变更（2026-11-27）
+
+- 卡片背景由普通卡片色改成 transparent（保留 colorBorder 细边框）。
+- 卡片按钮改 sizeHint: "small"，按钮文案改为全称「恢复出厂设置」（原来短文案「恢复出厂」）；红色固定强调不变。
+- 其余两步确认/弹窗/红色强调逻辑不变；验证：qmllint ConfigPage 0 syntax、tests 59 PASS、offscreen selftest 通过。
+- 规模：ConfigPage.qml 681 行；QML 9891 行（Main.qml 862 行 + 11 个页面文件 6872 行 + 11 个组件 2138 行 + qmldir 19 行）；其余（n68.py 2557 行、app/backend.py 3066 行、app/main.py 184 行、tests 311 行）不变。
+- 59 项离线测试保持全通过；版本入口 1.108.2。

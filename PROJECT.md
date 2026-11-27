@@ -1,6 +1,6 @@
 # LibreLions — NANO68 控制中心
 
-> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.108.1（2026-11-27）** 的架构与现状。
+> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.108.2（2026-11-27）** 的架构与现状。
 
 Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软件，包含命令行 `n68.py` 与 PySide6 + QML 图形界面 `app/`。协议由官方网页驱动逆向并实机验证，完全离线运行、不需要管理员权限。本项目为非官方工具，与 Madlions（美加狮）无关联。
 
@@ -17,7 +17,7 @@ Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软
 
 ```text
 nano68/
-├─ app/                     # PySide6 + QML 图形界面（QML 共 9890 行）
+├─ app/                     # PySide6 + QML 图形界面（QML 共 9891 行）
 │  ├─ main.py               # 入口（184 行）：QGuiApplication + HuskarUI 主题 + 引擎（--selftest / --shots）、单实例锁、日志
 │  ├─ backend.py            # QObject 桥接：QML <-> n68.py（3066 行，72 个 @Slot / 15 个 Signal / 7 个 @Property；v1.108 新增 factoryReset）
 │  ├─ theme_bridge.py       # 强调色桥接与持久化（v1.104 新增 default 模式 #722ED1；setAccentMode 允许 default/system/custom）
@@ -25,7 +25,7 @@ nano68/
 │  ├─ layout.json           # 68 键物理布局
 │  └─ qml/
 │     ├─ Main.qml           # HusWindow（无边框标题栏）+ HusMenu 侧边栏 + 页面栈 + 设置层/键盘测试覆盖层 + 未保存拦截 + 外观应用遮罩（862 行）
-│     ├─ pages/             # 11 个页面文件，共 6871 行（7 主导航页 + 2 子页 + 设置页 + 键盘测试页）
+│     ├─ pages/             # 11 个页面文件，共 6872 行（7 主导航页 + 2 子页 + 设置页 + 键盘测试页）
 │     └─ components/        # 11 个组件文件，共 2138 行（键盘图、设备页、LModal 统一弹窗、BusyOverlay 全窗遮罩（含「应用中…」无转圈模式）、LSelect、LSegmented、LColorPicker committed 信号等）
 ├─ n68.py                   # 驱动核心 + CLI（2557 行，仅标准库；含 clean-orphans / factory-reset 等维护子命令）
 ├─ run_app.py / start.bat   # 图形界面启动
@@ -70,7 +70,7 @@ NANO68 键盘
   4. **高级键**：键盘图选键，图形化编辑 MT / DKS / TGL / RS / OKS / SOCD / 宏绑定，槽位占用显示与解除；写入失败自动回滚；检测到无 keymap 引用的孤儿槽位时显示 warning +「清理」按钮（确认后调用 backend.cleanOrphanSlots()，无孤儿时隐藏）。DKS 区间 1-4 格保留浅灰底（`colorFillQuaternary`）但无常驻边框（`border.width=0`），选中/拖选显示主色块 + 白色数字。
   5. **宏**：M1-M10 步骤编辑（按下/抬起、按键、延迟），支持键盘录制、增删/上下移动/保存/清空与回读校验。每次进入先把选中槽位重置为 M1，再静默重读设备（`readMacrosQuiet()`，不闪加载遮罩）并重置选中宏步骤；显式「重新读取」仍走普通 readMacros() 并显示加载提示；有未保存修改时离开或切换宏槽位会弹「配置未保存」对话框。v1.106：拖拽命中层固定在列表视口左侧（不随 delegate 回收，最小窗口可稳定拖拽）；拖拽后 `positionViewAtIndex(..., Center)` 定位到插入点；「清空列表」只清当前编辑列表并标脏不写设备（toast「已清空编辑列表（未写入设备），点「保存宏」后生效」），保存时才写。
   6. **校准**：官方流程校准页（实时上报开关、开始/保存、键盘图实时按压深度）。
-  7. **配置**：本地配置档管理与整机备份/还原；底部「恢复出厂」卡片（普通卡片底色、正常标题色）——仅设备连接时可用；强调色固定红 #E5484D（hover #F06A6A / active #C93C42，白字，不跟随主题）；点击为两步确认：第一步「恢复出厂设置」说明弹窗（红色「继续」/「取消」），第二步「二次确认」提示校准数据不可从备份应用（红色「确认恢复」/「取消」），只有第二步确认才调用 backend.factoryReset()（先备份再发送 0xEE、等待设备恢复并刷新状态）。
+  7. **配置**：本地配置档管理与整机备份/还原；底部「恢复出厂」卡片（透明背景 + colorBorder 细边框、正常标题色；按钮为小号全称「恢复出厂设置」）——仅设备连接时可用；强调色固定红 #E5484D（hover #F06A6A / active #C93C42，白字，不跟随主题）；点击为两步确认：第一步「恢复出厂设置」说明弹窗（红色「继续」/「取消」），第二步「二次确认」提示校准数据不可从备份应用（红色「确认恢复」/「取消」），只有第二步确认才调用 backend.factoryReset()（先备份再发送 0xEE、等待设备恢复并刷新状态）。
 - **未保存保护（v1.89，灯效/宏）**：离开前拦截并记录目标（侧栏页、标题栏首页/设备页、灯效「自定义键灯」子页、面包屑返回、宏槽位切换），三按钮「留在此页」「放弃并离开」「保存并离开」（保存为主色）；保存并离开调用 savePending（灯效 backend.applyLight / 宏 backend.writeMacro），成功才跳转，失败留在当前页；点当前页/同宏槽位、设备断开回首页不弹窗；显式「重新读取/刷新」按钮仍是直接重置语义。v1.90 起宏页进入自动重读为静默读取（不闪遮罩）。
 - **设置全屏层（不占侧栏）**：界面设置（主题/配色为两个 LSegmented 分段选择器：主题 3 段宽 330、配色 3 段宽 330（默认紫/跟随系统/自定义），均 `block:true` 等宽铺满；轨道 colorFillSecondary 灰色、选中胶囊 colorPrimary 且文字白色；默认紫=#722ED1 并持久化 `accentMode="default"`；右侧 LColorPicker 仅自定义可用且改为关闭后 `committed` 提交一次；主题/配色切换走 Main `applyAppearance()`：全窗「应用中…」无转圈遮罩先绘制 30ms 再重算，40ms 后关闭；语言 HusSelect 保留且 `clearEnabled:false`）与关于；每次打开都回到「界面设置」。主题/强调色持久化到 `%LOCALAPPDATA%\LibreLions\ui-settings.json`，主题默认深色。
   - 关于页：版权卡显示「项目许可证：Apache License 2.0」；「开源许可声明」按钮打开独立 LModal（info tone、约 940 宽、左侧 9 个第三方项目列表 + 右侧只读等宽许可证全文、可滚动、单按钮「关闭」）；文本来自 backend 只读 Slot `licenseCatalog()`（读仓库 LICENSE/licenses/docs 文件，无设备 IO，缺失文件给提示不抛错）。关于卡另有醒目三选一许可声明：PySide6 / shiboken6 提供 LGPL-3.0、GPL-2.0、GPL-3.0 三种开源许可选项（另可商业许可），本项目选择 LGPL-3.0 并按动态链接使用；Qt 库按 LGPL-3.0 使用，共享库独立可替换。许可窗口 Qt/PySide6 条目正文前有「合规提示（PySide6 三选一许可；本项目选择 LGPL-3.0 动态链接）」块（列出三种选项与选择、著作权人说明、可替换库、qt.io/code.qt.io 链接，并依次附 LGPL-3.0、GPL-3.0、GPL-2.0 全文）；右侧文本区支持右键菜单（PyHuskarUI HusContextMenu，「复制 / 全选」）。v1.98 起许可文本区选中文字亮色为 #ffffff、暗色为主题默认 #f3f3f3，边框始终为对应主题灰色（`colorBorder`），hover/focus/选中不再变主色；v1.99 尝试切换条目时复位滚动（真实窗口仍复现白屏）；v1.100 改为每次切换条目用 Loader 销毁并重建 HusTextArea（新实例天然 contentY=0、无滚动/渲染残留，同条目跳过、不同条目即使文本相同也重建；右键菜单改从当前 Loader.item.textArea 取），彻底修复滚动后切换条目白屏；v1.101 重建期间显示无边框/无背景「加载中…」占位（至少 80ms），新查看器 160ms OutCubic 淡入（关闭动画直接显示），快速连续切换用代次校验丢弃旧 Timer，占位+淡入总过渡约 0.24–0.34s。
