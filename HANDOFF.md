@@ -1,14 +1,14 @@
 # LibreLions 交接说明（HANDOFF）
 
-> 当前版本：**v1.108**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.108，审计/路线见 AUDIT.md / ROADMAP.md。
+> 当前版本：**v1.108.1**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.108.1，审计/路线见 AUDIT.md / ROADMAP.md。
 
 ## 1. 项目与运行
 
 - 项目：Madlions NANO68（USB `373B:1064`，固件 1.10）的第三方离线本地驱动。
 - 代码：Python 3.10+ / PySide6 / PyHuskarUI QML / `n68.py` HID 核心。
 - 启动：`python run_app.py` 或 `start.bat`。
-- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.108.0")`；离线测试 59 项。
-- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.108（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.108 的修复状态）。
+- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.108.1")`；离线测试 59 项。
+- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.108.1（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.108.1 的修复状态）。
 
 ### v1.81 改动（2026-11-26，历史）
 
@@ -246,13 +246,21 @@
 - 无设备 IO；无其他行为变化。
 - 59 项离线测试保持全通过；版本入口 1.107.0。
 
-### 本轮 v1.108 改动（2026-11-27）
+### v1.108 改动（2026-11-27，历史）
 
 - 协议来源：官方 webdriver bundle 中 FactoryDataReset 命令 = 0xEE，空 payload；已用 n68 帧格式验证 `55 EE 00 00 ...`（checksum 正确），无需 USB 抓包（本机无 USBPcap/Wireshark，官方 bundle 已足够）。
-- 实现：CLI `python n68.py factory-reset` 默认 dry-run，`--apply` 会先读取完整配置并保存 pre-restore 备份、再发送 0xEE；backend 新增 `factoryReset` slot（先备份、再发送、等待设备恢复、刷新状态，返回 saved 路径）；GUI 配置页底部新增「危险操作」卡片（红色标题），「恢复出厂设置」按钮只在设备连接时可用，点击弹 danger LModal 二次确认（说明会清空全部配置、可能清除校准数据、不可撤销、执行前自动备份）。
+- 实现：CLI `python n68.py factory-reset` 默认 dry-run，`--apply` 会先读取完整配置并保存 pre-restore 备份、再发送 0xEE；backend 新增 `factoryReset` slot（先备份、再发送、等待设备恢复、刷新状态，返回 saved 路径）；GUI 配置页底部新增「危险操作」卡片（红色标题），「恢复出厂设置」按钮只在设备连接时可用，点击弹 danger LModal 二次确认（说明会清空全部配置、可能清除校准数据、不可撤销、执行前自动备份）。（v1.108.1 起改为普通卡片、正常标题、固定红色强调与两步确认，见下）
 - 真机验证（用户明确授权发送一次）：设备回复 `aa ee ...`；复位后 func（灯效等）与 travel 块、macro 块被重置，info 仍正常；复位前 `cal status` 显示 19 个键 calibrated；复位后 `cal_get` 无回复（固件 0xAA 本就不支持读取），而 `cal status` 的 debug reports 只在按键时产生，本次采样未按键，**不能据此判断校准是否被清除**；校准状态未验证；配置可备份还原，但校准数据不可读不可备份。
 - 复位前完整备份：`backups/FACTORY-TEST-before-20261127-202317.json`，以及设备端 pre-restore 备份 `%LOCALAPPDATA%/LibreLions/pre-restore/pre-restore-*.json`；当前设备处于出厂默认状态，待用户决定是否恢复配置/重新校准。
 - 代码尚未提交（等文档同步后由 lead 提交）；59 项离线测试保持全通过；版本入口 1.108.0。
+
+### 本轮 v1.108.1 改动（2026-11-27）
+
+- 卡片：背景从灰底 colorFillQuaternary 改为普通卡片色（亮色 #ffffff、暗色 colorBgContainer），保留细边框；主标题从「危险操作」/主题红改为「恢复出厂」、正常标题色 colorTextPrimary；说明文案改为「恢复出厂会清空键盘全部配置…并清除校准数据；操作不可撤销。执行前会自动保存一份完整配置备份到本机。」
+- 强调色固定红：恢复出厂按钮、两个确认弹窗的图标和确认按钮都用固定 #E5484D（hover #F06A6A / active #C93C42，白字），不跟随主题强调色。
+- 两步确认：点卡片按钮先弹「恢复出厂设置」说明弹窗（红色「继续」/「取消」）；点继续再弹第二个弹窗，标题「二次确认」，说明「清空之后，校准数据不可从备份中应用，是否真的要恢复出厂？」，按钮为红色「确认恢复」/「取消」；只有第二步确认才调用 backend.factoryReset。
+- 验证：qmllint ConfigPage 0 syntax、tests 59 PASS、offscreen selftest 通过；临时 QML harness 实际打开页面并点按钮验证：卡片白色、按钮/图标/确认按钮均为 #E5484D、第一弹窗出现、继续后第二弹窗标题/文案正确；无设备 IO。
+- 规模：ConfigPage.qml 680 行、QML 9890 行；59 项离线测试保持全通过；版本入口 1.108.1。
 
 ## 2. 当前 UI 结构/约定
 
@@ -286,7 +294,7 @@
 - HusSegmented/LSegmented 用法（v1.102 起；v1.103 配色统一；v1.104 配色改 3 段）：用于 2-3 段互斥选择（主题 3 段宽 330、配色 3 段宽 330：默认紫/跟随系统/自定义），`block:true` 让每段等宽铺满；currentIndex 与外部状态双向同步时用 onXxxChanged 命令式回写，仅用户点击且值变化时保存一次。v1.103 起设置页改用 `components/LSegmented.qml`：轨道 colorFillSecondary、选中胶囊 colorPrimary、文字白色。
 - 取色器与主题应用（v1.104）：LColorPicker 拖动只更新面板，`committed(color)` 仅在 popup 关闭时发出，SettingsPage 用 committed 调 `setCustomAccent` 一次；切换主题/配色统一走 Main `applyAppearance(action)`（BusyOverlay `showSpinner=false`、`textOverride="应用中…"`，30ms 后执行主题重算、40ms 后关闭）；标题栏主题按钮同样走该路径，初始加载仍保留转圈。
 - 宏页拖拽与清空（v1.106）：拖拽命中层固定在 `stepList` 视口左侧拖动列（`macroStepDragHandle`，不随 delegate 回收），按 `contentY + mouse.y`（行高 44）计算行号，修复最小窗口自动滚动时拖拽中断；`finishStepDrag` 记录插入下标，model 更新/`forceLayout` 后用 `positionViewAtIndex(index, ListView.Center)` 定位到插入点；「清空列表」只清空当前编辑列表并 `refreshDirty`、不写设备（toast「已清空编辑列表（未写入设备），点「保存宏」后生效」），保存宏时才真正写设备。
-- 危险操作/恢复出厂（v1.108）：配置页「危险操作」卡片仅设备连接时可用；点击「恢复出厂设置」弹 danger LModal 二次确认（说明会清空全部配置、可能清除校准数据、不可撤销、执行前自动备份）；确认后 `dismissForWork` + `Qt.callLater` 调 `backend.factoryReset()`（备份→发送 0xEE→等待设备恢复→刷新，返回 saved）。CLI `factory-reset` 默认 dry-run，`--apply` 才发送且先自动备份。
+- 危险操作/恢复出厂（v1.108 起；v1.108.1 调整 UI）：配置页「恢复出厂」卡片（普通卡片底色、正常标题色）仅设备连接时可用；强调色固定 #E5484D（hover #F06A6A / active #C93C42，白字，不跟随主题）；两步确认——第一步「恢复出厂设置」说明弹窗（红色「继续」/「取消」），第二步「二次确认」提示「校准数据不可从备份中应用」（红色「确认恢复」/「取消」），仅第二步确认后 `dismissForWork` + `Qt.callLater` 调 `backend.factoryReset()`（备份→发送 0xEE→等待设备恢复→刷新，返回 saved）。CLI `factory-reset` 默认 dry-run，`--apply` 才发送且先自动备份。
 - 忙碌遮罩（v1.93 起；v1.105 修正转圈范围）：BusyOverlay 使用 Overlay 层 Popup 覆盖整个窗口（含自绘标题栏），忙碌期间拦截标题栏/窗口按钮的 QML 点击，初始加载（forceVisible）同样覆盖整窗；颜色/旋转图标/文案不变。转圈规则：只有主题/配色「应用中…」遮罩无转圈，设备读写等常规忙碌与初始加载均保留转圈（`showSpinner = !applyingAppearance || initialLoading`）。已知限制：HusWindow 原生 WM_NCHITTEST 使标题栏空白处仍可拖动窗口（QML 拦不到原生命中），按钮点击已被拦截。
 - 动画约定：
   - 配置页内部换页：页面区域淡入 + 上浮（180/220ms）。
@@ -322,7 +330,7 @@
 - `app/qml/pages/TestPage.qml`：键盘测试页（923 行；固定物理布局（backend.testLayout()，无设备也可用、@FN 显示 FN）、本地按键事件捕获、按下缩放/回弹、三态与「统计」（APM 3 秒/清空）、重进清空、三行提示、面包屑/标题栏首页按钮关闭（Esc 计入按键统计），无设备通信）。
 - `app/qml/components/KeyboardView.qml`：键盘图组件（426 行）；v1.84 新增可选 `testPressed` / `testTested` 三态参数与按下缩放/回弹动画，其它页面不受影响。
 - `app/qml/pages/AdvancedPage.qml`：高级键编辑（1190 行）；v1.83 起含孤儿槽位检测 warning 与「清理」入口（确认后调 `backend.cleanOrphanSlots()`）；v1.102 起表单下拉用 `syncFormSelects()` 在切换按键时命令式回写。
-- `app/qml/pages/ConfigPage.qml`：本地配置、导入/导出（含导出文件名预填）（599 行）；v1.108 底部新增「危险操作」卡片（恢复出厂设置按钮 + danger 二次确认）。
+- `app/qml/pages/ConfigPage.qml`：本地配置、导入/导出（含导出文件名预填）（680 行）；v1.108 底部新增恢复出厂卡片与确认弹窗，v1.108.1 起为普通卡片底色/正常标题「恢复出厂」、固定红 #E5484D 强调、两步确认（「恢复出厂设置」→「二次确认」）。
 - `app/qml/components/LColorPicker.qml`：HusColorPicker 包装（94 行）；禁用时变灰；v1.104 新增 `committed(color)` 信号（仅 popup 关闭时发出），供主题重算延后提交。
 - `app/qml/components/BusyOverlay.qml`：全局忙碌遮罩（117 行）；v1.93 起改为 Overlay 层 `T.Popup`，覆盖整个窗口（含自绘标题栏）并拦截 QML 点击，行为/颜色/文案不变；v1.104 新增 `showSpinner`（false 时显示无转圈小卡片，高度 96）；v1.105 由 Main 绑定为 `!applyingAppearance || initialLoading`（仅应用中遮罩无转圈）。
 - `app/qml/components/LSelect.qml`：清除命中区加大版 HusSelect（43 行；右侧透明命中层，整行高、宽约 30px/按控件宽自适应，仅悬停有值时生效，点击等价 currentIndex=-1 + clickClear）。
@@ -376,7 +384,7 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
 5. 设置页截图可纳入 `--shots` 或单独生成脚本（键盘测试页已纳入 --shots）。
 6. 键盘测试页可扩展：记录按键历史、测试结果导出（当前只有实时统计，关闭页面即清空）。
 7. 语言目前只有简体中文；若要英文需补 i18n。
-8. 发布前检查：版本已统一 v1.108；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；分发包携带 `LICENSE`、`licenses/`（含 LGPL-3.0/GPL-3.0/GPL-2.0 全文）、`THIRD_PARTY_NOTICES.md`；二进制分发用 PyInstaller `--onedir`（不要 onefile 隐藏 Qt）；应用内关于页/「开源许可声明」窗口的 LGPL-3.0 声明可见（版权、许可证全文、源码获取方式），不得添加限制替换 Qt 库/反向调试的条款。
+8. 发布前检查：版本已统一 v1.108.1；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；分发包携带 `LICENSE`、`licenses/`（含 LGPL-3.0/GPL-3.0/GPL-2.0 全文）、`THIRD_PARTY_NOTICES.md`；二进制分发用 PyInstaller `--onedir`（不要 onefile 隐藏 Qt）；应用内关于页/「开源许可声明」窗口的 LGPL-3.0 声明可见（版权、许可证全文、源码获取方式），不得添加限制替换 Qt 库/反向调试的条款。
 
 ## 7. 新对话开场建议
 
