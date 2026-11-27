@@ -1,6 +1,6 @@
-# LibreLions / NANO68 项目审计（v1.90）
+# LibreLions / NANO68 项目审计（v1.91）
 
-审计日期：2026-11-25（v1.80），2026-11-27 同步到 v1.90
+审计日期：2026-11-25（v1.80），2026-11-27 同步到 v1.91
 设备：Madlions NANO68，VID:PID 373B:1064，固件 1.10（build Apr  7 2025,18:22:58）
 基线：func / travel / 4 层键位 / 宏 / 逐键 RGB / 高级键槽位均与 FULL-BACKUP6.json 一致（v1.80 审计时）；2026-11-26 已清理历史 MT/TGL 孤儿槽位，当前设备与基线完全一致，详见 HANDOFF §5 与本文 §8
 
@@ -33,7 +33,7 @@
 | n68.py | 2519 行，Python 标准库；28 个 CLI 子命令（CMD 表 27 项） |
 | app/backend.py | 2926 行，70 个 @Slot / 15 个 Signal / 7 个 @Property |
 | app/main.py | 184 行（入口、单实例锁、--selftest / --shots） |
-| QML | 8843 行：设备选择页 + 7 个主导航页（灯效/行程含子页）+ 设置层 + 键盘测试覆盖层；11 个页面文件 6183 行 + 8 个组件 1783 行 + Main.qml 861 行 + qmldir 16 行 |
+| QML | 8989 行：设备选择页 + 7 个主导航页（灯效/行程含子页）+ 设置层 + 键盘测试覆盖层；11 个页面文件 6193 行 + 9 个组件 1961 行 + Main.qml 818 行 + qmldir 17 行 |
 | 离线测试 | tests/run_tests.py 311 行，59 项 check |
 | GUI | PySide6 6.11+（实测 6.12）+ PyHuskarUI 0.7 |
 
@@ -107,7 +107,7 @@
 
 ## 7. 结论
 
-单机日常配置已经可用，数据写入有回读保护；v1.82 补上高级键事务化回滚、孤儿槽位工具、dump schema 与配置档原子写后，数据安全一项明显改善；v1.83 补上键盘测试页与孤儿清理 GUI 入口，ROADMAP 的 P1-3/P1-8 均已关闭；v1.84 将键盘测试页重构为本地按键事件实现（放弃 0xA0 实时上报方案，不再产生设备 I/O）；v1.85 又对测试页做固定布局/无设备可用/统计与文案细节调整；v1.86 调整测试页入口位置、重进清空、提示文案与标题排版；v1.87 修复数字键改键 token 被当作十进制键码的 bug（裸数字 0-9 → KC_0..KC_9，55→59 项离线测试）；v1.89 为灯效/宏页加入未保存修改保护（进入重置、离开拦截、保存并离开）；v1.90 将宏页进入重读改为静默读取（不闪全屏加载遮罩，显式重新读取仍显示加载）。下一阶段重点不是继续堆功能，而是**主题回归、HID 线程化评估与工程化**（打包暂缓）。详细排期见 [ROADMAP.md](ROADMAP.md)。
+单机日常配置已经可用，数据写入有回读保护；v1.82 补上高级键事务化回滚、孤儿槽位工具、dump schema 与配置档原子写后，数据安全一项明显改善；v1.83 补上键盘测试页与孤儿清理 GUI 入口，ROADMAP 的 P1-3/P1-8 均已关闭；v1.84 将键盘测试页重构为本地按键事件实现（放弃 0xA0 实时上报方案，不再产生设备 I/O）；v1.85 又对测试页做固定布局/无设备可用/统计与文案细节调整；v1.86 调整测试页入口位置、重进清空、提示文案与标题排版；v1.87 修复数字键改键 token 被当作十进制键码的 bug（裸数字 0-9 → KC_0..KC_9，55→59 项离线测试）；v1.89 为灯效/宏页加入未保存修改保护（进入重置、离开拦截、保存并离开）；v1.90 将宏页进入重读改为静默读取（不闪全屏加载遮罩，显式重新读取仍显示加载）；v1.91 统一全软件弹窗外壳（LModal：tone 图标/description 副标题/按钮顺序/NoFocus，16 个弹窗迁移）。下一阶段重点不是继续堆功能，而是**主题回归、HID 线程化评估与工程化**（打包暂缓）。详细排期见 [ROADMAP.md](ROADMAP.md)。
 
 ## 8. v1.81 变更（2026-11-26）
 
@@ -207,3 +207,14 @@
 - 灯效页进入本来就用缓存快照，无此问题；其它未保存保护行为不变。
 - 规模：app/backend.py 2926 行、70 个 @Slot（新增 readMacrosQuiet Slot）；MacroPage.qml 791 行；QML 8843 行（11 个页面文件 6183 行 + 8 个组件 1783 行 + Main.qml 861 行 + qmldir 16 行）；其余（n68.py 2519 行、app/main.py 184 行、tests 311 行）不变。
 - 59 项离线测试保持全通过；版本入口 1.90.0。
+
+## 18. v1.91 变更（2026-11-27）
+
+- 新增通用组件 `app/qml/components/LModal.qml`（继承 HusModal，全项目唯一弹窗外壳），注册到 `components/qmldir`。
+- 图标规则（tone）：none=无图标；info=InfoCircleFilled + colorInfo；warning=ExclamationCircleFilled + colorWarning；danger=CloseCircleFilled + colorError；图标在标题左侧并与标题垂直居中。
+- 副标题统一用 `description` 属性渲染（沿用 HusModal 主题默认字号/颜色/行高，不再自绘 body 文案；bodyDelegate 只放输入控件等特殊内容）；有图标时副标题与标题文字左对齐。
+- 底部按钮顺序统一为 [取消 Type_Default] [次操作 Type_Default] [确认 Type_Primary]，取消在左、主操作在右且主色高亮；三按钮弹窗用于「配置未保存」：留在此页 / 放弃并离开 / 保存并离开。
+- 16 个 HusModal 全部迁移为 LModal：none 3（设备名称、新建配置、重命名配置）、info 3（清理孤儿槽位、批量写入行程、恢复默认键值）、warning 8（配置未保存、高级键冲突、应用配置、应用到全部行程/死区/RT、开始录制宏清空步骤、逐键全部填充/关闭）、danger 2（删除配置、危险绑定长按恢复出厂）；输入型弹窗说明文字移入 description，body 只留输入控件。
+- 所有弹窗按钮统一 `focusPolicy: Qt.NoFocus`；既有 objectName（nameDialog / unsavedGuardDialog / applyProfileDialog / orphanCleanDialog 及 unsaved 三按钮）保留。
+- 规模：components/LModal.qml 178 行；components 9 个文件 1961 行；QML 8989 行（Main.qml 818 行 + 11 个页面文件 6193 行 + 9 个组件 1961 行 + qmldir 17 行）；其余（n68.py 2519 行、backend 2926 行、app/main.py 184 行、tests 311 行）不变。
+- 59 项离线测试保持全通过；版本入口 1.91.0。

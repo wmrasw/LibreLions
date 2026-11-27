@@ -2,7 +2,7 @@
 
 美加狮 MADLIONS NANO68（USB 373B:1064）的原生离线配置工具，包含命令行 n68.py 与图形界面 app/（PySide6 + HuskarUI/QML，Ant Design 风格）。不依赖官方网页驱动、不需要联网、不需要管理员权限。协议由官方 WebHID 驱动的 bundle 逆向，并用实体键盘逐项验证，完整逆向记录见 [REPORT.md](REPORT.md)。
 
-- 文档版本：v1.90（2026-11-27，宏页进入静默重读）
+- 文档版本：v1.91（2026-11-27，统一弹窗设计）
 - 审计与路线：[AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)
 - 当前状态与交接：[HANDOFF.md](HANDOFF.md)
 - 项目名：LibreLions（代码 Apache-2.0，文档 CC BY 4.0）
@@ -457,7 +457,7 @@ install.bat       :: 首次安装依赖（PySide6-Essentials + PyHuskarUI + logu
 start.bat         :: 启动 LibreLions
 ~~~
 
-技术栈：PySide6 6.11+（Qt for Python，LGPLv3，实测 6.12）+ QML + PyHuskarUI 0.7（Ant Design 风格，Apache-2.0）；界面源码在 app/ 下（app/backend.py 桥接 n68.py，app/qml/ 为页面，pages 11 个页面文件 + components 8 个组件）。当前结构：
+技术栈：PySide6 6.11+（Qt for Python，LGPLv3，实测 6.12）+ QML + PyHuskarUI 0.7（Ant Design 风格，Apache-2.0）；界面源码在 app/ 下（app/backend.py 桥接 n68.py，app/qml/ 为页面，pages 11 个页面文件 + components 9 个组件）。当前结构：
 
 - **设备选择页（首页，v1.07 起）**：设备卡片与连接状态、刷新设备、进入配置；支持可选本地官方产品图与自定义设备名；无设备时显示空状态并每 5s 自动等待接入，配置页断连会提示并返回首页。右下角齿轮打开设置层。
 - **改键**：68 键键盘图（4 层切换、单键选择）+ 右侧「键盘按键/系统/宏/灯效/扩展」分类键值网格 +「恢复默认键值」（带确认框，只恢复当前键默认值）。
@@ -470,6 +470,7 @@ start.bat         :: 启动 LibreLions
 - **设置（全屏层，不占侧栏）**：界面设置（主题浅色/深色/跟随系统、配色跟随系统/自定义强调色）与关于；每次打开都回到「界面设置」。
 - **键盘测试（全屏覆盖层，不占侧栏，v1.83 起；v1.86 入口/提示细节调整）**：主页右下角、设置齿轮左侧 12px（同一行）的「键盘测试」pill 按钮进入，pill 样式不变（1120×720 不重叠）；主标题「键盘测试」+ 副标题「按下键盘上的按键进行测试。」整体右移 14px（与面包屑视觉对齐）。每次重新进入测试页会清空上次测试内容（当前按下 / 最大同时 / 累计次数 / 已测试键 / 最近按键 / APM 全部归零，复用 clearAll；隐藏时仍只清按下防卡键，焦点变化不会误清空）；键盘图为固定物理布局（`backend.testLayout()` 只读读取 app/layout.json，不依赖设备 keymap / labels），未连接设备也能正常显示与测试（可测键固定 67，@FN 显示为「FN」）；只捕获本机窗口的按键事件，不产生任何设备 I/O、不与键盘通信：按下键帽缩小（scale 0.93）并高亮、松开回弹，键位三态（按下 / 已释放 / 未测试）；「统计」面板显示当前按下、最大同时按下、累计按键次数、已测试 N/67、最近按键与 APM（3 秒，最近 3 秒按下次数 × 20），可一键清空；黄色提示三行：部分按键可能由硬件处理而无法被捕获 / 更改过绑定的按键可能无法被正常捕获 / 测试时需窗口在前台（本页只读本地按键，不与键盘通信）。页面无右上角「返回首页」按钮，点左上角「首页」面包屑或标题栏首页按钮关闭；Esc 不退出，作为可测试按键被捕获并计入统计；与设置层互斥。
 - **未保存保护（v1.89，灯效/宏）**：离开前拦截并记录本来要去的目标（侧栏页、标题栏首页/设备页、灯效「自定义键灯」子页、面包屑返回、宏槽位切换），三按钮「留在此页」「放弃并离开」「保存并离开」（保存为主色）；保存并离开调用页面 savePending（灯效 applyLight / 宏 writeMacro），成功才跳转，失败留在当前页并保留未保存状态；点当前页/同宏槽位、设备断开回首页不弹窗；显式「重新读取/刷新」按钮仍是直接重置语义。
+- **弹窗（v1.91）**：全软件弹窗统一使用 `components/LModal.qml` 外壳（继承 HusModal）：语义 tone 决定标题图标（none / info / warning / danger），副标题统一走 `description`，底部按钮统一为 [取消] [次操作] [确认(主色)]，按钮均 `focusPolicy: Qt.NoFocus`；输入型弹窗无图标、body 只放输入控件。
 
 本地配置档在 `%LOCALAPPDATA%\LibreLions\profiles\<设备 ID>\`，主题/强调色在 `ui-settings.json`（themeMode/accentMode/customAccent，默认深色）；pre-restore 快照与日志也在 `%LOCALAPPDATA%\LibreLions\` 下。界面截图见 docs/ui-devices.png、ui-lighting.png、ui-remap.png、ui-keys.png、ui-calibration.png、ui-settings.png、ui-test.png 等。
 
@@ -1940,3 +1941,13 @@ payload:
 - 修复：新增 backend.readMacrosQuiet()（静默读取，不显示全屏遮罩，仍真实读取并重置页面，读取失败处理不变）；宏页进入时改用 loadMacros(true) → readMacrosQuiet()；显式「重新读取」按钮仍走普通 readMacros()（用户主动读取，保留加载提示）。
 - 灯效页进入本来就用缓存快照，无此问题；其它未保存保护行为不变。
 - 59 项离线测试保持全通过；版本入口 app/main.py 的 setApplicationVersion 设为 1.90.0。
+
+### v1.91 统一弹窗设计（2026-11-27）
+
+- 新增通用组件 `app/qml/components/LModal.qml`（继承 HusModal，全项目唯一弹窗外壳），并注册到 `components/qmldir`。
+- 图标规则（tone）：none=无图标；info=InfoCircleFilled + colorInfo；warning=ExclamationCircleFilled + colorWarning；danger=CloseCircleFilled + colorError；图标位于标题左侧并与标题垂直居中。
+- 副标题统一用 `description` 属性渲染（沿用 HusModal 主题默认字号/颜色/行高，不再自绘 body 文案；bodyDelegate 只放输入控件等特殊内容）；有图标时副标题与标题文字左对齐。
+- 底部按钮顺序统一为 [取消 Type_Default] [次操作 Type_Default] [确认 Type_Primary]，取消在左、主操作在右且主色高亮；三按钮弹窗用于「配置未保存」：留在此页 / 放弃并离开 / 保存并离开。
+- 16 个 HusModal 全部迁移为 LModal，tone 归类：none（设备名称、新建配置、重命名配置）；info（清理孤儿槽位、批量写入行程、恢复默认键值）；warning（配置未保存、高级键冲突、应用配置、应用到全部行程/死区/RT、开始录制宏清空步骤、逐键全部填充/关闭）；danger（删除配置、危险绑定长按恢复出厂）。输入型弹窗的说明文字移入 description，body 只留输入控件。
+- 所有弹窗按钮统一 `focusPolicy: Qt.NoFocus`；既有 objectName（nameDialog / unsavedGuardDialog / applyProfileDialog / orphanCleanDialog 及 unsaved 三按钮）保留。
+- 59 项离线测试保持全通过；版本入口 app/main.py 的 setApplicationVersion 设为 1.91.0。

@@ -1,14 +1,14 @@
 # LibreLions 交接说明（HANDOFF）
 
-> 当前版本：**v1.90**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.90，审计/路线见 AUDIT.md / ROADMAP.md。
+> 当前版本：**v1.91**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.91，审计/路线见 AUDIT.md / ROADMAP.md。
 
 ## 1. 项目与运行
 
 - 项目：Madlions NANO68（USB `373B:1064`，固件 1.10）的第三方离线本地驱动。
 - 代码：Python 3.10+ / PySide6 / PyHuskarUI QML / `n68.py` HID 核心。
 - 启动：`python run_app.py` 或 `start.bat`。
-- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.90.0")`；离线测试 59 项。
-- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.90（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.90 的修复状态）。
+- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.91.0")`；离线测试 59 项。
+- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.91（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.91 的修复状态）。
 
 ### v1.81 改动（2026-11-26，历史）
 
@@ -97,12 +97,21 @@
 - 其它：点当前页/同宏槽位不弹窗；设备断开自动回首页不弹窗；应用/保存成功清 dirty；显式「重新读取/刷新」按钮仍为原有直接重置语义（本次未纳入 guard）。
 - 纯 UI 行为调整，未写入/改动设备配置；QML 8842 行（Main.qml 861、LightingPage 552、MacroPage 790）；59 项离线测试保持全通过；版本入口 1.89.0。
 
-### 本轮 v1.90 改动（2026-11-27）
+### v1.90 改动（2026-11-27，历史）
 
 - 问题：v1.89 后每次点开宏页会闪一下全屏加载提示——进入时自动重置为设备状态需要真实读取设备宏区，触发了全局忙碌遮罩。
 - 修复：新增 backend.readMacrosQuiet()（静默读取，不显示全屏遮罩；仍真实读取并重置页面，读取失败处理不变）；宏页进入时改用 loadMacros(true) → readMacrosQuiet()。
 - 显式「重新读取」按钮仍走普通 readMacros()（用户主动读取，保留加载提示）；灯效页进入本来就用缓存快照，无此问题；其它未保存保护行为不变。
 - 纯 UI 行为调整，未写入/改动设备配置；app/backend.py 2926 行（70 个 @Slot）、MacroPage.qml 791 行、QML 8843 行；59 项离线测试保持全通过；版本入口 1.90.0。
+
+### 本轮 v1.91 改动（2026-11-27）
+
+- 新增通用组件 `app/qml/components/LModal.qml`（继承 HusModal，全项目唯一弹窗外壳），注册到 `components/qmldir`。
+- 图标规则（tone）：none=无图标；info=InfoCircleFilled + colorInfo；warning=ExclamationCircleFilled + colorWarning；danger=CloseCircleFilled + colorError；图标在标题左侧、与标题垂直居中。
+- 副标题统一用 `description` 渲染（沿用 HusModal 主题默认字号/颜色/行高；bodyDelegate 只放输入控件）；有图标时副标题与标题文字左对齐。
+- 底部按钮顺序统一为 [取消 Type_Default][次操作 Type_Default][确认 Type_Primary]（取消在左、主操作在右且主色）；三按钮弹窗用于「配置未保存」（留在此页/放弃并离开/保存并离开）；按钮统一 `focusPolicy: Qt.NoFocus`。
+- 16 个 HusModal 全部迁移为 LModal：none 3（设备名称、新建配置、重命名配置）、info 3（清理孤儿槽位、批量写入行程、恢复默认键值）、warning 8（配置未保存、高级键冲突、应用配置、应用到全部行程/死区/RT、开始录制宏清空步骤、逐键全部填充/关闭）、danger 2（删除配置、危险绑定长按恢复出厂）；输入型弹窗说明移入 description，body 只留输入控件；既有 objectName 保留。
+- 纯 UI 结构/样式调整，未写入/改动设备配置；components/LModal.qml 178 行、components 9 个文件 1961 行、QML 8989 行；59 项离线测试保持全通过；版本入口 1.91.0。
 
 ## 2. 当前 UI 结构/约定
 
@@ -125,6 +134,12 @@
   - 每次进入灯效/宏页重置为设备当前状态：灯效 `syncFromDev`、宏 `backend.readMacrosQuiet()` 静默重读并重置选中宏步骤（不闪加载遮罩；显式「重新读取」仍走 `readMacros()` 保留提示）；不主动 refresh（不弹「已连接」提示）。
   - 有未写入修改时离开前拦截并记录目标（侧栏页、标题栏首页/设备页、灯效「自定义键灯」子页、面包屑返回、宏槽位切换），弹「配置未保存」对话框：留在此页 / 放弃并离开 / 保存并离开（保存为主色）。
   - 保存并离开走页面 `savePending`（灯效 `applyLight` / 宏 `writeMacro`），成功才跳转；失败留在当前页并保留 dirty；点当前页/同宏槽位、设备断开回首页不弹窗；显式「重新读取/刷新」按钮仍为直接重置语义。
+- 弹窗设计规范（v1.91）：
+  - 全项目弹窗统一使用 `app/qml/components/LModal.qml`（继承 HusModal，注册于 components/qmldir），不再直接使用 HusModal。
+  - tone：none=无图标 / info=InfoCircleFilled + colorInfo / warning=ExclamationCircleFilled + colorWarning / danger=CloseCircleFilled + colorError；图标在标题左侧且与标题垂直居中。
+  - 副标题只用 `description`（主题默认字号/颜色/行高）；bodyDelegate 只放输入控件等特殊内容；有图标时副标题与标题文字左对齐。
+  - 底部按钮顺序 [取消][次操作][确认(主色)]，按钮统一 `focusPolicy: Qt.NoFocus`；输入型弹窗 tone=none，说明文字放 description。
+  - 16 个弹窗已迁移：none 3 / info 3 / warning 8 / danger 2；既有 objectName（nameDialog / unsavedGuardDialog / applyProfileDialog / orphanCleanDialog 及 unsaved 三按钮）保留。
 - 动画约定：
   - 配置页内部换页：页面区域淡入 + 上浮（180/220ms）。
   - 首页 ↔ 配置：整个 content 120ms 淡入；配置→首页为立即切换 + 首页 120ms 淡入，不带上浮。
@@ -151,9 +166,9 @@
 
 ## 3. 关键文件
 
-- `app/qml/Main.qml`：窗口、侧栏、页面栈、页面切换/首页过渡、设置层、键盘测试覆盖层（testOpen/openTest/closeTest）、焦点/滚动重置；v1.89 起含统一未保存拦截 `requestGuardedNavigation` 与「配置未保存」对话框（861 行）。
+- `app/qml/Main.qml`：窗口、侧栏、页面栈、页面切换/首页过渡、设置层、键盘测试覆盖层（testOpen/openTest/closeTest）、焦点/滚动重置；v1.89 起含统一未保存拦截 `requestGuardedNavigation` 与「配置未保存」对话框；v1.91 起弹窗统一为 LModal（818 行）。
 - `app/qml/pages/LightingPage.qml`：灯效页（552 行）；v1.89 起含未保存保护（表单快照 dirty、`savePending`/`discardPending`、进入 `syncFromDev` 重置）。
-- `app/qml/pages/MacroPage.qml`：宏页（791 行）；v1.89 起含未保存保护（步骤快照 dirty、宏槽位切换 guard、`savePending`/`discardPending`、进入重新读取）；v1.90 起进入自动重读改用 `readMacrosQuiet()` 静默读取。
+- `app/qml/pages/MacroPage.qml`：宏页（793 行）；v1.89 起含未保存保护（步骤快照 dirty、宏槽位切换 guard、`savePending`/`discardPending`、进入重新读取）；v1.90 起进入自动重读改用 `readMacrosQuiet()` 静默读取。
 - `app/qml/pages/SettingsPage.qml`：设置页 UI、面包屑、主题/配色控件、关于页。
 - `app/qml/components/DeviceLanding.qml`：设备主页 + 右下角设置齿轮左侧 12px 的「键盘测试」入口（同一行，pill 样式不变）。
 - `app/qml/pages/TestPage.qml`：键盘测试页（923 行；固定物理布局（backend.testLayout()，无设备也可用、@FN 显示 FN）、本地按键事件捕获、按下缩放/回弹、三态与「统计」（APM 3 秒/清空）、重进清空、三行提示、面包屑/标题栏首页按钮关闭（Esc 计入按键统计），无设备通信）。
@@ -161,6 +176,7 @@
 - `app/qml/pages/AdvancedPage.qml`：高级键编辑；v1.83 起含孤儿槽位检测 warning 与「清理」入口（确认后调 `backend.cleanOrphanSlots()`）。
 - `app/qml/pages/ConfigPage.qml`：本地配置、导入/导出（含导出文件名预填）。
 - `app/qml/components/LColorPicker.qml`：HusColorPicker 包装；禁用时变灰。
+- `app/qml/components/LModal.qml`：全项目统一弹窗外壳（178 行）；继承 HusModal，提供 tone 图标（none/info/warning/danger）、description 副标题与 [取消][次操作][确认] 底部按钮；v1.91 起 16 个弹窗全部迁移。
 - `app/theme_bridge.py`：系统强调色/自定义强调色桥接、应用主题主色、持久化。
 - `app/ui_settings.py`：`ui-settings.json` 读写（themeMode/accentMode/customAccent）。
 - `app/main.py`：版本、启动、主题初始化、`themeBridge` context property。
@@ -190,7 +206,7 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
   - 清理前的完整备份：`backups/pre-orphan-clean-20261126-202850.json`（本地材料，不入库）。
 - **残余风险（v1.83 更新）**：高级键绑定已事务化——失败自动回滚旧 keymap/槽位/travel，回滚失败还会自动清理无引用孤儿槽位；同时提供 `orphan_slots()` / `clean-orphans` / `orphanReport()` / `cleanOrphanSlots()` 供检测与清理。仍可能的残余：回滚本身也失败时只能尽力清理 + 提示重试；GUI 入口已在 v1.83 完成（高级键页检测 warning +「清理」按钮），遇到异常也可先用 `python n68.py clean-orphans` 只读检查。
 - **不要为了“校验基线”直接 restore-all / 覆盖用户设备配置**。当前设备已与 FULL-BACKUP6 一致，无还原必要；只有用户明确要求恢复时才写。
-- 本轮（v1.90）仅改宏页进入读取行为（静默重读），未写入/改动设备配置；设备键位仍与 FULL-BACKUP6 一致。
+- 本轮（v1.91）仅改弹窗组件与样式（统一 LModal），未写入/改动设备配置；设备键位仍与 FULL-BACKUP6 一致。
 - 设备读写仍可能被官方网页驱动/HID 工具抢占；同一时间只允许一个程序操作键盘。
 - 主题/强调色/设置页相关代码不要重新引入已撤回的“设置页自身进场动画/额外 stop 逻辑”。
 
@@ -203,7 +219,7 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
 5. 设置页截图可纳入 `--shots` 或单独生成脚本（键盘测试页已纳入 --shots）。
 6. 键盘测试页可扩展：记录按键历史、测试结果导出（当前只有实时统计，关闭页面即清空）。
 7. 语言目前只有简体中文；若要英文需补 i18n。
-8. 发布前检查：版本已统一 v1.90；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全。
+8. 发布前检查：版本已统一 v1.91；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全。
 
 ## 7. 新对话开场建议
 
