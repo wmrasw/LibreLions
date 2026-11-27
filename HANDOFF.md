@@ -351,8 +351,10 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
 
 - **当前设备状态（2026-11-27 v1.108 真机验证后）：已按用户明确授权执行一次恢复出厂设置，设备处于出厂默认状态**：键位/灯效/宏/性能/高级键等配置已被重置；复位前 `cal status` 显示 19 个键 calibrated，复位后即使临时打开 debugMode 也收不到 debug reports、`cal_get` 无回复——**校准很可能已被清除，需要重新校准**（校准数据固件不可读/不可备份）。
 - 复位前完整配置备份：`backups/FACTORY-TEST-before-20261127-202317.json`（另有 after 对照）；设备端 pre-restore 快照：`%LOCALAPPDATA%\LibreLions\pre-restore\pre-restore-20261127-202320-931.json`。**未经用户明确同意不要 restore 这些备份**；是否恢复配置/重新校准由用户决定。
-- 历史基线：`backups/FULL-BACKUP6.json`（func/travel/4 层键位/宏/灯效等）。v1.108 复位前设备曾与该基线完全一致；**现在设备已是出厂默认状态，不要再按“当前设备与 FULL-BACKUP6 一致”判断**。
-- 历史记录（复位前，2026-11-26 20:28 清理孤儿槽位后）：固件 1.10（build Apr  7 2025,18:22:58）；func / app / travel / 4 层键位 / 宏 / DKS / 逐键 RGB / MT / TGL 全部与 FULL-BACKUP6 相同（整机指纹 `8e152910…`）；高级键占用 MT 0/32、DKS 0/32、TGL 0/32。
+- **当前基准（v1.108 恢复出厂后，2026-11-27 20:29 新建）**：`backups/BASELINE-FACTORY.json`（时间戳副本 `backups/BASELINE-FACTORY-20261127.json` 与 `backups/FULL-BACKUP7-20261127-202903.json` 内容相同），配置指纹 `e548b78f3bc5723765c9504beacbb196e1569dd4bc03a505f0b4bd240e1eb08f`；两次独立 dump 逐块一致。**校准数据不在此备份内**（HID 不可读），复位后很可能需要重新校准；未经用户同意不要 restore 备份。
+- 历史基线（复位前）：`backups/FULL-BACKUP6.json`（func/travel/4 层键位/宏/灯效等）。v1.108 复位前设备曾与该基线完全一致；现在不要再按“当前设备与 FULL-BACKUP6 一致”判断。
+- 当前基准状态（2026-11-27 恢复出厂后）：固件 1.10（build Apr  7 2025,18:22:58）；func / app / travel / 4 层键位 / 宏 / DKS / 逐键 RGB / MT / TGL 全部已读回并保存到上述基准；高级键占用 MT 0/32、DKS 0/32、TGL 0/32（clean-orphans 检查 OK）。
+- 历史记录（复位前，2026-11-26 20:28 清理孤儿槽位后）：func / app / travel / 4 层键位 / 宏 / DKS / 逐键 RGB / MT / TGL 全部与 FULL-BACKUP6 相同（整机指纹 `8e152910…`）；高级键占用 MT 0/32、DKS 0/32、TGL 0/32。
 - 清理前状态与成因（2026-11-26 复核）：
   - 清理前 MT slot0=`10 00 06 14 00 19`、slot1=`10 00 19 14 00 06`（OKS C↔V 的槽位结构：本方动作 + `0x14 00 对方键码`），TGL slot0=`10 00 41`（动作=F8）；三者均无 keymap 条目引用（`python n68.py adv` 显示 `keymap entries with advanced types: 0`），但 UI 高级键页按槽位占用显示 MT 2/32、TGL 1/32，且整机指纹与 FULL-BACKUP6 不同。
   - **成因：v0.62（2026-11-25）之前的 CLI 改键/重绑路径（remap 及部分 bind-*）在写新 keymap 前没有释放旧高级键槽位**（README v0.62 记录了该修复）。残留字节形态正好是“OKS 配对 + TGL 绑定”写过的槽位数据，而 keymap 已被改回普通键、槽位未清。

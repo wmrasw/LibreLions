@@ -2,7 +2,7 @@
 
 审计日期：2026-11-25（v1.80），2026-11-27 同步到 v1.108
 设备：Madlions NANO68，VID:PID 373B:1064，固件 1.10（build Apr  7 2025,18:22:58）
-基线：func / travel / 4 层键位 / 宏 / 逐键 RGB / 高级键槽位均与 FULL-BACKUP6.json 一致（v1.80 审计时）；2026-11-26 已清理历史 MT/TGL 孤儿槽位。**2026-11-27 按用户授权执行恢复出厂设置（0xEE）后设备处于出厂默认状态、校准很可能已被清除（需重新校准）**，详见 HANDOFF §5 与本文 §35
+基线：**2026-11-27 按用户授权执行恢复出厂设置（0xEE）后已建立新基准** `backups/BASELINE-FACTORY.json`（时间戳副本 `BASELINE-FACTORY-20261127.json` / `FULL-BACKUP7-20261127-202903.json`），配置指纹 `e548b78f3bc5723765c9504beacbb196e1569dd4bc03a505f0b4bd240e1eb08f`；两次独立 dump 逐块一致，MT/TGL/DKS 孤儿槽位为 0。校准数据不在此备份内、复位后很可能需重新校准。复位前历史基线 FULL-BACKUP6 及孤儿槽位清理记录见 HANDOFF §5。
 
 ## 1. 审计方法
 
