@@ -338,7 +338,7 @@ Item {
 
                             HusText {
                                 Layout.fillWidth: true
-                                text: "本软件使用 Qt / PySide6（© The Qt Company Ltd. 及贡献者）。PySide6 / shiboken6 提供 LGPL-3.0、GPL-2.0、GPL-3.0 三种开源许可选项，本项目选择 LGPL-3.0 并按动态链接方式使用；Qt 库按 LGPL-3.0 使用。随包分发的 Qt/PySide6 共享库保持为独立可替换文件，可用接口兼容版本替换；完整许可证全文与源码获取方式见「开源许可声明」。"
+                                text: "本软件使用 Qt / PySide6（版权归各自的著作权人所有，详见其源码文件头部声明）。PySide6 / shiboken6 提供 LGPL-3.0、GPL-2.0、GPL-3.0 三种开源许可选项，本项目选择 LGPL-3.0 并按动态链接方式使用；Qt 库按 LGPL-3.0 使用。随包分发的 Qt/PySide6 共享库保持为独立可替换文件，可用接口兼容版本替换；完整许可证全文与源码获取方式见「开源许可声明」。"
                                 color: HusTheme.Primary.colorTextQuaternary
                                 font.pixelSize: 11
                                 wrapMode: Text.WordWrap
@@ -433,6 +433,35 @@ Item {
                 licenseTextArea.scrollToBeginning();
             }
 
+            function openContextMenu(mouseX, mouseY) {
+                var textArea = licenseTextArea.textArea;
+                var selected = textArea.selectedText || "";
+                var allSelected = textArea.length > 0
+                        && selected.length === textArea.length;
+                // 列表项：复制始终显示（无选中时置灰），已全选时不再显示「全选」。
+                var items = [{
+                    "key": "copy",
+                    "label": "复制",
+                    "enabled": selected.length > 0
+                }];
+                if (!allSelected) {
+                    items.push({
+                        "key": "selectAll",
+                        "label": "全选",
+                        "enabled": true
+                    });
+                }
+                licenseContextMenu.initModel = items;
+                // 先按估算尺寸定位；onOpened 内再按实际尺寸精确夹取到文本区内。
+                var menuWidth = licenseContextMenu.defaultMenuWidth;
+                var menuHeight = items.length > 1 ? 88 : 48;
+                licenseContextMenu.x = Math.max(4, Math.min(mouseX,
+                        licenseTextArea.width - menuWidth - 4));
+                licenseContextMenu.y = Math.max(4, Math.min(mouseY,
+                        licenseTextArea.height - menuHeight - 4));
+                licenseContextMenu.open();
+            }
+
             Connections {
                 target: licenseDialog
                 function onCatalogChanged() { licenseBody.applyCatalog(); }
@@ -525,17 +554,53 @@ Item {
                 }
             }
 
-            HusTextArea {
-                id: licenseTextArea
-                objectName: "licenseTextArea"
+            Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                readOnly: true
-                textFormat: TextEdit.PlainText
-                font.family: "Consolas"
-                font.pixelSize: 12
 
-                Component.onCompleted: licenseTextArea.textArea.wrapMode = TextEdit.Wrap
+                HusTextArea {
+                    id: licenseTextArea
+                    objectName: "licenseTextArea"
+                    anchors.fill: parent
+                    readOnly: true
+                    textFormat: TextEdit.PlainText
+                    font.family: "Consolas"
+                    font.pixelSize: 12
+
+                    Component.onCompleted: {
+                        licenseTextArea.textArea.wrapMode = TextEdit.Wrap;
+                        // 右键菜单打开时保持选区可见（菜单是独立 Popup，会短暂让文本区失焦）。
+                        licenseTextArea.textArea.persistentSelection = true;
+                    }
+                }
+
+                // 仅拦截右键；左键框选/滚轮滚动仍由 HusTextArea 正常处理。
+                MouseArea {
+                    objectName: "licenseTextMouseArea"
+                    anchors.fill: parent
+                    acceptedButtons: Qt.RightButton
+                    cursorShape: Qt.IBeamCursor
+                    onClicked: (mouse) => licenseBody.openContextMenu(mouse.x, mouse.y)
+                }
+
+                HusContextMenu {
+                    id: licenseContextMenu
+                    objectName: "licenseContextMenu"
+                    parent: licenseTextArea
+                    onClickMenu: (deep, key, keyPath, data) => {
+                        if (key === "copy")
+                            licenseTextArea.textArea.copy();
+                        else if (key === "selectAll")
+                            licenseTextArea.textArea.selectAll();
+                    }
+                    onOpened: {
+                        // 跟随鼠标位置，同时保证菜单不越出右侧文本区（即弹窗内）。
+                        var maxX = Math.max(4, parent.width - width - 4);
+                        var maxY = Math.max(4, parent.height - height - 4);
+                        x = Math.min(Math.max(4, x), maxX);
+                        y = Math.min(Math.max(4, y), maxY);
+                    }
+                }
             }
         }
     }

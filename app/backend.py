@@ -2950,8 +2950,8 @@ class Backend(QObject):
             "本项目的选择：按 LGPL-3.0 使用 PySide6 / shiboken6，并以动态链接方式使用 Qt 库。\n"
             "· 本软件使用了 Qt / PySide6 库，这些库及其使用受 GNU LGPL-3.0 约束。\n"
             "· 随包分发的 Qt / PySide6 共享库为独立、可替换文件；你可以用接口兼容的修改版本替换它们。\n"
-            "· Qt / PySide6 的版权归 The Qt Company Ltd. 及贡献者所有\n"
-            "  （Copyright (C) The Qt Company Ltd. and other contributors）。\n"
+            "· PySide6 / Qt for Python 及所使用的 Qt 库的版权归各自的著作权人所有，\n"
+            "  详见其源码文件头部声明。\n"
             "· 许可证全文：下方依次为 LGPL-3.0、GPL-3.0、GPL-2.0 全文。\n"
             "· Qt 许可说明与源码获取：https://www.qt.io/qt-licensing 、https://code.qt.io/\n\n"
             "============================================================\n\n"
@@ -2973,7 +2973,7 @@ class Backend(QObject):
             ("librelions", "LibreLions（本项目）", project_version, "Apache-2.0",
              "https://github.com/wmrasw/LibreLions", "LICENSE"),
             ("qt", "PySide6 / Qt for Python", _dist_version("PySide6-Essentials", "PySide6"),
-             "LGPL-3.0 / GPL-2.0 / GPL-3.0（选 LGPL-3.0）",
+             "LGPL-3.0 / GPL-2.0 / GPL-3.0",
              "https://www.qt.io/qt-for-python", "licenses/LGPL-3.0.txt"),
             ("pyhuskarui", "PyHuskarUI", _dist_version("pyhuskarui", "PyHuskarUI"),
              "Apache-2.0", "https://github.com/mengps/PyHuskarUI",
