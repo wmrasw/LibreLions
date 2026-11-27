@@ -699,6 +699,7 @@ class Backend(QObject):
             pass
         self._busy_depth = 0
         self._busy_since = 0.0
+        self._quiet_io = False  # 静默读（不闪全屏遮罩，如进入宏页自动重读）
         self._long_op_active = False
         self._busy_hide_timer = QTimer(self)
         self._busy_hide_timer.setSingleShot(True)
@@ -879,7 +880,7 @@ class Backend(QObject):
         return False
 
     def _on_io(self, active: bool) -> None:
-        if self._quick_read():
+        if self._quiet_io or self._quick_read():
             return
         if active:
             self._busy_depth += 1
@@ -1991,6 +1992,19 @@ class Backend(QObject):
         except Exception as exc:  # noqa: BLE001
             self._say("读取宏失败：%s" % exc)
             return []
+
+    @Slot(result="QVariantList")
+    def readMacrosQuiet(self):
+        """与 readMacros 相同，但静默读取：不显示全屏忙碌遮罩。
+
+        用于宏页每次进入时自动重置为设备状态；仍会真实读取设备，
+        只是这次短读不闪遮罩。显式「重新读取」按钮仍走 readMacros()。
+        """
+        self._quiet_io = True
+        try:
+            return self.readMacros()
+        finally:
+            self._quiet_io = False
 
     @Slot(int, str, result="QVariantMap")
     def writeMacro(self, number, spec) -> dict:

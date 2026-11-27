@@ -82,10 +82,11 @@ Item {
         return -1;
     }
 
-    function loadMacros() {
+    function loadMacros(quiet) {
         if (!root.dev.ok)
             return false;
-        var read = backend.readMacros();
+        // quiet=true 用于进入页面时自动重置：真实读取设备但不闪全屏遮罩。
+        var read = quiet ? backend.readMacrosQuiet() : backend.readMacros();
         // readMacros 失败时会返回 []，而成功固定返回 10 个槽位。
         // 读取失败不能当成“全部宏为空”，否则会清掉用户正在编辑的步骤。
         if (!read || read.length !== 10) {
@@ -343,7 +344,7 @@ Item {
         // 每次进入宏页都重新从设备读取并重置当前宏的步骤编辑状态；
         // 读取失败时保留现有编辑与 dirty（loadMacros 内部已处理）。
         if (root.dev.ok) {
-            loadMacros();
+            loadMacros(true);
         } else {
             root.dirty = false;
             root.macroLoaded = false;
