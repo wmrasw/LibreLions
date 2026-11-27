@@ -1,14 +1,14 @@
 # LibreLions 交接说明（HANDOFF）
 
-> 当前版本：**v1.89**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.89，审计/路线见 AUDIT.md / ROADMAP.md。
+> 当前版本：**v1.90**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.90，审计/路线见 AUDIT.md / ROADMAP.md。
 
 ## 1. 项目与运行
 
 - 项目：Madlions NANO68（USB `373B:1064`，固件 1.10）的第三方离线本地驱动。
 - 代码：Python 3.10+ / PySide6 / PyHuskarUI QML / `n68.py` HID 核心。
 - 启动：`python run_app.py` 或 `start.bat`。
-- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.89.0")`；离线测试 59 项。
-- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.89（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.89 的修复状态）。
+- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.90.0")`；离线测试 59 项。
+- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.90（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.90 的修复状态）。
 
 ### v1.81 改动（2026-11-26，历史）
 
@@ -88,14 +88,21 @@
 - token 仍为 NONE，行为不变：写入 keymap 条目 FF 00 00（type 0xFF 空键），该键不输出任何功能；与改键页「恢复默认键值」按钮不同——后者读取设备出厂默认并恢复该层默认键，本选项只是把当前键写成空键。
 - 纯 UI 文案调整，不涉及协议/设备写入逻辑；59 项离线测试保持全通过；版本入口 1.88.0。
 
-### 本轮 v1.89 改动（2026-11-27）
+### v1.89 改动（2026-11-27，历史）
 
-- 灯效页、宏页每次进入都重置为设备当前状态（丢弃该页未保存编辑）：灯效从最新 dev 快照 `syncFromDev`；宏调用 `backend.readMacros()` 重新读取并重置选中宏步骤；进入时都不主动 refresh（不弹「已连接」提示）。
+- 灯效页、宏页每次进入都重置为设备当前状态（丢弃该页未保存编辑）：灯效从最新 dev 快照 `syncFromDev`；宏调用 `backend.readMacros()` 重新读取并重置选中宏步骤；进入时都不主动 refresh（不弹「已连接」提示）。（v1.90 起宏页进入改为 `readMacrosQuiet()` 静默读取，显式重新读取仍用 `readMacros()`）
 - 有未写入修改时，尝试离开页面被拦截：弹「配置未保存」对话框，三按钮「留在此页」「放弃并离开」「保存并离开」（保存为主色）。
 - 拦截时记录用户本来要去的目标（侧栏目标页、标题栏首页/设备页、灯效「自定义键灯」子页、面包屑返回、宏槽位 M1-M10 切换）；保存/放弃后执行该目标（非固定页）；留在此页则关闭对话框保留修改。
 - 「保存并离开」调用页面 savePending（灯效 `backend.applyLight` / 宏 `backend.writeMacro`），成功才跳转；失败留在当前页、保留编辑与 dirty，用现有 toast 提示。
 - 其它：点当前页/同宏槽位不弹窗；设备断开自动回首页不弹窗；应用/保存成功清 dirty；显式「重新读取/刷新」按钮仍为原有直接重置语义（本次未纳入 guard）。
 - 纯 UI 行为调整，未写入/改动设备配置；QML 8842 行（Main.qml 861、LightingPage 552、MacroPage 790）；59 项离线测试保持全通过；版本入口 1.89.0。
+
+### 本轮 v1.90 改动（2026-11-27）
+
+- 问题：v1.89 后每次点开宏页会闪一下全屏加载提示——进入时自动重置为设备状态需要真实读取设备宏区，触发了全局忙碌遮罩。
+- 修复：新增 backend.readMacrosQuiet()（静默读取，不显示全屏遮罩；仍真实读取并重置页面，读取失败处理不变）；宏页进入时改用 loadMacros(true) → readMacrosQuiet()。
+- 显式「重新读取」按钮仍走普通 readMacros()（用户主动读取，保留加载提示）；灯效页进入本来就用缓存快照，无此问题；其它未保存保护行为不变。
+- 纯 UI 行为调整，未写入/改动设备配置；app/backend.py 2926 行（70 个 @Slot）、MacroPage.qml 791 行、QML 8843 行；59 项离线测试保持全通过；版本入口 1.90.0。
 
 ## 2. 当前 UI 结构/约定
 
@@ -115,7 +122,7 @@
   - 重新进入页面会清空上次测试内容（复用 clearAll）；隐藏时只清按下防卡键，焦点变化不会误清空；
   - 黄色提示三行（部分按键可能由硬件处理而无法被捕获 / 更改过绑定的按键可能无法被正常捕获 / 测试需窗口在前台、只读本地按键不与键盘通信）；焦点丢失/切后台自动清空按下态。
 - 灯效/宏未保存保护（v1.89）：
-  - 每次进入灯效/宏页重置为设备当前状态：灯效 `syncFromDev`、宏 `backend.readMacros()` 并重置选中宏步骤；不主动 refresh（不弹「已连接」提示）。
+  - 每次进入灯效/宏页重置为设备当前状态：灯效 `syncFromDev`、宏 `backend.readMacrosQuiet()` 静默重读并重置选中宏步骤（不闪加载遮罩；显式「重新读取」仍走 `readMacros()` 保留提示）；不主动 refresh（不弹「已连接」提示）。
   - 有未写入修改时离开前拦截并记录目标（侧栏页、标题栏首页/设备页、灯效「自定义键灯」子页、面包屑返回、宏槽位切换），弹「配置未保存」对话框：留在此页 / 放弃并离开 / 保存并离开（保存为主色）。
   - 保存并离开走页面 `savePending`（灯效 `applyLight` / 宏 `writeMacro`），成功才跳转；失败留在当前页并保留 dirty；点当前页/同宏槽位、设备断开回首页不弹窗；显式「重新读取/刷新」按钮仍为直接重置语义。
 - 动画约定：
@@ -146,7 +153,7 @@
 
 - `app/qml/Main.qml`：窗口、侧栏、页面栈、页面切换/首页过渡、设置层、键盘测试覆盖层（testOpen/openTest/closeTest）、焦点/滚动重置；v1.89 起含统一未保存拦截 `requestGuardedNavigation` 与「配置未保存」对话框（861 行）。
 - `app/qml/pages/LightingPage.qml`：灯效页（552 行）；v1.89 起含未保存保护（表单快照 dirty、`savePending`/`discardPending`、进入 `syncFromDev` 重置）。
-- `app/qml/pages/MacroPage.qml`：宏页（790 行）；v1.89 起含未保存保护（步骤快照 dirty、宏槽位切换 guard、`savePending`/`discardPending`、进入重新读取）。
+- `app/qml/pages/MacroPage.qml`：宏页（791 行）；v1.89 起含未保存保护（步骤快照 dirty、宏槽位切换 guard、`savePending`/`discardPending`、进入重新读取）；v1.90 起进入自动重读改用 `readMacrosQuiet()` 静默读取。
 - `app/qml/pages/SettingsPage.qml`：设置页 UI、面包屑、主题/配色控件、关于页。
 - `app/qml/components/DeviceLanding.qml`：设备主页 + 右下角设置齿轮左侧 12px 的「键盘测试」入口（同一行，pill 样式不变）。
 - `app/qml/pages/TestPage.qml`：键盘测试页（923 行；固定物理布局（backend.testLayout()，无设备也可用、@FN 显示 FN）、本地按键事件捕获、按下缩放/回弹、三态与「统计」（APM 3 秒/清空）、重进清空、三行提示、面包屑/标题栏首页按钮关闭（Esc 计入按键统计），无设备通信）。
@@ -157,7 +164,7 @@
 - `app/theme_bridge.py`：系统强调色/自定义强调色桥接、应用主题主色、持久化。
 - `app/ui_settings.py`：`ui-settings.json` 读写（themeMode/accentMode/customAccent）。
 - `app/main.py`：版本、启动、主题初始化、`themeBridge` context property。
-- `app/backend.py`：QML ↔ n68.py；`appVersion()`、`openLogFolder()`、主题设置槽；v1.82 起高级键绑定事务化回滚（`_adv_undo_*` / `_adv_failure_message`）、孤儿槽位 `orphanReport()` / `cleanOrphanSlots()`、restore/applyPerf 连续遮罩与阶段文案；v1.85 新增只读静态布局槽 `testLayout()`（69 个 @Slot）。
+- `app/backend.py`：QML ↔ n68.py；`appVersion()`、`openLogFolder()`、主题设置槽；v1.82 起高级键绑定事务化回滚（`_adv_undo_*` / `_adv_failure_message`）、孤儿槽位 `orphanReport()` / `cleanOrphanSlots()`、restore/applyPerf 连续遮罩与阶段文案；v1.85 新增只读静态布局槽 `testLayout()`；v1.90 新增静默读取槽 `readMacrosQuiet()`（70 个 @Slot，2926 行）。
 - `n68.py`：驱动核心 + CLI；v1.82 新增纯函数 `orphan_slots()` 与子命令 `clean-orphans`（默认 dry-run），dump 增加 `schema=1`；v1.87 修复 `resolve_key()` 裸数字解析（KC 名字优先，0-9 → KC_0..KC_9，原始键码用 0x 前缀）。
 - `app/qml/pages/SettingsPage.qml` 的 `githubUrl` 目前硬编码为 `https://github.com/wmrasw/LibreLions`，发布前请和用户确认。
 
@@ -183,7 +190,7 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
   - 清理前的完整备份：`backups/pre-orphan-clean-20261126-202850.json`（本地材料，不入库）。
 - **残余风险（v1.83 更新）**：高级键绑定已事务化——失败自动回滚旧 keymap/槽位/travel，回滚失败还会自动清理无引用孤儿槽位；同时提供 `orphan_slots()` / `clean-orphans` / `orphanReport()` / `cleanOrphanSlots()` 供检测与清理。仍可能的残余：回滚本身也失败时只能尽力清理 + 提示重试；GUI 入口已在 v1.83 完成（高级键页检测 warning +「清理」按钮），遇到异常也可先用 `python n68.py clean-orphans` 只读检查。
 - **不要为了“校验基线”直接 restore-all / 覆盖用户设备配置**。当前设备已与 FULL-BACKUP6 一致，无还原必要；只有用户明确要求恢复时才写。
-- 本轮（v1.89）仅改 UI 行为（灯效/宏未保存保护），未写入/改动设备配置；设备键位仍与 FULL-BACKUP6 一致。
+- 本轮（v1.90）仅改宏页进入读取行为（静默重读），未写入/改动设备配置；设备键位仍与 FULL-BACKUP6 一致。
 - 设备读写仍可能被官方网页驱动/HID 工具抢占；同一时间只允许一个程序操作键盘。
 - 主题/强调色/设置页相关代码不要重新引入已撤回的“设置页自身进场动画/额外 stop 逻辑”。
 
@@ -196,7 +203,7 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
 5. 设置页截图可纳入 `--shots` 或单独生成脚本（键盘测试页已纳入 --shots）。
 6. 键盘测试页可扩展：记录按键历史、测试结果导出（当前只有实时统计，关闭页面即清空）。
 7. 语言目前只有简体中文；若要英文需补 i18n。
-8. 发布前检查：版本已统一 v1.89；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全。
+8. 发布前检查：版本已统一 v1.90；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全。
 
 ## 7. 新对话开场建议
 
