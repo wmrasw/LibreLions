@@ -1,14 +1,14 @@
 # LibreLions 交接说明（HANDOFF）
 
-> 当前版本：**v1.97**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.97，审计/路线见 AUDIT.md / ROADMAP.md。
+> 当前版本：**v1.98**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.98，审计/路线见 AUDIT.md / ROADMAP.md。
 
 ## 1. 项目与运行
 
 - 项目：Madlions NANO68（USB `373B:1064`，固件 1.10）的第三方离线本地驱动。
 - 代码：Python 3.10+ / PySide6 / PyHuskarUI QML / `n68.py` HID 核心。
 - 启动：`python run_app.py` 或 `start.bat`。
-- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.97.0")`；离线测试 59 项。
-- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.97（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.97 的修复状态）。
+- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.98.0")`；离线测试 59 项。
+- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.98（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.98 的修复状态）。
 
 ### v1.81 改动（2026-11-26，历史）
 
@@ -155,12 +155,19 @@
 - THIRD_PARTY_NOTICES §1：许可证行改为三选一列表（说明本项目选 LGPL-3.0），随附文件补 GPL-2.0，合规要点第 1 条注明三选一选择；其余不变。
 - 规模：app/backend.py 3028 行、SettingsPage.qml 542 行、QML 9257 行；59 项离线测试保持全通过（无设备 IO）；版本入口 1.96.0。
 
-### 本轮 v1.97 改动（2026-11-27）
+### v1.97 改动（2026-11-27，历史）
 
 - 版权措辞：不再写「归 The Qt Company Ltd. 及贡献者所有」；关于页声明、许可窗口 Qt 条目正文、THIRD_PARTY_NOTICES 均改为「PySide6 / Qt for Python 及所使用的 Qt 库的版权归各自的著作权人所有，详见其源码文件头部声明」。
 - 许可列表 license 字段精简：Qt 条目由「LGPL-3.0 / GPL-2.0 / GPL-3.0（选 LGPL-3.0）」改为「LGPL-3.0 / GPL-2.0 / GPL-3.0」，选择说明只保留在右侧正文合规块。
 - 许可窗口右侧文本区新增右键菜单：复用 PyHuskarUI 自带 HusContextMenu（未自绘 UI，小号样式）：「复制 / 全选」，无选中时复制置灰、已全选时只显示复制；复制写入剪贴板、全选可用，菜单夹取在文本区内；左侧框选/滚动/Esc 关闭不受影响。
 - 无设备 IO；规模：SettingsPage.qml 607 行、QML 9322 行；59 项离线测试保持全通过；版本入口 1.97.0。
+
+### 本轮 v1.98 改动（2026-11-27）
+
+- 许可窗口右侧文本选中文字：亮色模式反转为白色 #ffffff（叠在品牌主色 60% 选区上提高可读性）；暗色模式保持主题默认选中文字色（#f3f3f3，非纯白）；绑定 `colorSelectedText: HusTheme.isDark ? licenseTextArea.themeSource.colorTextSelected : "#ffffff"`。
+- 文本区边框：始终为对应亮/暗主题的灰色（亮 #26000000、暗 #26f3f3f3，即 `HusTheme.Primary.colorBorder`），hover/focus/选中文本时不再变主题主色；覆盖 `borderBg` 为 `HusBorder { color: HusTheme.Primary.colorBorder }`。
+- 选区底色、右键菜单（复制/全选/全选后仅复制）、左键框选、滚动、Esc 均不变；验证：亮色选中文字纯白像素 / 暗色 0 纯白、亮暗 border 前后一致且 ≠ colorPrimary、右键菜单回归正常。
+- 无设备 IO；规模：SettingsPage.qml 615 行、QML 9330 行；59 项离线测试保持全通过；版本入口 1.98.0。
 
 ## 2. 当前 UI 结构/约定
 
@@ -220,7 +227,7 @@
 - `app/qml/Main.qml`：窗口、侧栏、页面栈、页面切换/首页过渡、设置层、键盘测试覆盖层（testOpen/openTest/closeTest）、焦点/滚动重置；v1.89 起含统一未保存拦截 `requestGuardedNavigation` 与「配置未保存」对话框；v1.91 起弹窗统一为 LModal，v1.92 起保存并离开先 closeForWork 再执行写入；v1.93 起 BusyOverlay 不再放在 content 内（821 行）。
 - `app/qml/pages/LightingPage.qml`：灯效页（552 行）；v1.89 起含未保存保护（表单快照 dirty、`savePending`/`discardPending`、进入 `syncFromDev` 重置）。
 - `app/qml/pages/MacroPage.qml`：宏页（796 行）；v1.89 起含未保存保护（步骤快照 dirty、宏槽位切换 guard、`savePending`/`discardPending`、进入重新读取）；v1.90 起进入自动重读改用 `readMacrosQuiet()` 静默读取。
-- `app/qml/pages/SettingsPage.qml`：设置页 UI、面包屑、主题/配色控件、关于页（607 行）；v1.94 起关于页含版权卡「项目许可证：Apache License 2.0」与「开源许可声明」LModal（info tone、940 宽、左侧 9 项列表 + 右侧只读等宽全文）；v1.95 起关于卡新增 Qt/PySide6（LGPL-3.0 动态链接）醒目声明；v1.96 更新为 PySide6 三选一许可说明（LGPL-3.0/GPL-2.0/GPL-3.0，本项目选 LGPL-3.0）；v1.97 版权措辞改为「归各自的著作权人所有（详见源码文件头部声明）」，许可文本区新增右键菜单（HusContextMenu：「复制 / 全选」）。
+- `app/qml/pages/SettingsPage.qml`：设置页 UI、面包屑、主题/配色控件、关于页（615 行）；v1.94 起关于页含版权卡「项目许可证：Apache License 2.0」与「开源许可声明」LModal（info tone、940 宽、左侧 9 项列表 + 右侧只读等宽全文）；v1.95 起关于卡新增 Qt/PySide6（LGPL-3.0 动态链接）醒目声明；v1.96 更新为 PySide6 三选一许可说明（LGPL-3.0/GPL-2.0/GPL-3.0，本项目选 LGPL-3.0）；v1.97 版权措辞改为「归各自的著作权人所有（详见源码文件头部声明）」，许可文本区新增右键菜单（HusContextMenu：「复制 / 全选」）；v1.98 许可文本区选中文字亮色 #ffffff/暗色主题默认、边框恒为 colorBorder 灰色。
 - `app/qml/components/DeviceLanding.qml`：设备主页 + 右下角设置齿轮左侧 12px 的「键盘测试」入口（同一行，pill 样式不变）。
 - `app/qml/pages/TestPage.qml`：键盘测试页（923 行；固定物理布局（backend.testLayout()，无设备也可用、@FN 显示 FN）、本地按键事件捕获、按下缩放/回弹、三态与「统计」（APM 3 秒/清空）、重进清空、三行提示、面包屑/标题栏首页按钮关闭（Esc 计入按键统计），无设备通信）。
 - `app/qml/components/KeyboardView.qml`：键盘图组件（426 行）；v1.84 新增可选 `testPressed` / `testTested` 三态参数与按下缩放/回弹动画，其它页面不受影响。
@@ -259,7 +266,7 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
   - 清理前的完整备份：`backups/pre-orphan-clean-20261126-202850.json`（本地材料，不入库）。
 - **残余风险（v1.83 更新）**：高级键绑定已事务化——失败自动回滚旧 keymap/槽位/travel，回滚失败还会自动清理无引用孤儿槽位；同时提供 `orphan_slots()` / `clean-orphans` / `orphanReport()` / `cleanOrphanSlots()` 供检测与清理。仍可能的残余：回滚本身也失败时只能尽力清理 + 提示重试；GUI 入口已在 v1.83 完成（高级键页检测 warning +「清理」按钮），遇到异常也可先用 `python n68.py clean-orphans` 只读检查。
 - **不要为了“校验基线”直接 restore-all / 覆盖用户设备配置**。当前设备已与 FULL-BACKUP6 一致，无还原必要；只有用户明确要求恢复时才写。
-- 本轮（v1.97）仅修正许可窗口版权措辞/列表字段并新增右键菜单（无设备 IO），未写入/改动设备配置；设备键位仍与 FULL-BACKUP6 一致。
+- 本轮（v1.98）仅微调许可文本区选中文字/边框配色（无设备 IO），未写入/改动设备配置；设备键位仍与 FULL-BACKUP6 一致。
 - 设备读写仍可能被官方网页驱动/HID 工具抢占；同一时间只允许一个程序操作键盘。
 - 主题/强调色/设置页相关代码不要重新引入已撤回的“设置页自身进场动画/额外 stop 逻辑”。
 
@@ -272,7 +279,7 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
 5. 设置页截图可纳入 `--shots` 或单独生成脚本（键盘测试页已纳入 --shots）。
 6. 键盘测试页可扩展：记录按键历史、测试结果导出（当前只有实时统计，关闭页面即清空）。
 7. 语言目前只有简体中文；若要英文需补 i18n。
-8. 发布前检查：版本已统一 v1.97；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；分发包携带 `LICENSE`、`licenses/`（含 LGPL-3.0/GPL-3.0/GPL-2.0 全文）、`THIRD_PARTY_NOTICES.md`；二进制分发用 PyInstaller `--onedir`（不要 onefile 隐藏 Qt）；应用内关于页/「开源许可声明」窗口的 LGPL-3.0 声明可见（版权、许可证全文、源码获取方式），不得添加限制替换 Qt 库/反向调试的条款。
+8. 发布前检查：版本已统一 v1.98；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；分发包携带 `LICENSE`、`licenses/`（含 LGPL-3.0/GPL-3.0/GPL-2.0 全文）、`THIRD_PARTY_NOTICES.md`；二进制分发用 PyInstaller `--onedir`（不要 onefile 隐藏 Qt）；应用内关于页/「开源许可声明」窗口的 LGPL-3.0 声明可见（版权、许可证全文、源码获取方式），不得添加限制替换 Qt 库/反向调试的条款。
 
 ## 7. 新对话开场建议
 
