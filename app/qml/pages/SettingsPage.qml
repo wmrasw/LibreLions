@@ -423,51 +423,25 @@ Item {
                 licenseBody.showEntry(target);
             }
 
-            // HusTextArea.scrollToBeginning() 只把光标移到 0，不会重置内部 T.ScrollView 的
-            // contentY；切换条目时需要沿 textArea.parent 链找到真正的滚动容器并复位。
-            function resetTextScroll() {
-                var node = licenseTextArea.textArea;
-                for (var guard = 0; node && guard < 8; ++guard) {
-                    if (node.contentY !== undefined) {
-                        if (node.contentY !== 0)
-                            node.contentY = 0;
-                        return;
-                    }
-                    node = node.parent;
-                }
-            }
-
             function showEntry(index) {
                 if (index < 0 || index >= licenseModel.count) {
                     licenseBody.shownEntryIndex = index;
-                    licenseTextArea.text = "";
+                    licenseTextHost.showText("");
                     return;
                 }
                 var body = String(licenseModel.get(index).text || "");
-                // 同一条目的重复调用（例如 applyCatalog 之后的二次触发）不重设文本，
-                // 保留用户已经滚动到的位置；不同条目即使文本完全相同也必须回到顶部。
-                if (index === licenseBody.shownEntryIndex && licenseTextArea.text === body)
+                // 同一条目的重复调用（例如 applyCatalog 之后的二次触发）不重建查看器，
+                // 保留用户已经滚动到的位置；不同条目即使文本完全相同也必须从顶部显示。
+                if (index === licenseBody.shownEntryIndex && licenseTextHost.pendingText === body)
                     return;
                 licenseBody.shownEntryIndex = index;
-                // 关键：先让旧文本的滚动容器回到顶部，再替换文本。
-                // 若在滚动位置非 0 时直接换文本，内部 ScrollView 偶发不重绘（整块空白），
-                // 先在顶部停住再换可避免该问题；替换后再复位一次作为兜底。
-                licenseBody.resetTextScroll();
-                licenseTextArea.scrollToBeginning();
-                // 先清空再赋值，让右侧文本区域切条目时回到顶部。
-                licenseTextArea.text = "";
-                licenseTextArea.text = body;
-                licenseTextArea.scrollToBeginning();
-                // 文本赋值后的内容高度/滚动范围在布局时才更新，等本轮事件处理结束后
-                // 再把内部 ScrollView 拉回顶部；只针对本次切换复位一次，避免干扰后续用户滚动。
-                Qt.callLater(function() {
-                    if (licenseTextArea.text === body)
-                        licenseBody.resetTextScroll();
-                });
+                licenseTextHost.showText(body);
             }
 
             function openContextMenu(mouseX, mouseY) {
-                var textArea = licenseTextArea.textArea;
+                var textArea = licenseTextHost.currentTextArea;
+                if (!textArea)
+                    return;
                 var selected = textArea.selectedText || "";
                 var allSelected = textArea.length > 0
                         && selected.length === textArea.length;
@@ -489,9 +463,9 @@ Item {
                 var menuWidth = licenseContextMenu.defaultMenuWidth;
                 var menuHeight = items.length > 1 ? 88 : 48;
                 licenseContextMenu.x = Math.max(4, Math.min(mouseX,
-                        licenseTextArea.width - menuWidth - 4));
+                        licenseTextHost.width - menuWidth - 4));
                 licenseContextMenu.y = Math.max(4, Math.min(mouseY,
-                        licenseTextArea.height - menuHeight - 4));
+                        licenseTextHost.height - menuHeight - 4));
                 licenseContextMenu.open();
             }
 
@@ -588,30 +562,53 @@ Item {
             }
 
             Item {
+                id: licenseTextHost
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
-                HusTextArea {
-                    id: licenseTextArea
-                    objectName: "licenseTextArea"
-                    anchors.fill: parent
-                    readOnly: true
-                    textFormat: TextEdit.PlainText
-                    font.family: "Consolas"
-                    font.pixelSize: 12
-                    // 亮色下选中文字反白，提高蓝/紫选区上的可读性；暗色保持主题默认选中文字色。
-                    colorSelectedText: HusTheme.isDark
-                                       ? licenseTextArea.themeSource.colorTextSelected
-                                       : "#ffffff"
-                    // 边框始终使用主题灰色，hover/focus/选中文本时不再变为主色高亮。
-                    borderBg: HusBorder {
-                        color: HusTheme.Primary.colorBorder
-                    }
+                // 传给重建后的 HusTextArea 的初始文本。
+                property string pendingText: ""
+                readonly property var currentTextArea: licenseViewLoader.item
+                                                      ? licenseViewLoader.item.textArea
+                                                      : null
 
-                    Component.onCompleted: {
-                        licenseTextArea.textArea.wrapMode = TextEdit.Wrap;
-                        // 右键菜单打开时保持选区可见（菜单是独立 Popup，会短暂让文本区失焦）。
-                        licenseTextArea.textArea.persistentSelection = true;
+                // 每次切换条目都销毁并重建 HusTextArea：滚动/flick/渲染状态全部丢弃，
+                // 新文本必然从顶部干净绘制，规避滚动态换 text 后白屏的 Qt 渲染问题。
+                function showText(body) {
+                    pendingText = body;
+                    licenseViewLoader.active = false;
+                    Qt.callLater(function() {
+                        licenseViewLoader.active = true;
+                    });
+                }
+
+                Loader {
+                    id: licenseViewLoader
+                    objectName: "licenseTextLoader"
+                    anchors.fill: parent
+                    active: true
+                    sourceComponent: HusTextArea {
+                        id: licenseTextView
+                        objectName: "licenseTextArea"
+                        readOnly: true
+                        textFormat: TextEdit.PlainText
+                        font.family: "Consolas"
+                        font.pixelSize: 12
+                        text: licenseTextHost.pendingText
+                        // 亮色下选中文字反白，提高蓝/紫选区上的可读性；暗色保持主题默认选中文字色。
+                        colorSelectedText: HusTheme.isDark
+                                           ? licenseTextView.themeSource.colorTextSelected
+                                           : "#ffffff"
+                        // 边框始终使用主题灰色，hover/focus/选中文本时不再变为主色高亮。
+                        borderBg: HusBorder {
+                            color: HusTheme.Primary.colorBorder
+                        }
+
+                        Component.onCompleted: {
+                            licenseTextView.textArea.wrapMode = TextEdit.Wrap;
+                            // 右键菜单打开时保持选区可见（菜单是独立 Popup，会短暂让文本区失焦）。
+                            licenseTextView.textArea.persistentSelection = true;
+                        }
                     }
                 }
 
@@ -627,12 +624,15 @@ Item {
                 HusContextMenu {
                     id: licenseContextMenu
                     objectName: "licenseContextMenu"
-                    parent: licenseTextArea
+                    parent: licenseTextHost
                     onClickMenu: (deep, key, keyPath, data) => {
+                        var textArea = licenseTextHost.currentTextArea;
+                        if (!textArea)
+                            return;
                         if (key === "copy")
-                            licenseTextArea.textArea.copy();
+                            textArea.copy();
                         else if (key === "selectAll")
-                            licenseTextArea.textArea.selectAll();
+                            textArea.selectAll();
                     }
                     onOpened: {
                         // 跟随鼠标位置，同时保证菜单不越出右侧文本区（即弹窗内）。
