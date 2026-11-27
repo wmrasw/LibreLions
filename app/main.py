@@ -10,7 +10,7 @@ import tempfile
 
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
-from PySide6.QtCore import QLockFile, QProcess, QTimer  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QLockFile, QProcess, QTimer  # noqa: E402
 from PySide6.QtGui import QColor, QFont, QGuiApplication  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
 from loguru import logger  # noqa: E402
@@ -64,7 +64,7 @@ def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -
     app.setApplicationName("LibreLions")
     app.setApplicationDisplayName("LibreLions")
     app.setOrganizationName("LibreLions")
-    app.setApplicationVersion("1.110.1")
+    app.setApplicationVersion("1.110.2")
     log_path = setup_logging()
     logger.info("version {}, log {}", app.applicationVersion(), log_path)
     app.setFont(QFont("Microsoft YaHei UI", 10))
@@ -121,14 +121,42 @@ def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -
         return True
 
     engine = QQmlApplicationEngine()
+    qml_shutting_down = {"value": False}
+
+    def teardown_qml() -> None:
+        """Destroy QML while backend/themeBridge/i18n are still alive.
+
+        Otherwise Python drops those context QObjects during process teardown
+        while the QML engine is still alive, and every binding evaluates
+        'null' once, producing misleading 'Cannot read property ... of null'
+        warnings (accentMode/testLayout/appVersion/deviceName...)."""
+        if qml_shutting_down["value"]:
+            return
+        qml_shutting_down["value"] = True
+        try:
+            for obj in engine.rootObjects():
+                obj.close()
+            engine.deleteLater()
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+        except Exception:  # noqa: BLE001
+            pass
+
+    app.aboutToQuit.connect(teardown_qml)
     i18n = I18n(engine)
     i18n.set_restart_handler(restart_application)
     engine.rootContext().setContextProperty("i18n", i18n)
     backend = Backend()
     app.aboutToQuit.connect(backend.shutdown)
     engine.rootContext().setContextProperty("backend", backend)
-    engine.warnings.connect(
-        lambda warnings: [logger.warning("QML: {}", w.toString()) for w in warnings])
+    def qml_warnings(warnings) -> None:
+        shutting_down = qml_shutting_down["value"]
+        for warning in warnings:
+            if shutting_down:
+                logger.debug("QML shutdown: {}", warning.toString())
+            else:
+                logger.warning("QML: {}", warning.toString())
+
+    engine.warnings.connect(qml_warnings)
 
     HusApp.initialize(engine)
     theme = setup_theme(engine)
