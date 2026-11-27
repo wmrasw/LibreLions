@@ -1,14 +1,14 @@
 # LibreLions 交接说明（HANDOFF）
 
-> 当前版本：**v1.100**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.100，审计/路线见 AUDIT.md / ROADMAP.md。
+> 当前版本：**v1.101**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.101，审计/路线见 AUDIT.md / ROADMAP.md。
 
 ## 1. 项目与运行
 
 - 项目：Madlions NANO68（USB `373B:1064`，固件 1.10）的第三方离线本地驱动。
 - 代码：Python 3.10+ / PySide6 / PyHuskarUI QML / `n68.py` HID 核心。
 - 启动：`python run_app.py` 或 `start.bat`。
-- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.100.0")`；离线测试 59 项。
-- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.100（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.100 的修复状态）。
+- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.101.0")`；离线测试 59 项。
+- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.101（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.101 的修复状态）。
 
 ### v1.81 改动（2026-11-26，历史）
 
@@ -178,7 +178,7 @@
 - 已知限制：offscreen 软件渲染偶见一帧不重绘（数据正确），真实 GPU 窗口预期正常。（v1.99 在真实 Windows 窗口仍复现白屏，v1.100 改为 Loader 重建查看器彻底修复，见下）
 - 规模：SettingsPage.qml 648 行、QML 9363 行；59 项离线测试保持全通过；版本入口 1.99.0。
 
-### 本轮 v1.100 改动（2026-11-27）
+### v1.100 改动（2026-11-27，历史）
 
 - 问题：v1.99 在用户真机仍复现白屏（librelions 拉到底立刻切 PyHuskarUI 白屏；PyHuskarUI 滚一点切 HuskarUI 同样），本轮彻底修复。
 - 真实窗口根因：HusTextArea 内部是 T.ScrollView → contentItem 才是 QQuickFlickable；T.TextArea 的直接 parent 是 ScrollView，真正的 Flickable 不在 parent 链上，v1.99 的 resetTextScroll 沿 parent 链找 contentY 实际是空操作（offscreen 偶发 contentY=0 是内容高度变化自动 clamp 的假象）；且滚动态换 text 在 Qt 渲染层不可靠，即使 contentY=0 旧实例仍可能保留白屏帧。
@@ -186,6 +186,16 @@
 - 真实 Windows 窗口验证：两个复现场景均正常显示（右侧文本像素 1058/1484，contentY=0、首行在顶部）；长→短、短→长、连续 0→8→2→5→1 切换 PASS；右键菜单/复制/全选/主题颜色回归 PASS；tests 59、qmllint 0、selftest 通过、无设备 IO。
 - 说明：重建瞬间可能有短暂空白/一帧过渡，实测很快恢复；如仍有明显闪烁可再优化。
 - 规模：SettingsPage.qml 648 行、QML 9363 行；59 项离线测试保持全通过；版本入口 1.100.0。
+
+### 本轮 v1.101 改动（2026-11-27）
+
+- 问题：长许可证切换重建时加载稍慢，会看到白闪/空白。
+- 加载占位：文本区中间无边框、无背景卡片的小号「加载中…」（HusIcon.LoadingOutlined 18px 主色旋转 + HusText 12px colorTextTertiary），占位在重建期间显示，至少 80ms（避免一闪而过）。
+- 淡入：新 HusTextArea 查看器 opacity 0→1，160ms OutCubic（HusTheme.animationEnabled 时；关闭动画直接显示）；旧实例先销毁、新实例淡入，避免双影。
+- 状态机：loading / viewerOpacity / fadeIn / loadGeneration；快速连续切换用代次校验丢弃旧 Timer；showText 立即隐藏旧文本、显示占位。
+- 保留每次切换重建查看器、同条目跳过、不同条目即使同文本也重建、右键菜单/复制/全选、亮色白字/暗色默认/灰边框、左键框选/滚动/Esc。
+- 真实 Windows 窗口验证：场景1 librelions 拉到底→PyHuskarUI：t0/t50ms 占位可见、viewerOpacity=0、非底色像素约 62；t300ms 占位隐藏、opacity=1、darkPx=2469、contentY=0；场景2 同理 PASS；长→短/短→长（qt 9.5 万字符重建约 0.1s）/连续切换均 PASS；菜单/复制/全选/主题颜色回归 PASS；tests 59、qmllint 0、selftest 通过、无设备 IO。占位+淡入总过渡约 0.24–0.34s。
+- 规模：SettingsPage.qml 733 行、QML 9448 行；59 项离线测试保持全通过；版本入口 1.101.0。
 
 ## 2. 当前 UI 结构/约定
 
@@ -245,7 +255,7 @@
 - `app/qml/Main.qml`：窗口、侧栏、页面栈、页面切换/首页过渡、设置层、键盘测试覆盖层（testOpen/openTest/closeTest）、焦点/滚动重置；v1.89 起含统一未保存拦截 `requestGuardedNavigation` 与「配置未保存」对话框；v1.91 起弹窗统一为 LModal，v1.92 起保存并离开先 closeForWork 再执行写入；v1.93 起 BusyOverlay 不再放在 content 内（821 行）。
 - `app/qml/pages/LightingPage.qml`：灯效页（552 行）；v1.89 起含未保存保护（表单快照 dirty、`savePending`/`discardPending`、进入 `syncFromDev` 重置）。
 - `app/qml/pages/MacroPage.qml`：宏页（796 行）；v1.89 起含未保存保护（步骤快照 dirty、宏槽位切换 guard、`savePending`/`discardPending`、进入重新读取）；v1.90 起进入自动重读改用 `readMacrosQuiet()` 静默读取。
-- `app/qml/pages/SettingsPage.qml`：设置页 UI、面包屑、主题/配色控件、关于页（648 行）；v1.94 起关于页含版权卡「项目许可证：Apache License 2.0」与「开源许可声明」LModal（info tone、940 宽、左侧 9 项列表 + 右侧只读等宽全文）；v1.95 起关于卡新增 Qt/PySide6（LGPL-3.0 动态链接）醒目声明；v1.96 更新为 PySide6 三选一许可说明（LGPL-3.0/GPL-2.0/GPL-3.0，本项目选 LGPL-3.0）；v1.97 版权措辞改为「归各自的著作权人所有（详见源码文件头部声明）」，许可文本区新增右键菜单（HusContextMenu：「复制 / 全选」）；v1.98 许可文本区选中文字亮色 #ffffff/暗色主题默认、边框恒为 colorBorder 灰色；v1.99 尝试修复滚动后切换条目空白（真实窗口仍复现）；v1.100 改为每次切换条目用 Loader 销毁并重建 HusTextArea（新实例 contentY=0、无滚动/渲染残留；同条目跳过、不同条目即使文本相同也重建；右键菜单改从 Loader.item.textArea 取）。
+- `app/qml/pages/SettingsPage.qml`：设置页 UI、面包屑、主题/配色控件、关于页（733 行）；v1.94 起关于页含版权卡「项目许可证：Apache License 2.0」与「开源许可声明」LModal（info tone、940 宽、左侧 9 项列表 + 右侧只读等宽全文）；v1.95 起关于卡新增 Qt/PySide6（LGPL-3.0 动态链接）醒目声明；v1.96 更新为 PySide6 三选一许可说明（LGPL-3.0/GPL-2.0/GPL-3.0，本项目选 LGPL-3.0）；v1.97 版权措辞改为「归各自的著作权人所有（详见源码文件头部声明）」，许可文本区新增右键菜单（HusContextMenu：「复制 / 全选」）；v1.98 许可文本区选中文字亮色 #ffffff/暗色主题默认、边框恒为 colorBorder 灰色；v1.99 尝试修复滚动后切换条目空白（真实窗口仍复现）；v1.100 改为每次切换条目用 Loader 销毁并重建 HusTextArea；v1.101 重建期间显示「加载中…」占位（≥80ms）+ 新查看器 160ms OutCubic 淡入（loading/viewerOpacity/fadeIn/loadGeneration 状态机、代次校验）。
 - `app/qml/components/DeviceLanding.qml`：设备主页 + 右下角设置齿轮左侧 12px 的「键盘测试」入口（同一行，pill 样式不变）。
 - `app/qml/pages/TestPage.qml`：键盘测试页（923 行；固定物理布局（backend.testLayout()，无设备也可用、@FN 显示 FN）、本地按键事件捕获、按下缩放/回弹、三态与「统计」（APM 3 秒/清空）、重进清空、三行提示、面包屑/标题栏首页按钮关闭（Esc 计入按键统计），无设备通信）。
 - `app/qml/components/KeyboardView.qml`：键盘图组件（426 行）；v1.84 新增可选 `testPressed` / `testTested` 三态参数与按下缩放/回弹动画，其它页面不受影响。
@@ -284,7 +294,7 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
   - 清理前的完整备份：`backups/pre-orphan-clean-20261126-202850.json`（本地材料，不入库）。
 - **残余风险（v1.83 更新）**：高级键绑定已事务化——失败自动回滚旧 keymap/槽位/travel，回滚失败还会自动清理无引用孤儿槽位；同时提供 `orphan_slots()` / `clean-orphans` / `orphanReport()` / `cleanOrphanSlots()` 供检测与清理。仍可能的残余：回滚本身也失败时只能尽力清理 + 提示重试；GUI 入口已在 v1.83 完成（高级键页检测 warning +「清理」按钮），遇到异常也可先用 `python n68.py clean-orphans` 只读检查。
 - **不要为了“校验基线”直接 restore-all / 覆盖用户设备配置**。当前设备已与 FULL-BACKUP6 一致，无还原必要；只有用户明确要求恢复时才写。
-- 本轮（v1.100）用 Loader 销毁重建彻底修复许可文本切换白屏（无设备 IO），未写入/改动设备配置；设备键位仍与 FULL-BACKUP6 一致。
+- 本轮（v1.101）为许可查看器加加载占位与淡入（无设备 IO），未写入/改动设备配置；设备键位仍与 FULL-BACKUP6 一致。
 - 设备读写仍可能被官方网页驱动/HID 工具抢占；同一时间只允许一个程序操作键盘。
 - 主题/强调色/设置页相关代码不要重新引入已撤回的“设置页自身进场动画/额外 stop 逻辑”。
 
@@ -297,7 +307,7 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
 5. 设置页截图可纳入 `--shots` 或单独生成脚本（键盘测试页已纳入 --shots）。
 6. 键盘测试页可扩展：记录按键历史、测试结果导出（当前只有实时统计，关闭页面即清空）。
 7. 语言目前只有简体中文；若要英文需补 i18n。
-8. 发布前检查：版本已统一 v1.100；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；分发包携带 `LICENSE`、`licenses/`（含 LGPL-3.0/GPL-3.0/GPL-2.0 全文）、`THIRD_PARTY_NOTICES.md`；二进制分发用 PyInstaller `--onedir`（不要 onefile 隐藏 Qt）；应用内关于页/「开源许可声明」窗口的 LGPL-3.0 声明可见（版权、许可证全文、源码获取方式），不得添加限制替换 Qt 库/反向调试的条款。
+8. 发布前检查：版本已统一 v1.101；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；分发包携带 `LICENSE`、`licenses/`（含 LGPL-3.0/GPL-3.0/GPL-2.0 全文）、`THIRD_PARTY_NOTICES.md`；二进制分发用 PyInstaller `--onedir`（不要 onefile 隐藏 Qt）；应用内关于页/「开源许可声明」窗口的 LGPL-3.0 声明可见（版权、许可证全文、源码获取方式），不得添加限制替换 Qt 库/反向调试的条款。
 
 ## 7. 新对话开场建议
 
