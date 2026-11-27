@@ -2,7 +2,7 @@
 
 美加狮 MADLIONS NANO68（USB 373B:1064）的原生离线配置工具，包含命令行 n68.py 与图形界面 app/（PySide6 + HuskarUI/QML，Ant Design 风格）。不依赖官方网页驱动、不需要联网、不需要管理员权限。协议由官方 WebHID 驱动的 bundle 逆向，并用实体键盘逐项验证，完整逆向记录见 [REPORT.md](REPORT.md)。
 
-- 文档版本：v1.108.2（2026-11-27，恢复出厂卡片背景/按钮微调）
+- 文档版本：v1.109.0（2026-11-27，P1 工程化：HID 长操作异步、设备锁、99 测试、亮暗截图）
 - 审计与路线：[AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)
 - 当前状态与交接：[HANDOFF.md](HANDOFF.md)
 - 项目名：LibreLions（代码 Apache-2.0，文档 CC BY 4.0）
@@ -24,10 +24,11 @@
 - Windows 10/11，Python 3.10+。
 - 命令行 n68.py 只用 Python 标准库，无需 pip 安装。
 - 图形界面（app/，PySide6 6.11+ + PyHuskarUI/QML）依赖安装：双击 install.bat（或 pip install -r requirements.txt）。启动：双击 start.bat，或 python run_app.py。
-- 界面截图：docs/ui-devices.png（设备选择）、ui-lighting.png、ui-remap.png（改键）、ui-keys.png（行程）、ui-performance.png、ui-calibration.png、ui-config.png（本地配置）、ui-settings.png（界面设置）、ui-test.png（键盘测试）、ui-empty.png（无设备）等。
+- 自测：`python tests/run_tests.py`（102 项离线测试，无需设备，含 3 项设备锁回归）与 `python tests/visual_check.py`（37 图 / 14 组亮暗对的结构检查，需先有截图）。
+- 界面截图：docs/ui-*.png 共 37 张（14 个页面浅色 + 14 个页面暗色 + ui-main/ui-empty/ui-backup 等状态图）；`python -m app --shots` / `--shots-dark` 生成，`python tests/visual_check.py` 检查 37 图 / 14 组亮暗对（尺寸/非空白/亮暗差异，结构级检查）。
 - 键盘图：改键页按 68 键物理布局显示，支持 4 层切换、单键改键与「恢复默认键值」；行程页、自定义键灯页复用同一键盘图，多选后批量调参。
 - 键盘用原装 USB 线直连，尽量不经 Hub。
-- **同一时间只允许一个驱动进程**：官方网页驱动、n68.py、app/（图形界面）、其它 HID 工具会互相抢应答（HID 读是独占的），并发运行会表现为超时、读错帧或数据错乱。使用前请关闭官方网页驱动标签页。
+- **同一时间只允许一个驱动进程**：官方网页驱动、n68.py、app/（图形界面）、其它 HID 工具会互相抢应答（HID 读是独占的），并发运行会表现为超时、读错帧或数据错乱。使用前请关闭官方网页驱动标签页。v1.109.0 起 LibreLions 的 CLI/GUI 之间另有一把 Windows 命名互斥锁（默认等待 4s 后报「设备正被另一个 LibreLions 进程占用」；官方网页驱动不经过该锁，无法自动检测）。
 - 任何写入前先做完整备份：
 
 ~~~bash
@@ -467,11 +468,11 @@ start.bat         :: 启动 LibreLions
 - **设备选择页（首页，v1.07 起）**：设备卡片与连接状态、刷新设备、进入配置；支持可选本地官方产品图与自定义设备名；无设备时显示空状态并每 5s 自动等待接入，配置页断连会提示并返回首页。右下角齿轮打开设置层。
 - **改键**：68 键键盘图（4 层切换、单键选择）+ 右侧「键盘按键/系统/宏/灯效/扩展」分类键值网格 +「恢复默认键值」（带确认框，只恢复当前键默认值）。
 - **灯效**：主页面主灯模式/亮度/速度（5 档吸附并显示百分比）/全彩/自定义颜色/箱灯；子页「自定义键灯」逐键 RGB（可多选）。每次进入灯效页重置为设备当前状态（丢弃未保存编辑，且不主动 refresh）；有未写入修改时离开页面（含切子页）会弹「配置未保存」对话框。
-- **行程**：主页面行程/RT/死区编辑 + 每键 RT 开关/连续 RT/换轴 + 全局断触优化 + 实时预览；子页「性能」轮询率/防抖。
+- **行程**：主页面行程/RT/死区编辑 + 每键 RT 开关/连续 RT/换轴 + 全局断触优化 + 实时预览；子页「性能」轮询率/防抖。「应用性能设置」走 `applyPerfAsync` 后台线程（切换轮询率等待 USB 重枚举期间界面不冻结，忙碌遮罩/阶段文案持续更新，`operationFinished` 收尾）。
 - **高级键**：键盘图上选键，图形化编辑 MT / DKS / TGL / RS / OKS / SOCD / 宏绑定。DKS 区间 1-4 格保留浅灰底（`colorFillQuaternary`）但无常驻边框（`border.width=0`）；选中/拖选时显示主色块 + 白色数字，拖选逻辑不变。
 - **宏**：M1-M10 步骤编辑（按下/抬起、按键、延迟，支持增删/上下移动/保存/清空与键盘录制）。每次进入宏页先把选中槽位重置为 M1（返回宏页不再停留在上次选中的 M2-M10），再静默重读设备（`readMacrosQuiet()`，不闪全屏加载遮罩）并重置选中宏步骤；显式「重新读取」仍走普通读取并显示加载提示；有未保存修改时离开页面或切换 M1-M10 会弹「配置未保存」对话框。v1.106：最小窗口下向下拖拽步骤卡片不再消失（拖拽命中层固定在列表视口左侧，不随 delegate 回收）；拖拽结束后自动定位到插入位置（`positionViewAtIndex(..., ListView.Center)`）；「清空列表」只清空当前编辑列表并标脏、不写设备（toast「已清空编辑列表（未写入设备），点「保存宏」后生效」），保存宏时才真正写设备。
 - **校准**：官方流程校准页（实时上报开关、开始/保存、键盘图实时按压深度）。
-- **配置**：本地配置管理（命名保存/应用/重命名/删除/导入导出）、板载配置匹配与「板载配置·未备份」提示、整份备份/还原（还原前自动保存 pre-restore 快照，restore 前做 VID/PID 校验并失败自动回滚）。底部「恢复出厂」卡片（透明背景 + colorBorder 细边框、正常标题色；按钮为小号（sizeHint small）全称「恢复出厂设置」）：仅设备连接时可用；强调色固定红色 #E5484D（hover #F06A6A / active #C93C42，白字，不跟随主题强调色）；点击为两步确认——第一步「恢复出厂设置」说明（红色「继续」/「取消」），第二步「二次确认」提示「清空之后，校准数据不可从备份中应用，是否真的要恢复出厂？」（红色「确认恢复」「取消」），只有第二步确认才调用 `backend.factoryReset()`（先自动备份再发送 0xEE）。
+- **配置**：本地配置管理（命名保存/应用/重命名/删除/导入导出）、板载配置匹配与「板载配置·未备份」提示、整份备份/还原（还原前自动保存 pre-restore 快照，restore 前做 VID/PID 校验并失败自动回滚）。底部「恢复出厂」卡片（透明背景 + colorBorder 细边框、正常标题色；按钮为小号（sizeHint small）全称「恢复出厂设置」）：仅设备连接时可用；强调色固定红色 #E5484D（hover #F06A6A / active #C93C42，白字，不跟随主题强调色）；点击为两步确认——第一步「恢复出厂设置」说明（红色「继续」/「取消」），第二步「二次确认」提示「清空之后，校准数据不可从备份中应用，是否真的要恢复出厂？」（红色「确认恢复」「取消」），只有第二步确认才调用 `backend.factoryResetAsync()`（后台线程执行「备份→发送 0xEE→等待设备恢复→回读」，`operationFinished` 收尾；先自动备份再发送 0xEE）。
 - **设置（全屏层，不占侧栏）**：界面设置（主题/配色改为两个 LSegmented 分段选择器：主题 3 段浅色/深色/跟随系统、配色 3 段默认紫/跟随系统/自定义（均 block 等宽铺满；轨道 colorFillSecondary 灰色、选中胶囊 colorPrimary 白色文字）；「默认紫」把主色设为 #722ED1 并持久化 `accentMode="default"`，跟随系统=system、自定义=custom；右侧颜色选择器仅自定义模式可用且改为「关闭后提交」——拖动只更新面板，关闭取色器才调用 `themeBridge.setCustomAccent` 一次；切换主题/配色时显示全窗「应用中…」无转圈遮罩（先让遮罩绘制 30ms，再执行主题重算，40ms 后关闭；仅该遮罩无转圈，常规设备忙碌与初始加载仍带转圈）；语言下拉保留且不可清除）与关于；每次打开都回到「界面设置」。关于页版权卡显示「项目许可证：Apache License 2.0」，并新增「开源许可声明」按钮：打开独立 LModal（info tone，约 940 宽，左侧 9 个第三方项目、右侧只读等宽许可证全文，可滚动，单按钮「关闭」），读取仓库许可证文件、离线可用。关于卡另有醒目许可声明：PySide6 / shiboken6 提供 LGPL-3.0、GPL-2.0、GPL-3.0 三种开源许可选项（另可 Qt 商业许可），本项目选择 LGPL-3.0 并按动态链接使用；Qt 库按 LGPL-3.0 使用，共享库独立可替换。许可窗口的 Qt/PySide6 条目正文前有「合规提示（PySide6 三选一许可；本项目选择 LGPL-3.0 动态链接）」块：列出三种许可选项与本项目选择，并依次附 LGPL-3.0、GPL-3.0、GPL-2.0 全文（含著作权人说明、可替换库说明、qt.io/code.qt.io 链接）。许可窗口右侧文本区支持右键菜单（PyHuskarUI `HusContextMenu`，小号样式）：「复制 / 全选」，无选中时「复制」置灰、已全选时只显示「复制」，复制写入剪贴板、全选可用，菜单夹取在文本区内；左侧框选/滚动/Esc 关闭不受影响。Qt/PySide6 版权措辞为「版权归各自的著作权人所有，详见其源码文件头部声明」。许可文本区选中文字：亮色模式为白色 #ffffff（叠在品牌主色 60% 选区上提高可读性），暗色模式保持主题默认选中文字色 #f3f3f3（非纯白）；边框始终为对应主题灰色（亮 #26000000 / 暗 #26f3f3f3，即 `HusTheme.Primary.colorBorder`），hover/focus/选中文本时不再变主题主色；选区底色、右键菜单、左键框选、滚动、Esc 均不变。切换左侧条目时销毁并重建右侧文本查看器（新实例天然 contentY=0、无滚动/渲染残留，彻底避免滚动后切换条目的白屏；同一条目重复点击保留用户滚动，不同条目即使文本相同也重建；重开窗口首项同样重建）。重建期间文本区显示无边框/无背景的小号「加载中…」占位（18px 主色旋转图标 + 12px colorTextTertiary 文字），至少显示 80ms；新查看器 opacity 0→1 160ms OutCubic 淡入（关闭动画时直接显示），旧实例先销毁避免双影；快速连续切换用代次校验丢弃旧 Timer；占位+淡入总过渡约 0.24–0.34s。
 - **下拉框清除规则（v1.102）**：全项目 16 个 HusSelect 按「空状态是否合法」分类——8 个保留 ×（可清空/未选是合法状态：高级键 MT 单击/按住目标、DKS 动作 0-3、TGL 切换目标、宏步骤按键），8 个 `clearEnabled:false`（只显示向下箭头：高级键类型、SOCD 模式、宏编号 M1-M10、轴体型号、宏步骤方向、轮询率、防抖等级、语言）；另修复 AdvancedPage 用户点选/清除后 currentIndex 绑定断开不跟随页面状态的问题（`syncFormSelects()` 命令式回写）。v1.103 起 8 个可清除下拉改用 LSelect：右侧增加透明清除命中层（整行高度、宽约 30px/按控件宽度自适应，仅当有值且悬停时生效），点击等同原清除（currentIndex=-1 + clickClear），× 图标不易点的问题得到缓解。
 - **键盘测试（全屏覆盖层，不占侧栏，v1.83 起；v1.86 入口/提示细节调整）**：主页右下角、设置齿轮左侧 12px（同一行）的「键盘测试」pill 按钮进入，pill 样式不变（1120×720 不重叠）；主标题「键盘测试」+ 副标题「按下键盘上的按键进行测试。」整体右移 14px（与面包屑视觉对齐）。每次重新进入测试页会清空上次测试内容（当前按下 / 最大同时 / 累计次数 / 已测试键 / 最近按键 / APM 全部归零，复用 clearAll；隐藏时仍只清按下防卡键，焦点变化不会误清空）；键盘图为固定物理布局（`backend.testLayout()` 只读读取 app/layout.json，不依赖设备 keymap / labels），未连接设备也能正常显示与测试（可测键固定 67，@FN 显示为「FN」）；只捕获本机窗口的按键事件，不产生任何设备 I/O、不与键盘通信：按下键帽缩小（scale 0.93）并高亮、松开回弹，键位三态（按下 / 已释放 / 未测试）；「统计」面板显示当前按下、最大同时按下、累计按键次数、已测试 N/67、最近按键与 APM（3 秒，最近 3 秒按下次数 × 20），可一键清空；黄色提示三行：部分按键可能由硬件处理而无法被捕获 / 更改过绑定的按键可能无法被正常捕获 / 测试时需窗口在前台（本页只读本地按键，不与键盘通信）。页面无右上角「返回首页」按钮，点左上角「首页」面包屑或标题栏首页按钮关闭；Esc 不退出，作为可测试按键被捕获并计入统计；与设置层互斥。
@@ -479,15 +480,15 @@ start.bat         :: 启动 LibreLions
 - **弹窗（v1.91 起；v1.92 补充「先关闭再执行」）**：全软件弹窗统一使用 `components/LModal.qml` 外壳（继承 HusModal）：语义 tone 决定标题图标（none / info / warning / danger），副标题统一走 `description`，底部按钮统一为 [取消] [次操作] [确认(主色)]，按钮均 `focusPolicy: Qt.NoFocus`；输入型弹窗无图标、body 只放输入控件；确认后先无动画关闭弹窗（`LModal.closeForWork()`），再在事件循环下一拍执行设备写入/跳转，避免与全局忙碌遮罩同屏。
 - **忙碌遮罩（v1.93 起；v1.105 修正转圈范围）**：BusyOverlay 改为 Overlay 层 Popup，覆盖整个窗口（含自绘标题栏），忙碌期间拦截标题栏/窗口按钮的 QML 点击；初始加载同样覆盖整窗，颜色/旋转图标/文案不变。转圈规则：只有主题/配色「应用中…」遮罩不带转圈（`showSpinner = !applyingAppearance || initialLoading`），设备读取/写入等常规忙碌与初始加载都保留转圈。已知限制：HusWindow 原生 WM_NCHITTEST 使标题栏空白处仍可拖动窗口（QML Overlay 拦不到原生命中），按钮点击已被拦截。
 
-本地配置档在 `%LOCALAPPDATA%\LibreLions\profiles\<设备 ID>\`，主题/强调色在 `ui-settings.json`（themeMode/accentMode/customAccent，默认深色）；pre-restore 快照与日志也在 `%LOCALAPPDATA%\LibreLions\` 下。界面截图见 docs/ui-devices.png、ui-lighting.png、ui-remap.png、ui-keys.png、ui-calibration.png、ui-settings.png、ui-test.png 等。
+本地配置档在 `%LOCALAPPDATA%\LibreLions\profiles\<设备 ID>\`，主题/强调色在 `ui-settings.json`（themeMode/accentMode/customAccent，默认深色）；pre-restore 快照与日志也在 `%LOCALAPPDATA%\LibreLions\` 下。界面截图见 docs/ui-*.png（37 张，含 14 组浅/暗配对与 ui-main 等状态图）。
 
-已知限制：设备 I/O 目前在 GUI 主线程同步执行，单次操作约 0.3-2s（期间界面无响应），后续版本会移到工作线程。
+已知限制：长操作（性能应用 / 恢复出厂）已改为后台 QThread 执行；普通读取/写入（非长操作）仍在 GUI 主线程同步执行（单次约 0.3-1s），backup/restore 仍同步（GUI 暂无入口）。
 
 ## 18. 安全提示与已知限制
 
 ### 18.1 安全提示
 
-- 不要并发运行两个驱动进程（包括官方网页驱动）；HID 读会被抢，可能出现超时或读到错误数据。
+- 不要并发运行两个驱动进程（包括官方网页驱动）；HID 读会被抢，可能出现超时或读到错误数据。LibreLions CLI/GUI 之间已用跨进程命名互斥锁串行化（默认 4s 超时并给出明确提示）；官方网页驱动/其它 HID 工具不经过该锁，无法自动检测。
 - 写入前先 dump 完整备份；恢复后建议再跑一次 dump 对比。
 - 修改轮询率会触发 USB 重枚举，写入过程中设备短暂消失是正常现象。
 - 校准：CLI 提供 cal start/finish/status，GUI 提供校准页；校准数据固件不可读取/备份，误校准只能重新校准。恢复出厂设置提供显式入口（CLI factory-reset / GUI 恢复出厂卡两步确认，执行前自动备份），但仍会清空配置并可能清除校准；固件刷写不提供。
@@ -498,7 +499,10 @@ start.bat         :: 启动 LibreLions
 - direction（func[11]）与 monochromaticIndex（func[13]）在本机型无可见效果（v0.19 实测），保留字段但 UI 不提供。
 - 逐键 RGB 只在自定义灯效模式下生效。
 - DKS 区间用 4 个深度区间拖选（对应官方 UI）；深度按「开下 / 下底 / 开上 / 上顶」标注，动作区支持只填 1-4 个（未填的动作不触发），未填动作或区间时提示且不保存。
-- GUI 设备 I/O 在主线程同步执行，长操作期间界面会无响应（下一阶段线程化）。
+- 后台线程只覆盖长操作（applyPerf / factoryReset）；普通读取/写入仍在 GUI 主线程同步执行（单次约 0.3-1s），backup/restore 仍同步（GUI 暂无入口）。GUI 进程把设备锁超时设为 1.0s（避免主线程无遮罩冻结 4s；CLI 默认仍 4s）。
+- 跨进程设备锁只覆盖 LibreLions CLI/GUI；官方网页驱动/其它 HID 工具不参与，仍可能抢占设备。
+- async 的自动化覆盖仍限于 fake harness；设备锁有 3 项离线回归（同线程重入、跨进程争用超时、子进程退出后获取），尚未做真实设备端到端。
+- 视觉检查为结构级 smoke（尺寸/非空白/亮暗差异），不做像素级 golden 比对。
 - 未打包发布（用户明确暂不考虑发布打包；若将来发布需 PyInstaller --onedir，分发包携带 `LICENSE`、`licenses/`、`THIRD_PARTY_NOTICES.md`，并保留应用内 LGPL 声明（关于页/「开源许可声明」窗口可见），满足 LGPL 可替换库要求）。
 
 ### 18.3 未解 / 不确定清单
@@ -2121,3 +2125,12 @@ payload:
 - 卡片按钮改 sizeHint: "small"，按钮文案改为全称「恢复出厂设置」（原来短文案「恢复出厂」）；红色固定强调不变。
 - 其余两步确认/弹窗/红色强调逻辑不变；验证：qmllint ConfigPage 0 syntax、tests 59 PASS、offscreen selftest 通过。
 - 59 项离线测试保持全通过；版本入口 app/main.py 的 setApplicationVersion 设为 1.108.2。
+
+### v1.109.0 P1 工程化（2026-11-27）
+
+- HID 长操作后台线程化（P1-4）：backend 新增单 QThread + worker（_HidOpWorker），把 applyPerf / factoryReset 的阻塞 HID 体放到后台线程；新增 applyPerfAsync / factoryResetAsync（立即返回 pending）与 operationStarted/operationFinished 信号；PerformancePage 改调 applyPerfAsync，ConfigPage.doFactoryReset 改调 factoryResetAsync 并用 operationFinished 收尾；主线程 busy 遮罩/阶段文案持续更新，n68 observer 跨线程用 ioActivityChanged 队列信号转主线程；同步 applyPerf/factoryReset 保留兼容；backup/restore 仍同步（GUI 未调用）。fake 慢操作 1.86s/2.66s 期间主线程 40/57 次心跳、最大间隔 <60ms，失败/重复触发/关闭线程均通过，无跨线程 Qt 警告。评审后加固：worker 结果 dict/emit 异常也会回传失败结果不卡死；shutdown 清理在途 async/busy 状态；移除未使用的 asyncStageChanged 死信号。
+- 跨进程设备锁（原 P2 提前做）：n68.py 新增 Windows 命名 mutex（`Global\\LibreLions-NANO68-DeviceLock-v1`，环境变量可覆盖；Hid 与 Nano68 会话获取/释放，默认 4s 超时抛 DeviceBusyError，崩溃自动 abandoned 释放，同线程可重入）；CLI/GUI 同时操作时后者等待/超时并给明确提示（官方网页驱动不经过本锁，无法自动检测）。跨进程超时 0.7/8.6s、崩溃 0.08s 释放、同进程重入、CLI info 失败信息清晰；GUI 进程设置 `N68_DEVICE_LOCK_TIMEOUT=1.0`（避免主线程无遮罩冻结 4s，CLI 默认仍 4s）；未写设备。
+- P1-C 回归：tests/run_tests.py 新增 40 项（parse_reply/parse_debug_frame fuzz、build_frame 边界、load_dump 12 项、orphan_slots 5 项、collect_all 5 项）与 3 项设备锁自动回归（同线程重入、跨进程争用超时、子进程退出后可获取），总 59→102 PASS；app/main.py 新增 --shots-dark，--shots 增加设置页/关于/许可（现浅色 14 页 + 暗色 14 页）；新增 tests/visual_check.py（37 图/14 对，检查尺寸/非空白/亮暗差异，PASS）；docs/ui-*.png 已更新（含 settings/about/license 与 dark 版本），ui-main.png 已用最新 UI 重新生成；shots 不写用户 ui-settings.json（当前仍 custom/#722ed1/themeMode0）。
+- 规模实测：n68.py 2800 行；backend 3390 行/79 @Slot/22 Signal；app/main.py 243 行；QML 9904 行（Main 862 + pages 6885 + components 2138 + qmldir 19）；tests/run_tests.py 923 行/102 项，tests/visual_check.py 186 行；docs/ui-*.png 37 张。
+- 已知剩余：P1-5 打包/CI 暂缓；普通 HID 读写（非长操作）仍在主线程；backup/restore 仍同步；官方网页驱动不参与锁；视觉检查非像素级 golden；异步/锁未做真实设备端到端；设备仍为手动恢复后状态，BASELINE-FACTORY 与校准未验证结论不变。
+- 版本入口 app/main.py 的 setApplicationVersion 设为 1.109.0。

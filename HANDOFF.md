@@ -1,14 +1,14 @@
 # LibreLions 交接说明（HANDOFF）
 
-> 当前版本：**v1.108.2**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.108.2，审计/路线见 AUDIT.md / ROADMAP.md。
+> 当前版本：**v1.109.0**（2026-11-27）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.109.0，审计/路线见 AUDIT.md / ROADMAP.md。
 
 ## 1. 项目与运行
 
 - 项目：Madlions NANO68（USB `373B:1064`，固件 1.10）的第三方离线本地驱动。
 - 代码：Python 3.10+ / PySide6 / PyHuskarUI QML / `n68.py` HID 核心。
 - 启动：`python run_app.py` 或 `start.bat`。
-- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.108.2")`；离线测试 59 项。
-- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.108.2（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.108.2 的修复状态）。
+- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.109.0")`；离线测试 102 项。
+- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.109.0（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.109.0 的修复状态）。
 
 ### v1.81 改动（2026-11-26，历史）
 
@@ -262,12 +262,21 @@
 - 验证：qmllint ConfigPage 0 syntax、tests 59 PASS、offscreen selftest 通过；临时 QML harness 实际打开页面并点按钮验证：卡片白色、按钮/图标/确认按钮均为 #E5484D、第一弹窗出现、继续后第二弹窗标题/文案正确；无设备 IO。
 - 规模：ConfigPage.qml 680 行、QML 9890 行；59 项离线测试保持全通过；版本入口 1.108.1。
 
-### 本轮 v1.108.2 改动（2026-11-27）
+### v1.108.2 改动（2026-11-27，历史）
 
 - 卡片背景由普通卡片色改成 transparent（保留 colorBorder 细边框）。
 - 卡片按钮改 sizeHint: "small"，按钮文案改为全称「恢复出厂设置」（原来短文案「恢复出厂」）；红色固定强调不变。
 - 其余两步确认/弹窗/红色强调逻辑不变；验证：qmllint ConfigPage 0 syntax、tests 59 PASS、offscreen selftest 通过。
 - 规模：ConfigPage.qml 681 行、QML 9891 行；59 项离线测试保持全通过；版本入口 1.108.2。
+
+### 本轮 v1.109 改动（2026-11-27）
+
+- HID 长操作后台线程化（P1-4）：app/backend.py 新增单 QThread + worker QObject（_HidOpWorker），把 applyPerf / factoryReset 的阻塞 HID 体（写轮询率等待重枚举、恢复出厂备份+0xEE+等待+回读）放到后台线程；新增 applyPerfAsync / factoryResetAsync（立即返回 pending）、operationStarted / operationFinished 信号；QML PerformancePage 改调 applyPerfAsync，ConfigPage.doFactoryReset 改调 factoryResetAsync 并用 operationFinished 收尾；主线程 busy 遮罩/阶段文案持续更新，n68 observer 跨线程用 ioActivityChanged 队列信号转主线程；同步 applyPerf/factoryReset 保留兼容；backup/restore 仍同步（GUI 未调用）。验证：fake 慢操作 1.86s/2.66s 期间主线程 40/57 次心跳、最大间隔 <60ms，失败/重复触发/关闭线程均通过，无跨线程 Qt 警告。评审后加固：worker 结果 dict/emit 异常也会回传失败结果不卡死；shutdown 清理在途 async/busy 状态；移除未使用的 asyncStageChanged 死信号。
+- 跨进程设备锁（原 P2 提前做）：n68.py 新增 Windows 命名 mutex（Global\LibreLions-NANO68-DeviceLock-v1，env 可覆盖；Hid 与 Nano68 会话获取/释放，默认 4s 超时抛 DeviceBusyError，崩溃自动 abandoned 释放，同线程可重入）；CLI/GUI 同时操作时后者等待/超时并给明确提示（官方网页驱动不经过本锁，无法自动检测）。验证：跨进程超时 0.7/8.6s、崩溃 0.08s 释放、同进程重入、CLI info 失败信息清晰；GUI 进程设 `N68_DEVICE_LOCK_TIMEOUT=1.0`（避免主线程无遮罩冻结 4s，CLI 默认仍 4s）；离线测试新增 3 项锁回归；未写设备。
+- P1-C 回归：tests/run_tests.py 新增 40 项（parse_reply/parse_debug_frame fuzz、build_frame 边界、load_dump 12 项、orphan_slots 5 项、collect_all 5 项）与 3 项设备锁自动回归（同线程重入、跨进程争用超时、子进程退出后可获取），总 59→102 PASS；app/main.py 新增 --shots-dark，--shots 增加设置页/关于/许可（现浅色 14 页 + 暗色 14 页）；新增 tests/visual_check.py（37 图/14 对，检查尺寸/非空白/亮暗差异，PASS）；docs/ui-*.png 已更新（含 settings/about/license 与 dark 版本），ui-main.png 已用最新 UI 重新生成；shots 不写用户 ui-settings.json（当前仍 custom/#722ed1/themeMode0）。
+- 规模：n68.py 2800 行；app/backend.py 3390 行（79 @Slot / 22 Signal / 7 Property）、app/main.py 243 行；QML 9904 行（Main 862 + 11 页面 6885 + 11 组件 2138 + qmldir 19）；tests/run_tests.py 923 行/102 项、tests/visual_check.py 186 行；docs/ui-*.png 37 张（14 浅 + 14 暗 + 状态图）。
+- 已知剩余：P1-5 打包/CI 暂缓；普通 HID 读写（非长操作）仍在主线程（GUI 锁超时 1.0s）；backup/restore 仍同步（GUI 无入口）；官方网页驱动不参与设备锁；async 自动化覆盖仍限于 fake harness（设备锁有 3 项离线回归）；视觉检查为结构级 smoke 而非 golden；设备仍为手动恢复后状态，BASELINE-FACTORY 与校准未验证结论不变。
+- 102 项离线测试保持全通过；版本入口 1.109.0。
 
 ## 2. 当前 UI 结构/约定
 
@@ -301,7 +310,9 @@
 - HusSegmented/LSegmented 用法（v1.102 起；v1.103 配色统一；v1.104 配色改 3 段）：用于 2-3 段互斥选择（主题 3 段宽 330、配色 3 段宽 330：默认紫/跟随系统/自定义），`block:true` 让每段等宽铺满；currentIndex 与外部状态双向同步时用 onXxxChanged 命令式回写，仅用户点击且值变化时保存一次。v1.103 起设置页改用 `components/LSegmented.qml`：轨道 colorFillSecondary、选中胶囊 colorPrimary、文字白色。
 - 取色器与主题应用（v1.104）：LColorPicker 拖动只更新面板，`committed(color)` 仅在 popup 关闭时发出，SettingsPage 用 committed 调 `setCustomAccent` 一次；切换主题/配色统一走 Main `applyAppearance(action)`（BusyOverlay `showSpinner=false`、`textOverride="应用中…"`，30ms 后执行主题重算、40ms 后关闭）；标题栏主题按钮同样走该路径，初始加载仍保留转圈。
 - 宏页拖拽与清空（v1.106）：拖拽命中层固定在 `stepList` 视口左侧拖动列（`macroStepDragHandle`，不随 delegate 回收），按 `contentY + mouse.y`（行高 44）计算行号，修复最小窗口自动滚动时拖拽中断；`finishStepDrag` 记录插入下标，model 更新/`forceLayout` 后用 `positionViewAtIndex(index, ListView.Center)` 定位到插入点；「清空列表」只清空当前编辑列表并 `refreshDirty`、不写设备（toast「已清空编辑列表（未写入设备），点「保存宏」后生效」），保存宏时才真正写设备。
-- 危险操作/恢复出厂（v1.108 起；v1.108.1 调整 UI）：配置页「恢复出厂」卡片（v1.108.2 起透明背景 + 细边框、正常标题色；按钮为小号全称「恢复出厂设置」）仅设备连接时可用；强调色固定 #E5484D（hover #F06A6A / active #C93C42，白字，不跟随主题）；两步确认——第一步「恢复出厂设置」说明弹窗（红色「继续」/「取消」），第二步「二次确认」提示「校准数据不可从备份中应用」（红色「确认恢复」/「取消」），仅第二步确认后 `dismissForWork` + `Qt.callLater` 调 `backend.factoryReset()`（备份→发送 0xEE→等待设备恢复→刷新，返回 saved）。CLI `factory-reset` 默认 dry-run，`--apply` 才发送且先自动备份。
+- 危险操作/恢复出厂（v1.108 起；v1.108.1 调整 UI）：配置页「恢复出厂」卡片（v1.108.2 起透明背景 + 细边框、正常标题色；按钮为小号全称「恢复出厂设置」）仅设备连接时可用；强调色固定 #E5484D（hover #F06A6A / active #C93C42，白字，不跟随主题）；两步确认——第一步「恢复出厂设置」说明弹窗（红色「继续」/「取消」），第二步「二次确认」提示「校准数据不可从备份中应用」（红色「确认恢复」/「取消」），仅第二步确认后 `dismissForWork` + `Qt.callLater` 调 `backend.factoryResetAsync()`（备份→发送 0xEE→等待设备恢复→刷新，返回 saved），完成/失败由 `operationFinished` 收尾。CLI `factory-reset` 默认 dry-run，`--apply` 才发送且先自动备份。
+- 后台线程（v1.109）：长操作 applyPerf / factoryReset 走单 QThread + `_HidOpWorker`；QML 调 `applyPerfAsync` / `factoryResetAsync` 立即得 pending，完成由 `operationFinished(op, result)` 统一收尾（成功 reload/updated，失败 toast）；同步 `applyPerf`/`factoryReset` 保留兼容；普通短读写仍在主线程；backup/restore 仍同步（GUI 无入口）；n68 observer 跨线程经 `ioActivityChanged` 队列信号回主线程。
+- 设备锁（v1.109）：`Hid` / `Nano68` 会话共用 Windows 命名 mutex（默认 `Global\\LibreLions-NANO68-DeviceLock-v1`，`N68_DEVICE_LOCK_NAME` / `N68_DEVICE_LOCK_TIMEOUT` 可覆盖），默认 4s 超时抛 `DeviceBusyError`，进程崩溃自动 abandoned 释放，同线程可重入；官方网页驱动/其它 HID 工具不参与该锁，无法自动检测。
 - 忙碌遮罩（v1.93 起；v1.105 修正转圈范围）：BusyOverlay 使用 Overlay 层 Popup 覆盖整个窗口（含自绘标题栏），忙碌期间拦截标题栏/窗口按钮的 QML 点击，初始加载（forceVisible）同样覆盖整窗；颜色/旋转图标/文案不变。转圈规则：只有主题/配色「应用中…」遮罩无转圈，设备读写等常规忙碌与初始加载均保留转圈（`showSpinner = !applyingAppearance || initialLoading`）。已知限制：HusWindow 原生 WM_NCHITTEST 使标题栏空白处仍可拖动窗口（QML 拦不到原生命中），按钮点击已被拦截。
 - 动画约定：
   - 配置页内部换页：页面区域淡入 + 上浮（180/220ms）。
@@ -345,21 +356,24 @@
 - `app/qml/components/LModal.qml`：全项目统一弹窗外壳（188 行）；继承 HusModal，提供 tone 图标（none/info/warning/danger）、description 副标题与 [取消][次操作][确认] 底部按钮；v1.91 起 16 个弹窗全部迁移；v1.92 新增 `closeForWork()`（确认后先无动画关闭再执行写入）。
 - `app/theme_bridge.py`：强调色桥接、应用主题主色、持久化（88 行）；v1.104 新增 default 模式（#722ED1），setAccentMode 允许 default/system/custom。
 - `app/ui_settings.py`：`ui-settings.json` 读写（themeMode/accentMode/customAccent，80 行）；v1.104 起 accentMode 校验允许 default/system/custom。
-- `app/main.py`：版本、启动、主题初始化、`themeBridge` context property。
-- `app/backend.py`：QML ↔ n68.py；`appVersion()`、`openLogFolder()`、主题设置槽；v1.82 起高级键绑定事务化回滚（`_adv_undo_*` / `_adv_failure_message`）、孤儿槽位 `orphanReport()` / `cleanOrphanSlots()`、restore/applyPerf 连续遮罩与阶段文案；v1.85 新增只读静态布局槽 `testLayout()`；v1.90 新增静默读取槽 `readMacrosQuiet()`；v1.94 新增只读许可目录槽 `licenseCatalog()`（无设备 IO）；v1.95 在 Qt/PySide6 条目正文前生成「合规提示（LGPL-3.0 动态链接）」块；v1.96 更新为「PySide6 三选一许可」块并依次附 LGPL-3.0、GPL-3.0、GPL-2.0 全文；v1.97 版权措辞改为「归各自的著作权人所有」、catalog 的 Qt license 字段精简为「LGPL-3.0 / GPL-2.0 / GPL-3.0」；v1.108 新增恢复出厂槽 `factoryReset()`（先备份→发送 0xEE→等待恢复→刷新，返回 saved）（72 个 @Slot，3066 行）。
+- `app/main.py`：版本、启动、主题初始化、`themeBridge` context property（243 行；支持 `--selftest` / `--shots` / `--shots-dark`；GUI 设 `N68_DEVICE_LOCK_TIMEOUT=1.0`）。
+- `app/backend.py`：QML ↔ n68.py；`appVersion()`、`openLogFolder()`、主题设置槽；v1.82 起高级键绑定事务化回滚（`_adv_undo_*` / `_adv_failure_message`）、孤儿槽位 `orphanReport()` / `cleanOrphanSlots()`、restore/applyPerf 连续遮罩与阶段文案；v1.85 新增只读静态布局槽 `testLayout()`；v1.90 新增静默读取槽 `readMacrosQuiet()`；v1.94 新增只读许可目录槽 `licenseCatalog()`（无设备 IO）；v1.95 在 Qt/PySide6 条目正文前生成「合规提示（LGPL-3.0 动态链接）」块；v1.96 更新为「PySide6 三选一许可」块并依次附 LGPL-3.0、GPL-3.0、GPL-2.0 全文；v1.97 版权措辞改为「归各自的著作权人所有」、catalog 的 Qt license 字段精简为「LGPL-3.0 / GPL-2.0 / GPL-3.0」；v1.108 新增恢复出厂槽 `factoryReset()`；v1.109 新增后台 QThread + `_HidOpWorker`、`applyPerfAsync`/`factoryResetAsync`、`operationStarted`/`operationFinished`、`ioActivityChanged`（worker/shutdown 加固，79 个 @Slot / 22 个 Signal，3390 行）。
 - `licenses/`：9 份许可证文本；v1.94 新增 `colorama-BSD-3-Clause.txt`、`win32-setctime-MIT.txt`、`Python-PSF-LICENSE.txt`；v1.96 新增 `GPL-2.0.txt`（官方 SPDX GPL-2.0-only 全文），与 THIRD_PARTY_NOTICES.md 及关于页许可窗口对应。
-- `n68.py`：驱动核心 + CLI（2557 行）；v1.82 新增纯函数 `orphan_slots()` 与子命令 `clean-orphans`（默认 dry-run），dump 增加 `schema=1`；v1.87 修复 `resolve_key()` 裸数字解析（KC 名字优先，0-9 → KC_0..KC_9，原始键码用 0x 前缀）；v1.108 新增 `factory_reset()`（0xEE 空 payload）与 CLI `factory-reset`（默认 dry-run，--apply 先备份再发送）。
+- `n68.py`：驱动核心 + CLI（2800 行）；Windows 命名互斥跨进程设备锁（默认 `Global\\LibreLions-NANO68-DeviceLock-v1`，4s 超时 `DeviceBusyError`，崩溃自动释放，同线程可重入）；v1.82 新增纯函数 `orphan_slots()` 与子命令 `clean-orphans`（默认 dry-run），dump 增加 `schema=1`；v1.87 修复 `resolve_key()` 裸数字解析（KC 名字优先，0-9 → KC_0..KC_9，原始键码用 0x 前缀）；v1.108 新增 `factory_reset()`（0xEE 空 payload）与 CLI `factory-reset`（默认 dry-run，--apply 先备份再发送）。
+- `tests/run_tests.py`：离线协议/后端测试（923 行，102 项 check，含 3 项设备锁回归）；`tests/visual_check.py`：截图结构/亮暗差异检查（186 行，37 图/14 对）。
 - `app/qml/pages/SettingsPage.qml` 的 `githubUrl` 目前硬编码为 `https://github.com/wmrasw/LibreLions`，发布前请和用户确认。
 
 ## 4. 验证命令
 
 ```bash
-python tests/run_tests.py     # 59 项离线测试，无需设备
-python -m app --shots         # 11 个页面截图（含键盘测试页），需要设备连接
+python tests/run_tests.py     # 102 项离线测试，无需设备（含 3 项设备锁回归）
+python tests/visual_check.py  # 37 图/14 组亮暗对结构检查（需先有截图）
+python -m app --shots         # 浅色 14 页截图（含设置/关于/许可/键盘测试页），需要设备连接
+python -m app --shots-dark    # 暗色 14 页截图（输出 *-dark.png），需要设备连接
 ```
 
-- 当前测试结果：全通过。
-- `--shots` 不包含设置页；`docs/ui-settings.png` 是单独用 QML harness 生成的。
+- 当前测试结果：102 项全通过；visual_check 37 图/14 对全 PASS。
+- `--shots` 现包含设置页/关于/许可页（浅色 14 页），`--shots-dark` 输出对应暗色 14 页；截图脚本不写用户 `ui-settings.json`。
 - 本机当前存在 `%LOCALAPPDATA%\LibreLions\ui-settings.json`（用户本地主题/强调色设置），不要随意删除或覆盖。
 
 ## 5. 设备状态/风险（重要）
@@ -391,8 +405,8 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
 5. 设置页截图可纳入 `--shots` 或单独生成脚本（键盘测试页已纳入 --shots）。
 6. 键盘测试页可扩展：记录按键历史、测试结果导出（当前只有实时统计，关闭页面即清空）。
 7. 语言目前只有简体中文；若要英文需补 i18n。
-8. 发布前检查：版本已统一 v1.108.2；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；分发包携带 `LICENSE`、`licenses/`（含 LGPL-3.0/GPL-3.0/GPL-2.0 全文）、`THIRD_PARTY_NOTICES.md`；二进制分发用 PyInstaller `--onedir`（不要 onefile 隐藏 Qt）；应用内关于页/「开源许可声明」窗口的 LGPL-3.0 声明可见（版权、许可证全文、源码获取方式），不得添加限制替换 Qt 库/反向调试的条款。
+8. 发布前检查：版本已统一 v1.109.0；离线测试 102 项 + visual_check 37 图/14 对全 PASS；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；分发包携带 `LICENSE`、`licenses/`（含 LGPL-3.0/GPL-3.0/GPL-2.0 全文）、`THIRD_PARTY_NOTICES.md`；二进制分发用 PyInstaller `--onedir`（不要 onefile 隐藏 Qt）；应用内关于页/「开源许可声明」窗口的 LGPL-3.0 声明可见（版权、许可证全文、源码获取方式），不得添加限制替换 Qt 库/反向调试的条款。
 
 ## 7. 新对话开场建议
 
-> 先读 HANDOFF.md、README.md 和要改的 QML/Python 文件；当前设备已按授权恢复出厂（见 §5），未经用户同意不要 restore 任何备份；固件刷写不提供，恢复出厂命令危险。UI 改动后跑 tests/run_tests.py（59 项）和 app --shots，需要时生成设置页截图。
+> 先读 HANDOFF.md、README.md 和要改的 QML/Python 文件；当前设备已按授权恢复出厂（见 §5），未经用户同意不要 restore 任何备份；固件刷写不提供，恢复出厂命令危险。UI 改动后跑 tests/run_tests.py（102 项）、tests/visual_check.py 和 app --shots / --shots-dark（需设备）。

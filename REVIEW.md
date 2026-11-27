@@ -1,4 +1,4 @@
-> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.108.2 的修复状态见文末 §13。
+> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.109.0 的修复状态见文末 §13。
 
 # LibreLions 项目回顾与差距分析
 
@@ -214,7 +214,7 @@
 - 已完成官方式校准页：实时上报开关、开始/保存校准、键盘图实时按压深度（0xA0 调试帧，字段 keycode/ADC/行程/calibraCnt）；打开时按官方行为关背光，关闭时恢复。
 - 仍未处理：P0-3（GUI 可直接绑定 FN 0x08 长按恢复出厂，无确认）；P1 的 CLI 旧槽位释放、主线程 I/O、打包/CI、单实例锁等。
 
-## 13. 后续修复状态（截至 v1.108.2，2026-11-27）
+## 13. 后续修复状态（截至 v1.109.0，2026-11-27）
 
 | 原问题 | 当前状态 |
 |---|---|
@@ -225,7 +225,10 @@
 | P1 GUI 无单实例锁 | 已加 QLockFile 单实例锁；CLI/GUI/官方网页驱动并发仍靠文档约束 |
 | P1 restore 失败无自动回滚 | 已加 VID/PID 校验与失败自动回滚 pre-restore 快照 |
 | P1 qmldir 幽灵类型 | 已清理：components/qmldir 6 条 + pages/qmldir 11 条，与现有文件一致 |
-| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.108.2 |
+| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.109.0 |
+| P1-4 HID 长操作冻结主线程 | 已完成（v1.109.0）：单 QThread + _HidOpWorker；applyPerfAsync/factoryResetAsync 立即返回 pending，operationStarted/operationFinished 信号收尾，n68 observer 经 ioActivityChanged 队列信号回主线程；fake 慢操作 1.86s/2.66s 期间主线程心跳 40/57 次、最大间隔 <60ms，无跨线程警告；评审后加固：worker 结果 dict/emit 异常回传失败不卡死、shutdown 清理在途 async/busy 状态、移除 asyncStageChanged 死信号；普通短读写仍主线程，backup/restore 仍同步 |
+| CLI/GUI 设备级互斥缺失（P2） | 已完成（v1.109.0）：Windows 命名 mutex（默认 Global\\LibreLions-NANO68-DeviceLock-v1，4s 超时 DeviceBusyError，崩溃自动 abandoned 释放，同线程可重入，env 可覆盖）；跨进程超时 0.7/8.6s、崩溃 0.08s 释放、CLI info 失败提示清晰；GUI 设 1.0s 锁超时（CLI 默认 4s）；3 项离线锁回归；官方网页驱动不参与该锁 |
+| P1-C 回归测试与截图覆盖不足 | 已完成（v1.109.0）：tests/run_tests.py 新增 40 项（fuzz/帧边界/load_dump/orphan_slots/collect_all）与 3 项设备锁回归（同线程重入/跨进程超时/子进程退出后获取）→ 59→102 项全通过；--shots-dark + 设置/关于/许可截图（浅 14 + 暗 14）；visual_check.py 37 图/14 对结构检查 PASS |
 | 恢复出厂卡片背景/按钮尺寸再微调 | 已调整（v1.108.2）：卡片背景改 transparent（保留 colorBorder 细边框）；按钮 sizeHint small、文案改全称「恢复出厂设置」；固定红强调与两步确认逻辑不变 |
 | 恢复出厂卡片样式突兀 / 单击即执行风险 | 已调整（v1.108.1）：卡片改普通卡片底色与正常标题「恢复出厂」；按钮/弹窗图标/确认按钮固定 #E5484D（hover #F06A6A / active #C93C42，白字，不跟随主题）；两步确认（「恢复出厂设置」→「二次确认」明确校准数据不可从备份应用），仅第二步确认才调用 backend.factoryReset |
 | 缺少整机恢复出厂入口 | 已实现（v1.108）：协议 0xEE 空 payload（官方 bundle FactoryDataReset）；CLI `factory-reset` 默认 dry-run、`--apply` 先完整备份再发送；backend 新增 `factoryReset` slot（备份→发送→等待恢复→刷新，返回 saved）；GUI 配置页「危险操作」卡片 + danger LModal 二次确认；已按用户授权真机验证：配置重置、info 正常；校准状态未验证（0xAA 不可读，cal status 需按键采样，不可备份） |
@@ -250,10 +253,10 @@
 | 灯效/宏页未保存修改易丢失 | 已实现保护（v1.89）：进入页面重置为设备状态（灯效 syncFromDev / 宏 readMacros）；离开/切子页/切宏槽位弹「配置未保存」（留在此页/放弃并离开/保存并离开），记录原目标并在保存或放弃后跳转；保存走 savePending（applyLight/writeMacro），失败留在本页；点当前页/同宏/断连不弹窗 |
 | 改键「重置（无功能）」选项易误解为恢复默认 | 已改名（v1.88）：完整名「写空键（无功能）」、短名「写空键」；token NONE 与行为不变（写入 FF 00 00 空键、无输出），与「恢复默认键值」按钮（读设备出厂默认恢复该层）区分 |
 | P1 数字键改键被写成字母（O→4 变 A） | 已修复（v1.87）：`resolve_key()` 改为 KC 名字优先、十进制回退在后；裸数字 0-9 → KC_0..KC_9（4→0x21、0→0x27），原始键码用 0x 前缀；GUI/CLI 均修复，新增 4 项回归测试 |
-| P1-3 全键盘测试页 | 已完成（v1.83 实现、v1.84 重构、v1.85 细节调整、v1.86 入口/提示调整）：TestPage 全屏覆盖层改为本地 Qt 按键事件（不产生设备 I/O、不与键盘通信）；v1.85 起键盘图为固定物理布局（backend.testLayout() 读 app/layout.json，无设备也可用、可测键 67、@FN 显示 FN）、副标题改「按下键盘上的按键进行测试。」、统计面板（APM 3 秒/清空）、移除右上角「返回首页」按钮；键帽按下缩小（scale 0.93）/松开回弹、三态；v1.86 入口移至主页右下角齿轮左侧 12px、重进清空统计、三行提示文案、标题右移 14px；面包屑/标题栏首页按钮关闭（Esc 作为可测试按键计入统计）+ 与设置层互斥；--shots 第 11 页 |
+| P1-3 全键盘测试页 | 已完成（v1.83 实现、v1.84 重构、v1.85 细节调整、v1.86 入口/提示调整）：TestPage 全屏覆盖层改为本地 Qt 按键事件（不产生设备 I/O、不与键盘通信）；v1.85 起键盘图为固定物理布局（backend.testLayout() 读 app/layout.json，无设备也可用、可测键 67、@FN 显示 FN）、副标题改「按下键盘上的按键进行测试。」、统计面板（APM 3 秒/清空）、移除右上角「返回首页」按钮；键帽按下缩小（scale 0.93）/松开回弹、三态；v1.86 入口移至主页右下角齿轮左侧 12px、重进清空统计、三行提示文案、标题右移 14px；面包屑/标题栏首页按钮关闭（Esc 作为可测试按键计入统计）+ 与设置层互斥；v1.109 起 --shots 浅 14 页 / --shots-dark 暗 14 页，均含键盘测试页 |
 | P1-8 高级键写入非事务性 + 孤儿槽位无清理 | 已完成（v1.82 后端 + v1.83 GUI）：bindMT/bindDKS/bindTGL/bindPair 失败自动回滚旧 keymap/槽位/travel，回滚失败自动清理孤儿槽位；`n68.py` 提供 `orphan_slots()` / `clean-orphans`，backend 提供 `orphanReport()` / `cleanOrphanSlots()`；高级键页检测到孤儿时显示 warning +「清理」按钮（确认后调用） |
-| P1-6 亮色模式逐页回归 | 部分完成（v1.82）：键盘图参数小字/悬停提示、行程图例、warning 文字 token、搭档键黄框已按亮暗成对取色；设备选择页 + 9 配置页亮色/暗色逐页截图回归未做 |
+| P1-6 亮色模式逐页回归 | 已完成（v1.109.0）：--shots 浅色 14 页 + --shots-dark 暗色 14 页（设备选择 + 9 配置页 + 设置/关于/许可 + 键盘测试），visual_check.py 检查 37 图/14 组亮暗对（尺寸/非空白/亮暗差异）PASS |
 | dump schema 校验 | 已完成（v1.82）：dump 带 `schema=1`，旧备份兼容、未来 schema 被拒绝；离线测试覆盖 |
 | 配置文件可靠性 | 已完成（v1.82）：本地配置档 JSON 原子写（临时文件 + `os.replace`）；后端用 loguru 记录写失败/回滚/清理 |
-| 测试 | 离线测试 59 项，全通过（新增孤儿槽位检测 4 项、dump schema 4 项、数字键解析 4 项） |
-| 仍开放 | 主线程同步 I/O（HID 线程化，优先级下调）、亮色/暗色逐页截图回归、应答 cmd/addr 匹配、打包/CI（暂缓：用户明确暂不考虑发布打包） |
+| 测试 | 离线测试 102 项，全通过（v1.109 新增 40 项 fuzz/帧边界/load_dump 12/orphan_slots 5/collect_all 5，另 3 项设备锁回归：同线程重入/跨进程争用超时/子进程退出后获取；visual_check 37 图/14 对 PASS） |
+| 仍开放 | 普通 HID 短读写仍在主线程、backup/restore 仍同步（GUI 无入口）、官方网页驱动不参与设备锁、async 自动化覆盖仍限于 fake harness（设备锁有 3 项离线回归）、视觉检查为结构级 smoke 非 golden、应答 cmd/addr 匹配、打包/CI（暂缓：用户明确暂不考虑发布打包） |

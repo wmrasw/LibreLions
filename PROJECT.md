@@ -1,6 +1,6 @@
 # LibreLions — NANO68 控制中心
 
-> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.108.2（2026-11-27）** 的架构与现状。
+> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.109.0（2026-11-27）** 的架构与现状。
 
 Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软件，包含命令行 `n68.py` 与 PySide6 + QML 图形界面 `app/`。协议由官方网页驱动逆向并实机验证，完全离线运行、不需要管理员权限。本项目为非官方工具，与 Madlions（美加狮）无关联。
 
@@ -10,28 +10,29 @@ Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软
 - **GUI**：PySide6 6.11+（Qt for Python，LGPLv3；本机实测 6.12）+ QML
 - **组件库**：PyHuskarUI 0.7（Ant Design for QML，Apache-2.0）/ HuskarUI（MIT）
 - **键盘图**：68 键 65% 物理布局（16×5 单位），自绘 QML 键帽，支持 4 层切换、多选、参数小字与悬浮提示
-- **驱动核心**：`n68.py`，2557 行，仅 Python 标准库（ctypes Win32 HID）；CLI 29 个子命令、CMD 表 27 项、改键选项 149 个
-- **测试**：`tests/run_tests.py` 311 行、59 项离线 check，不需要连接键盘
+- **驱动核心**：`n68.py`，2800 行，仅 Python 标准库（ctypes Win32 HID）；CLI 29 个子命令、CMD 表 27 项、改键选项 149 个；含 Windows 命名互斥跨进程设备锁
+- **测试**：`tests/run_tests.py` 923 行、102 项离线 check，不需要连接键盘；`tests/visual_check.py` 186 行做截图结构/亮暗差异检查
 
 ## 目录结构
 
 ```text
 nano68/
-├─ app/                     # PySide6 + QML 图形界面（QML 共 9891 行）
-│  ├─ main.py               # 入口（184 行）：QGuiApplication + HuskarUI 主题 + 引擎（--selftest / --shots）、单实例锁、日志
-│  ├─ backend.py            # QObject 桥接：QML <-> n68.py（3066 行，72 个 @Slot / 15 个 Signal / 7 个 @Property；v1.108 新增 factoryReset）
+├─ app/                     # PySide6 + QML 图形界面（QML 共 9904 行）
+│  ├─ main.py               # 入口（243 行；GUI 设 N68_DEVICE_LOCK_TIMEOUT=1.0）：QGuiApplication + HuskarUI 主题 + 引擎（--selftest / --shots / --shots-dark）、单实例锁、日志
+│  ├─ backend.py            # QObject 桥接：QML <-> n68.py（3390 行，79 个 @Slot / 22 个 Signal / 7 个 @Property；v1.109 新增后台 QThread/worker、applyPerfAsync/factoryResetAsync、operationStarted/Finished、ioActivityChanged；worker/shutdown 加固）
 │  ├─ theme_bridge.py       # 强调色桥接与持久化（v1.104 新增 default 模式 #722ED1；setAccentMode 允许 default/system/custom）
 │  ├─ ui_settings.py        # ui-settings.json 读写（themeMode/accentMode/customAccent；v1.104 起 accentMode 校验允许 default/system/custom）
 │  ├─ layout.json           # 68 键物理布局
 │  └─ qml/
 │     ├─ Main.qml           # HusWindow（无边框标题栏）+ HusMenu 侧边栏 + 页面栈 + 设置层/键盘测试覆盖层 + 未保存拦截 + 外观应用遮罩（862 行）
-│     ├─ pages/             # 11 个页面文件，共 6872 行（7 主导航页 + 2 子页 + 设置页 + 键盘测试页）
+│     ├─ pages/             # 11 个页面文件，共 6885 行（7 主导航页 + 2 子页 + 设置页 + 键盘测试页）
 │     └─ components/        # 11 个组件文件，共 2138 行（键盘图、设备页、LModal 统一弹窗、BusyOverlay 全窗遮罩（含「应用中…」无转圈模式）、LSelect、LSegmented、LColorPicker committed 信号等）
-├─ n68.py                   # 驱动核心 + CLI（2557 行，仅标准库；含 clean-orphans / factory-reset 等维护子命令）
+├─ n68.py                   # 驱动核心 + CLI（2800 行，仅标准库；含跨进程设备锁、clean-orphans / factory-reset 等维护子命令）
 ├─ run_app.py / start.bat   # 图形界面启动
 ├─ install.bat              # 一次性安装依赖
 ├─ requirements.txt         # PySide6-Essentials / PyHuskarUI / loguru
-├─ tests/run_tests.py       # 离线协议与 GUI 后端测试（59 项）
+├─ tests/run_tests.py       # 离线协议与 GUI 后端测试（102 项，含 3 项设备锁回归）
+├─ tests/visual_check.py    # 截图结构检查（37 图 / 14 组亮暗对，尺寸/非空白/差异）
 ├─ README.md                # 使用 + 协议文档（CC BY 4.0）
 ├─ REPORT.md                # 逆向记录（CC BY 4.0）
 ├─ AUDIT.md / ROADMAP.md / HANDOFF.md / REVIEW.md   # 审计、路线、交接、回顾
@@ -49,13 +50,16 @@ nano68/
 QML 界面（Main.qml + pages/*，HuskarUI/Ant Design 组件）
         │  QVariantMap 数据 / 信号 / 槽
 Backend(QObject)（app/backend.py）
-        │  直接调用（同步）
-n68.py（Hid / Nano68 / collect_all / write_all / ...）
+        ├─ 短操作：主线程同步调用（读取/写入/回读校验）
+        └─ 长操作：单 QThread + _HidOpWorker（applyPerfAsync / factoryResetAsync）
+        │  operationStarted / operationFinished / ioActivityChanged（队列信号）
+n68.py（Hid / Nano68 / collect_all / write_all / ...；跨进程命名互斥锁）
         │  HID 65 字节报告（0x55 写 / 0xAA 应答）
 NANO68 键盘
 ```
 
-- 设备 I/O 目前在 GUI 主线程同步执行（单次约 0.3-1s；切换轮询率会等待 USB 重枚举并自动重连），长操作期间界面无响应，后续版本迁移到工作线程；restore/applyPerf 已用连续忙碌遮罩 + 阶段文案（读取当前配置/保存快照/写入设备/等待重连/回读校验/回滚）缓解观感，阶段间泵事件但未引入线程。
+- 长操作（applyPerf / factoryReset）已放到单后台 QThread + worker：QML 调 applyPerfAsync/factoryResetAsync 立即返回 pending，主线程 busy 遮罩/阶段文案持续更新，operationFinished 统一收尾（成功 reload/updated，失败 toast）；普通读取/写入仍主线程同步（单次约 0.3-1s）；backup/restore 仍同步（GUI 暂无入口）。n68 observer 跨线程经 ioActivityChanged 队列信号回主线程。
+- 跨进程设备锁：n68.py 的 Hid/Nano68 会话使用 Windows 命名 mutex（默认 `Global\\LibreLions-NANO68-DeviceLock-v1`，默认 4s 超时抛 DeviceBusyError，崩溃自动 abandoned 释放，同线程可重入）；CLI/GUI 并发时后者等待并给明确提示；GUI 进程设 `N68_DEVICE_LOCK_TIMEOUT=1.0`（避免主线程无遮罩冻结 4s）。tests/run_tests.py 含 3 项锁回归（同线程重入、跨进程争用超时、子进程退出后获取）。官方网页驱动/其它 HID 工具不经过该锁，无法自动检测。
 - 所有写操作：读当前值 → 写入 → 回读校验 → 失败用 BottomMessage/HusMessage 提示；高级键绑定（bindMT/bindDKS/bindTGL/bindPair）失败时自动回滚旧 keymap、旧槽位与旧 travel，回滚失败则自动清理无引用的孤儿槽位。
 - backend 通过 `@Slot` 暴露设备读写、备份/还原、本地配置档、主题设置等接口；QML 只依赖 dev 快照与 `backend.*`，不直接碰 HID。
 - 离线测试直接 import `n68` 与（有 PySide6 时）backend 的纯逻辑部分，不访问设备。
@@ -90,8 +94,10 @@ install.bat                       :: 一次性安装依赖（PySide6-Essentials 
 start.bat                         :: 启动 LibreLions（或 python run_app.py）
 python n68.py -h                  :: CLI 帮助（29 个子命令，默认 dry-run）
 python -m app --selftest          :: 启动并截图到 docs/ui-main.png 后退出
-python -m app --shots             :: 依次切换 11 个页面（设备选择 + 9 个配置页面 + 键盘测试）截图到 docs/ui-<page>.png，需设备
-python tests/run_tests.py         :: 59 项离线测试（无需设备），当前全通过
+python -m app --shots             :: 浅色截图 14 页（设备选择 + 9 配置页 + 设置/关于/许可 + 键盘测试）到 docs/ui-*.png，需设备
+python -m app --shots-dark        :: 暗色截图 14 页（输出 *-dark.png），需设备
+python tests/run_tests.py         :: 102 项离线测试（无需设备，含 3 项设备锁回归），当前全通过
+python tests/visual_check.py      :: 37 图 / 14 组亮暗对的结构检查（尺寸/非空白/亮暗差异），当前 PASS
 ```
 
 命令行（无第三方依赖）：
@@ -122,7 +128,9 @@ python n68.py clean-orphans --apply  # 写 0 清理并回读校验
 ## 已知限制
 
 - 仅 Windows；基于固件 1.10（其它固件版本字段可能不同）。
-- GUI 设备 I/O 在主线程同步执行，单次操作 0.3-2s（长操作期间界面无响应），后续迁移到工作线程（优先级下调：v1.82 连续遮罩与阶段文案已缓解观感）。
+- 长操作（applyPerf/factoryReset）已后台线程化；普通 HID 读写仍在 GUI 主线程同步（单次约 0.3-1s），backup/restore 仍同步（GUI 无入口）。
+- 跨进程设备锁只覆盖 LibreLions CLI/GUI；官方网页驱动/其它 HID 工具不参与，仍可能抢占设备。
+- async 的自动化覆盖仍限于 fake harness；设备锁有 3 项离线回归（同线程重入、跨进程争用超时、子进程退出后可获取），尚未真实设备端到端；视觉检查为结构级 smoke（尺寸/非空白/亮暗差异），非像素级 golden。
 - 未打包发布（用户明确暂不考虑发布打包）；若将来发布需 PyInstaller --onedir 满足 LGPL 可替换库要求，CI 亦暂缓。
 - 校准数据固件不可读取/备份，误校准只能重新校准；校准原始数据不可导出。恢复出厂设置会清空全部配置并可能清除校准数据；复位后校准状态未验证（0xAA 不可读，`cal status` 需按键采样），校准不可备份。
 - 整机恢复出厂（0xEE）提供显式入口（CLI `factory-reset` 默认 dry-run；GUI 配置页「恢复出厂」卡片两步确认；执行前自动备份），不随普通操作隐式触发；固件刷写（bootloader PID 0x202B）不提供。FN 0x08「长按恢复出厂」只是可绑定的功能键，绑定需二次确认（CLI 需 `--force`），与整机复位命令不同。
@@ -134,7 +142,7 @@ python n68.py clean-orphans --apply  # 写 0 清理并回读校验
 
 - git 已初始化（基线提交 `5e9e50a`）；`git status` 不应包含本地材料：`archive/`（官方 bundle、探针脚本）、`backups/`（设备备份）、`captures/`（抓包）、`__pycache__/`、`*.bin`、`pre-cal-*.json`、`.cal-session.json`、可选官方产品图等（`.gitignore` 已覆盖）。
 - 确认 LICENSE / NOTICE / THIRD_PARTY_NOTICES.md / licenses/ 齐全；分发包必须携带 `LICENSE`、`licenses/`、`THIRD_PARTY_NOTICES.md`。
-- 运行 `python tests/run_tests.py`（59 项）与 `python -m app --selftest`。
+- 运行 `python tests/run_tests.py`（102 项）、`python tests/visual_check.py`（截图结构检查）与 `python -m app --selftest`。
 - （发布暂缓）若将来二进制分发，使用 PyInstaller `--onedir`，保留可替换的 Qt/PySide6 库文件（LGPLv3 要求），不要单文件隐藏 Qt；应用内关于页/「开源许可声明」窗口需可见 LGPL-3.0 声明（版权、许可证全文、源码获取方式），不得添加限制用户修改/替换 Qt 库或反向调试这些修改的条款。
 
 ## 许可证与合规

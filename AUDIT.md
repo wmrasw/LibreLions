@@ -1,6 +1,6 @@
-# LibreLions / NANO68 项目审计（v1.108.2）
+# LibreLions / NANO68 项目审计（v1.109.0）
 
-审计日期：2026-11-25（v1.80），2026-11-27 同步到 v1.108.2
+审计日期：2026-11-25（v1.80），2026-11-27 同步到 v1.109.0
 设备：Madlions NANO68，VID:PID 373B:1064，固件 1.10（build Apr  7 2025,18:22:58）
 基线：**2026-11-27 按用户授权执行恢复出厂设置（0xEE）后已建立新基准** `backups/BASELINE-FACTORY.json`（时间戳副本 `BASELINE-FACTORY-20261127.json` / `FULL-BACKUP7-20261127-202903.json`），配置指纹 `e548b78f3bc5723765c9504beacbb196e1569dd4bc03a505f0b4bd240e1eb08f`；两次独立 dump 逐块一致，MT/TGL/DKS 孤儿槽位为 0。校准数据不在此备份内；复位后校准状态未验证（0xAA 不可读，`cal status` 需按键采样）。复位前历史基线 FULL-BACKUP6 及孤儿槽位清理记录见 HANDOFF §5。
 
@@ -18,7 +18,7 @@
 ### 1.2 证据来源
 
 - 静态审计：n68.py、app/backend.py、QML 页面、CLI 参数、测试。
-- 动态审计：python tests/run_tests.py、python -m app --shots、亮色/暗色截图、真实鼠标拖拽与弹窗操作。
+- 动态审计：python tests/run_tests.py（102 项，含 3 项设备锁回归）、python tests/visual_check.py（37 图/14 组亮暗对）、python -m app --shots / --shots-dark、真实鼠标拖拽与弹窗操作。
 - 设备审计：全量 dump 比对、写后回读、restore-all 回基线。
 - 功能对比：官方 bundle、Wootility / Keychron Launcher / VIA / Vial 的公开功能说明。
 
@@ -30,11 +30,11 @@
 
 | 项目 | 数值 |
 |---|---|
-| n68.py | 2557 行，Python 标准库；29 个 CLI 子命令（CMD 表 27 项） |
-| app/backend.py | 3066 行，72 个 @Slot / 15 个 Signal / 7 个 @Property |
-| app/main.py | 184 行（入口、单实例锁、--selftest / --shots） |
-| QML | 9891 行：设备选择页 + 7 个主导航页（灯效/行程含子页）+ 设置层 + 键盘测试覆盖层；11 个页面文件 6872 行 + 11 个组件 2138 行 + Main.qml 862 行 + qmldir 19 行 |
-| 离线测试 | tests/run_tests.py 311 行，59 项 check |
+| n68.py | 2800 行，Python 标准库；29 个 CLI 子命令（CMD 表 27 项）；Windows 命名互斥跨进程设备锁 |
+| app/backend.py | 3390 行，79 个 @Slot / 22 个 Signal / 7 个 @Property；后台 QThread + _HidOpWorker（applyPerfAsync / factoryResetAsync）；worker/shutdown 加固 |
+| app/main.py | 243 行（入口、单实例锁、--selftest / --shots / --shots-dark；GUI 设 N68_DEVICE_LOCK_TIMEOUT=1.0） |
+| QML | 9904 行：设备选择页 + 7 个主导航页（灯效/行程含子页）+ 设置层 + 键盘测试覆盖层；11 个页面文件 6885 行 + 11 个组件 2138 行 + Main.qml 862 行 + qmldir 19 行 |
+| 离线测试 | tests/run_tests.py 923 行，102 项 check（含 3 项设备锁回归）；tests/visual_check.py 186 行（37 图/14 组亮暗对结构检查） |
 | GUI | PySide6 6.11+（实测 6.12）+ PyHuskarUI 0.7 |
 
 ## 3. 已核对的结果
@@ -107,7 +107,7 @@
 
 ## 7. 结论
 
-单机日常配置已经可用，数据写入有回读保护；v1.82 补上高级键事务化回滚、孤儿槽位工具、dump schema 与配置档原子写后，数据安全一项明显改善；v1.83 补上键盘测试页与孤儿清理 GUI 入口，ROADMAP 的 P1-3/P1-8 均已关闭；v1.84 将键盘测试页重构为本地按键事件实现（放弃 0xA0 实时上报方案，不再产生设备 I/O）；v1.85 又对测试页做固定布局/无设备可用/统计与文案细节调整；v1.86 调整测试页入口位置、重进清空、提示文案与标题排版；v1.87 修复数字键改键 token 被当作十进制键码的 bug（裸数字 0-9 → KC_0..KC_9，55→59 项离线测试）；v1.89 为灯效/宏页加入未保存修改保护（进入重置、离开拦截、保存并离开）；v1.90 将宏页进入重读改为静默读取（不闪全屏加载遮罩，显式重新读取仍显示加载）；v1.91 统一全软件弹窗外壳（LModal：tone 图标/description 副标题/按钮顺序/NoFocus，16 个弹窗迁移）；v1.92 修复「保存并离开」弹窗与忙碌遮罩重叠（LModal.closeForWork + 确认后先关闭再执行写入，10 个确认弹窗统一该模式）；v1.93 将忙碌遮罩改为 Overlay 层 Popup，覆盖整个窗口（含自绘标题栏）并拦截标题栏 QML 点击；v1.94 新增关于页「开源许可声明」窗口与 backend 只读 licenseCatalog()（离线读取仓库许可证文本，无设备 IO）；v1.95 按 LGPLv3 §4 要点补齐 Qt/PySide6 动态链接合规标注（关于页声明、许可窗口合规提示块、THIRD_PARTY_NOTICES 分发要点）；v1.96 补充 PySide6/shiboken6 三选一许可说明（LGPL-3.0/GPL-2.0/GPL-3.0，本项目选 LGPL-3.0），许可窗口附 LGPL/GPL-3.0/GPL-2.0 全文并新增 GPL-2.0.txt；v1.97 修正版权措辞为「版权归各自的著作权人所有」、精简许可列表 license 字段并给许可文本区加右键菜单（复制/全选）；v1.98 微调许可文本区选中文字与边框配色（亮色选中文字 #ffffff、暗色保持主题默认，边框恒为主题灰色）；v1.99 修复许可文本滚动后切换条目显示不全/空白（复位内部 ScrollView contentY、同文本不同条目也复位、首项从顶部展示，但真实窗口仍复现）；v1.100 改为切换条目时用 Loader 销毁并重建 HusTextArea（新实例 contentY=0、无滚动/渲染残留），彻底修复白屏；v1.101 为重建加「加载中…」占位（≥80ms）与 160ms OutCubic 淡入（代次校验丢弃旧 Timer），消除重建白闪/空白；v1.102 审计 16 个下拉框清除规则（8 保留 × / 8 clearEnabled:false）并修复 AdvancedPage 下拉绑定断开，设置页主题/配色改为 HusSegmented 分段选择器；v1.103 加 LSelect 清除命中区、去掉 DKS 区间常驻外框、宏页进入重置 M1、分段选择器改用 LSegmented 配色；v1.104 恢复 DKS 浅灰底、配色改 3 段（默认紫/跟随系统/自定义，default 模式 #722ED1）、取色器关闭后提交、主题/配色切换加「应用中…」遮罩；v1.105 修正 BusyOverlay 转圈范围（仅「应用中…」无转圈，常规设备忙碌与初始加载保留转圈）；v1.106 修复宏页最小窗口拖拽（固定命中层）、拖拽后定位插入点、清空列表只清编辑不写设备；v1.107 优化「清空列表」toast 文案（「已清空编辑列表（未写入设备），点「保存宏」后生效」），语义不变；v1.108 新增恢复出厂设置（协议 0xEE：CLI 默认 dry-run/--apply 先备份；backend factoryReset；GUI 危险操作卡 danger 二次确认）并完成一次授权真机验证，确认配置被重置；校准状态未验证（`cal status` 需按键采样）；v1.108.1 调整恢复出厂 UI（普通卡片、固定红 #E5484D、两步确认，第二弹明确校准不可从备份应用）。下一阶段重点不是继续堆功能，而是**主题回归、HID 线程化评估与工程化**（打包暂缓）。详细排期见 [ROADMAP.md](ROADMAP.md)。
+单机日常配置已经可用，数据写入有回读保护；v1.82 补上高级键事务化回滚、孤儿槽位工具、dump schema 与配置档原子写后，数据安全一项明显改善；v1.83 补上键盘测试页与孤儿清理 GUI 入口，ROADMAP 的 P1-3/P1-8 均已关闭；v1.84 将键盘测试页重构为本地按键事件实现（放弃 0xA0 实时上报方案，不再产生设备 I/O）；v1.85 又对测试页做固定布局/无设备可用/统计与文案细节调整；v1.86 调整测试页入口位置、重进清空、提示文案与标题排版；v1.87 修复数字键改键 token 被当作十进制键码的 bug（裸数字 0-9 → KC_0..KC_9，55→59 项离线测试）；v1.89 为灯效/宏页加入未保存修改保护（进入重置、离开拦截、保存并离开）；v1.90 将宏页进入重读改为静默读取（不闪全屏加载遮罩，显式重新读取仍显示加载）；v1.91 统一全软件弹窗外壳（LModal：tone 图标/description 副标题/按钮顺序/NoFocus，16 个弹窗迁移）；v1.92 修复「保存并离开」弹窗与忙碌遮罩重叠（LModal.closeForWork + 确认后先关闭再执行写入，10 个确认弹窗统一该模式）；v1.93 将忙碌遮罩改为 Overlay 层 Popup，覆盖整个窗口（含自绘标题栏）并拦截标题栏 QML 点击；v1.94 新增关于页「开源许可声明」窗口与 backend 只读 licenseCatalog()（离线读取仓库许可证文本，无设备 IO）；v1.95 按 LGPLv3 §4 要点补齐 Qt/PySide6 动态链接合规标注（关于页声明、许可窗口合规提示块、THIRD_PARTY_NOTICES 分发要点）；v1.96 补充 PySide6/shiboken6 三选一许可说明（LGPL-3.0/GPL-2.0/GPL-3.0，本项目选 LGPL-3.0），许可窗口附 LGPL/GPL-3.0/GPL-2.0 全文并新增 GPL-2.0.txt；v1.97 修正版权措辞为「版权归各自的著作权人所有」、精简许可列表 license 字段并给许可文本区加右键菜单（复制/全选）；v1.98 微调许可文本区选中文字与边框配色（亮色选中文字 #ffffff、暗色保持主题默认，边框恒为主题灰色）；v1.99 修复许可文本滚动后切换条目显示不全/空白（复位内部 ScrollView contentY、同文本不同条目也复位、首项从顶部展示，但真实窗口仍复现）；v1.100 改为切换条目时用 Loader 销毁并重建 HusTextArea（新实例 contentY=0、无滚动/渲染残留），彻底修复白屏；v1.101 为重建加「加载中…」占位（≥80ms）与 160ms OutCubic 淡入（代次校验丢弃旧 Timer），消除重建白闪/空白；v1.102 审计 16 个下拉框清除规则（8 保留 × / 8 clearEnabled:false）并修复 AdvancedPage 下拉绑定断开，设置页主题/配色改为 HusSegmented 分段选择器；v1.103 加 LSelect 清除命中区、去掉 DKS 区间常驻外框、宏页进入重置 M1、分段选择器改用 LSegmented 配色；v1.104 恢复 DKS 浅灰底、配色改 3 段（默认紫/跟随系统/自定义，default 模式 #722ED1）、取色器关闭后提交、主题/配色切换加「应用中…」遮罩；v1.105 修正 BusyOverlay 转圈范围（仅「应用中…」无转圈，常规设备忙碌与初始加载保留转圈）；v1.106 修复宏页最小窗口拖拽（固定命中层）、拖拽后定位插入点、清空列表只清编辑不写设备；v1.107 优化「清空列表」toast 文案（「已清空编辑列表（未写入设备），点「保存宏」后生效」），语义不变；v1.108 新增恢复出厂设置（协议 0xEE：CLI 默认 dry-run/--apply 先备份；backend factoryReset；GUI 危险操作卡 danger 二次确认）并完成一次授权真机验证，确认配置被重置；校准状态未验证（`cal status` 需按键采样）；v1.108.1 调整恢复出厂 UI（普通卡片、固定红 #E5484D、两步确认，第二弹明确校准不可从备份应用）；v1.108.2 微调卡片透明背景与小号全称按钮；v1.109.0 完成 P1 工程化：HID 长操作后台线程化（单 QThread + worker、applyPerfAsync/factoryResetAsync、operation signals）、跨进程设备锁（命名 mutex，原 P2 提前做；GUI 设 1.0s 锁超时）、离线测试 59→102（含 3 项锁回归）、亮/暗各 14 页截图 + visual_check 结构检查。下一阶段重点转为发布前收尾（P1-5 打包/CI 仍暂缓）。详细排期见 [ROADMAP.md](ROADMAP.md)。
 
 ## 8. v1.81 变更（2026-11-26）
 
@@ -396,3 +396,12 @@
 - 其余两步确认/弹窗/红色强调逻辑不变；验证：qmllint ConfigPage 0 syntax、tests 59 PASS、offscreen selftest 通过。
 - 规模：ConfigPage.qml 681 行；QML 9891 行（Main.qml 862 行 + 11 个页面文件 6872 行 + 11 个组件 2138 行 + qmldir 19 行）；其余（n68.py 2557 行、app/backend.py 3066 行、app/main.py 184 行、tests 311 行）不变。
 - 59 项离线测试保持全通过；版本入口 1.108.2。
+
+## 38. v1.109.0 变更（2026-11-27）
+
+- HID 长操作后台线程化（P1-4）：app/backend.py 新增单 QThread + worker QObject（_HidOpWorker），把 applyPerf / factoryReset 的阻塞 HID 体（写轮询率等待重枚举、恢复出厂备份+0xEE+等待+回读）放到后台线程；新增 applyPerfAsync / factoryResetAsync（立即返回 pending）、operationStarted / operationFinished 信号；QML PerformancePage 改调 applyPerfAsync，ConfigPage.doFactoryReset 改调 factoryResetAsync 并用 operationFinished 收尾；主线程 busy 遮罩/阶段文案持续更新，n68 observer 跨线程用 ioActivityChanged 队列信号转主线程；同步 applyPerf/factoryReset 保留兼容；backup/restore 仍同步（GUI 未调用）。验证：fake 慢操作 1.86s/2.66s 期间主线程 40/57 次心跳、最大间隔 <60ms，失败/重复触发/关闭线程均通过，无跨线程 Qt 警告；评审后加固：worker 结果 dict/emit 异常也回传失败结果不卡死、shutdown 清理在途 async/busy 状态、移除未使用的 asyncStageChanged 死信号。
+- 跨进程设备锁（原 P2 提前做）：n68.py 新增 Windows 命名 mutex（Global\LibreLions-NANO68-DeviceLock-v1，env 可覆盖；Hid 与 Nano68 会话获取/释放，默认 4s 超时抛 DeviceBusyError，崩溃自动 abandoned 释放，同线程可重入）；CLI/GUI 同时操作时后者等待/超时并给明确提示（官方网页驱动不经过本锁，无法自动检测）。验证：跨进程超时 0.7/8.6s、崩溃 0.08s 释放、同进程重入、CLI info 失败信息清晰；GUI 进程设 N68_DEVICE_LOCK_TIMEOUT=1.0（避免主线程无遮罩冻结 4s，CLI 默认 4s）；离线测试新增 3 项锁回归；未写设备。
+- P1-C 回归：tests/run_tests.py 新增 40 项（parse_reply/parse_debug_frame fuzz、build_frame 边界、load_dump 12 项、orphan_slots 5 项、collect_all 5 项）与 3 项设备锁自动回归（同线程重入、跨进程争用超时、子进程退出后可获取），总 59→102 PASS；app/main.py 新增 --shots-dark，--shots 增加设置页/关于/许可（现浅色 14 页 + 暗色 14 页）；新增 tests/visual_check.py（37 图/14 对，检查尺寸/非空白/亮暗差异，PASS）；docs/ui-*.png 已更新（含 settings/about/license 与 dark 版本），ui-main.png 已用最新 UI 重新生成；shots 不写用户 ui-settings.json（当前仍 custom/#722ed1/themeMode0）。
+- 规模：n68.py 2800 行；app/backend.py 3390 行（79 @Slot / 22 Signal / 7 Property）、app/main.py 243 行；QML 9904 行（Main 862 + 11 页面 6885 + 11 组件 2138 + qmldir 19）；tests/run_tests.py 923 行/102 项、tests/visual_check.py 186 行；docs/ui-*.png 37 张（14 浅 + 14 暗 + 状态图）；licenses/ 9 份。
+- 已知剩余：P1-5 打包/CI 暂缓；普通 HID 读写（非长操作）仍在主线程；backup/restore 仍同步（GUI 无入口）；官方网页驱动不参与设备锁；async 自动化覆盖仍限于 fake harness（设备锁有 3 项离线回归）；视觉检查为结构级 smoke 而非 golden；设备仍为手动恢复后状态，BASELINE-FACTORY 与校准未验证结论不变。
+- 102 项离线测试全通过；版本入口 1.109.0。
