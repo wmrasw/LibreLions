@@ -507,7 +507,7 @@ start.bat         :: 启动 LibreLions
 - calibraCntMax 单位：bundle 中 Amber=180 与实测行程 376 的换算关系未解（不影响使用）。
 - EndCalibration 0xA9 有应答；StartCalibration 0xA8 未捕获应答（官方代码 await，驱动按“无应答”处理）。
 - 校准数据格式：固件不实现 GetCalibration（0xAA 返回未知），无法导出/备份校准数据。
-- 恢复出厂设置（0xEE）会清空全部配置并可能清除校准数据；因校准不可读/不可备份，复位后很可能需要重新校准，且只能依赖复位前保存的配置备份还原键位/灯效/宏等。
+- 恢复出厂设置（0xEE）会清空全部配置并可能清除校准数据；校准不可读/不可备份，复位后校准状态未验证（`cal status` 需要按键采样才会产生 debug reports），配置只能依赖复位前保存的备份还原键位/灯效/宏等。
 
 ## 19. 版本记录
 
@@ -2103,6 +2103,6 @@ payload:
 
 - 协议来源：官方 webdriver bundle 中 `FactoryDataReset` 命令 = **0xEE，空 payload**；已用 n68 帧格式验证 `55 EE 00 00 ...`（checksum 正确），无需 USB 抓包（本机无 USBPcap/Wireshark，官方 bundle 已足够）。
 - 实现：CLI `python n68.py factory-reset` 默认 dry-run，`--apply` 会先读取完整配置并保存 pre-restore 备份、再发送 0xEE；backend 新增 `factoryReset` slot（先备份、再发送、等待设备恢复、刷新状态，返回 saved 路径）；GUI 配置页底部新增「危险操作」卡片（红色标题），「恢复出厂设置」按钮只在设备连接时可用，点击弹 danger LModal 二次确认（说明会清空全部配置、可能清除校准数据、不可撤销、执行前自动备份）。
-- 真机验证（用户明确授权发送一次）：设备回复 `aa ee ...`；复位后 func（灯效等）与 travel 块、macro 块被重置，info 仍正常；复位前 `cal status` 显示 19 个键 calibrated，复位后即使临时打开 debugMode 也收不到 debug reports，`cal_get` 无回复——**校准很可能被清除，需要重新校准**；配置可备份还原，但校准数据不可读不可备份。
+- 真机验证（用户明确授权发送一次）：设备回复 `aa ee ...`；复位后 func（灯效等）与 travel 块、macro 块被重置，info 仍正常；复位前 `cal status` 显示 19 个键 calibrated；复位后 `cal_get` 无回复（固件 0xAA 本就不支持读取），而 `cal status` 的 debug reports 只在按键时产生，本次采样未按键，**不能据此判断校准是否被清除**；校准状态仍未验证。配置可备份还原，但校准数据不可读不可备份。
 - 复位前完整备份：`backups/FACTORY-TEST-before-20261127-202317.json`，以及设备端 pre-restore 备份 `%LOCALAPPDATA%/LibreLions/pre-restore/pre-restore-*.json`；当前设备处于出厂默认状态，待用户决定是否恢复配置/重新校准。
 - 59 项离线测试保持全通过；版本入口 app/main.py 的 setApplicationVersion 设为 1.108.0。

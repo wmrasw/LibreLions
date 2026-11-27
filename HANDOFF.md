@@ -250,7 +250,7 @@
 
 - 协议来源：官方 webdriver bundle 中 FactoryDataReset 命令 = 0xEE，空 payload；已用 n68 帧格式验证 `55 EE 00 00 ...`（checksum 正确），无需 USB 抓包（本机无 USBPcap/Wireshark，官方 bundle 已足够）。
 - 实现：CLI `python n68.py factory-reset` 默认 dry-run，`--apply` 会先读取完整配置并保存 pre-restore 备份、再发送 0xEE；backend 新增 `factoryReset` slot（先备份、再发送、等待设备恢复、刷新状态，返回 saved 路径）；GUI 配置页底部新增「危险操作」卡片（红色标题），「恢复出厂设置」按钮只在设备连接时可用，点击弹 danger LModal 二次确认（说明会清空全部配置、可能清除校准数据、不可撤销、执行前自动备份）。
-- 真机验证（用户明确授权发送一次）：设备回复 `aa ee ...`；复位后 func（灯效等）与 travel 块、macro 块被重置，info 仍正常；复位前 `cal status` 显示 19 个键 calibrated，复位后即使临时打开 debugMode 也收不到 debug reports，`cal_get` 无回复——**校准很可能被清除，需要重新校准**；配置可备份还原，但校准数据不可读不可备份。
+- 真机验证（用户明确授权发送一次）：设备回复 `aa ee ...`；复位后 func（灯效等）与 travel 块、macro 块被重置，info 仍正常；复位前 `cal status` 显示 19 个键 calibrated；复位后 `cal_get` 无回复（固件 0xAA 本就不支持读取），而 `cal status` 的 debug reports 只在按键时产生，本次采样未按键，**不能据此判断校准是否被清除**；校准状态未验证；配置可备份还原，但校准数据不可读不可备份。
 - 复位前完整备份：`backups/FACTORY-TEST-before-20261127-202317.json`，以及设备端 pre-restore 备份 `%LOCALAPPDATA%/LibreLions/pre-restore/pre-restore-*.json`；当前设备处于出厂默认状态，待用户决定是否恢复配置/重新校准。
 - 代码尚未提交（等文档同步后由 lead 提交）；59 项离线测试保持全通过；版本入口 1.108.0。
 
@@ -349,9 +349,10 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
 
 ## 5. 设备状态/风险（重要）
 
-- **当前设备状态（2026-11-27 v1.108 真机验证后）：已按用户明确授权执行一次恢复出厂设置，设备处于出厂默认状态**：键位/灯效/宏/性能/高级键等配置已被重置；复位前 `cal status` 显示 19 个键 calibrated，复位后即使临时打开 debugMode 也收不到 debug reports、`cal_get` 无回复——**校准很可能已被清除，需要重新校准**（校准数据固件不可读/不可备份）。
+- **当前设备状态（2026-11-27 v1.108 真机验证后）：已按用户明确授权执行一次恢复出厂设置，设备处于出厂默认状态**：键位/灯效/宏/性能/高级键等配置已被重置；复位前 `cal status` 显示 19 个键 calibrated；复位后 `cal_get` 无回复（固件 0xAA 本就不支持读取），而 `cal status` 的 debug reports 只在按键时产生，本次采样未按键，**不能据此判断校准是否被清除**（校准数据固件不可读/不可备份）。
 - 复位前完整配置备份：`backups/FACTORY-TEST-before-20261127-202317.json`（另有 after 对照）；设备端 pre-restore 快照：`%LOCALAPPDATA%\LibreLions\pre-restore\pre-restore-20261127-202320-931.json`。**未经用户明确同意不要 restore 这些备份**；是否恢复配置/重新校准由用户决定。
-- **当前基准（v1.108 恢复出厂后，2026-11-27 20:29 新建）**：`backups/BASELINE-FACTORY.json`（时间戳副本 `backups/BASELINE-FACTORY-20261127.json` 与 `backups/FULL-BACKUP7-20261127-202903.json` 内容相同），配置指纹 `e548b78f3bc5723765c9504beacbb196e1569dd4bc03a505f0b4bd240e1eb08f`；两次独立 dump 逐块一致。**校准数据不在此备份内**（HID 不可读），复位后很可能需要重新校准；未经用户同意不要 restore 备份。
+- **当前基准（v1.108 恢复出厂后，2026-11-27 20:29 新建）**：`backups/BASELINE-FACTORY.json`（时间戳副本 `backups/BASELINE-FACTORY-20261127.json` 与 `backups/FULL-BACKUP7-20261127-202903.json` 内容相同），配置指纹 `e548b78f3bc5723765c9504beacbb196e1569dd4bc03a505f0b4bd240e1eb08f`；两次独立 dump 逐块一致。**校准数据不在此备份内**（HID 不可读）；复位后校准状态未验证，验证方法见下；未经用户同意不要 restore 备份。
+- 校准状态验证：运行 `python n68.py cal status --seconds 10`，期间按几个键；若报告出现 `calibrated(cnt=0xFF)` 说明校准仍在，若按键后 `cnt` 不是 0xFF 才需要重新校准。仅“没有 reports”不等于校准丢失（debug 报告只在按键时产生）。
 - 历史基线（复位前）：`backups/FULL-BACKUP6.json`（func/travel/4 层键位/宏/灯效等）。v1.108 复位前设备曾与该基线完全一致；现在不要再按“当前设备与 FULL-BACKUP6 一致”判断。
 - 当前基准状态（2026-11-27 恢复出厂后）：固件 1.10（build Apr  7 2025,18:22:58）；func / app / travel / 4 层键位 / 宏 / DKS / 逐键 RGB / MT / TGL 全部已读回并保存到上述基准；高级键占用 MT 0/32、DKS 0/32、TGL 0/32（clean-orphans 检查 OK）。
 - 历史记录（复位前，2026-11-26 20:28 清理孤儿槽位后）：func / app / travel / 4 层键位 / 宏 / DKS / 逐键 RGB / MT / TGL 全部与 FULL-BACKUP6 相同（整机指纹 `8e152910…`）；高级键占用 MT 0/32、DKS 0/32、TGL 0/32。
@@ -362,7 +363,7 @@ python -m app --shots         # 11 个页面截图（含键盘测试页），需
   - 清理前的完整备份：`backups/pre-orphan-clean-20261126-202850.json`（本地材料，不入库）。
 - **残余风险（v1.83 更新）**：高级键绑定已事务化——失败自动回滚旧 keymap/槽位/travel，回滚失败还会自动清理无引用孤儿槽位；同时提供 `orphan_slots()` / `clean-orphans` / `orphanReport()` / `cleanOrphanSlots()` 供检测与清理。仍可能的残余：回滚本身也失败时只能尽力清理 + 提示重试；GUI 入口已在 v1.83 完成（高级键页检测 warning +「清理」按钮），遇到异常也可先用 `python n68.py clean-orphans` 只读检查。
 - **不要为了“校验基线”直接 restore-all / 覆盖用户设备配置**。当前设备处于出厂默认状态（v1.108 授权复位），是否恢复配置由用户决定；只有用户明确要求时才写备份。
-- 本轮（v1.108）按用户授权执行恢复出厂设置（0xEE）并完成真机验证；设备已复位、校准可能丢失（见上）。
+- 本轮（v1.108）按用户授权执行恢复出厂设置（0xEE）并完成真机验证；设备已复位、校准状态未验证（见上）。
 - 设备读写仍可能被官方网页驱动/HID 工具抢占；同一时间只允许一个程序操作键盘。
 - 主题/强调色/设置页相关代码不要重新引入已撤回的“设置页自身进场动画/额外 stop 逻辑”。
 

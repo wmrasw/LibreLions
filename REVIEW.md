@@ -226,7 +226,7 @@
 | P1 restore 失败无自动回滚 | 已加 VID/PID 校验与失败自动回滚 pre-restore 快照 |
 | P1 qmldir 幽灵类型 | 已清理：components/qmldir 6 条 + pages/qmldir 11 条，与现有文件一致 |
 | P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.108.0 |
-| 缺少整机恢复出厂入口 | 已实现（v1.108）：协议 0xEE 空 payload（官方 bundle FactoryDataReset）；CLI `factory-reset` 默认 dry-run、`--apply` 先完整备份再发送；backend 新增 `factoryReset` slot（备份→发送→等待恢复→刷新，返回 saved）；GUI 配置页「危险操作」卡片 + danger LModal 二次确认；已按用户授权真机验证：配置重置、info 正常、校准很可能被清除（不可读/不可备份） |
+| 缺少整机恢复出厂入口 | 已实现（v1.108）：协议 0xEE 空 payload（官方 bundle FactoryDataReset）；CLI `factory-reset` 默认 dry-run、`--apply` 先完整备份再发送；backend 新增 `factoryReset` slot（备份→发送→等待恢复→刷新，返回 saved）；GUI 配置页「危险操作」卡片 + danger LModal 二次确认；已按用户授权真机验证：配置重置、info 正常；校准状态未验证（0xAA 不可读，cal status 需按键采样，不可备份） |
 | 「清空列表」toast 文案不够明确 | 已优化（v1.107）：旧「列表已清空，要保存再点一下」→ 新「已清空编辑列表（未写入设备），点「保存宏」后生效」；语义不变（仍只清本地编辑列表，保存宏才写设备） |
 | 宏页最小窗口拖拽中断 / 拖拽后回顶部 / 清空即写设备 | 已修复（v1.106）：拖拽命中层固定在列表视口左侧（不随 delegate 回收，按 contentY+mouse.y 行高 44 计算行号），自动滚动/ghost 不变；finishStepDrag 记录插入下标，forceLayout 后 positionViewAtIndex(..., ListView.Center) 定位到插入点；「清空列表」只清当前编辑列表并 refreshDirty、不写设备（toast 提示，保存时才写） |
 | v1.104 回归：常规忙碌遮罩丢失转圈 | 已修正（v1.105）：v1.104 的 showSpinner 绑定为 initialLoading，导致除初始加载外的设备读取/写入遮罩都无转圈；改为 `!applyingAppearance || initialLoading`——仅主题/配色「应用中…」无转圈，常规设备忙碌与初始加载保留转圈；其余遮罩样式/文案/覆盖/拦截不变 |

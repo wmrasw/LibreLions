@@ -49,7 +49,7 @@
 - v1.105 修正 BusyOverlay 转圈范围：v1.104 的 showSpinner 绑定为 initialLoading 导致常规忙碌遮罩丢转圈；改为 `!applyingAppearance || initialLoading`，仅主题/配色「应用中…」无转圈，设备读写等常规忙碌与初始加载保留转圈；其余遮罩样式/文案/覆盖/拦截不变。
 - v1.106 宏页拖拽稳定性/插入定位/清空列表：拖拽命中层固定在列表视口左侧（不随 delegate 回收，修复最小窗口向下拖拽消失）；finishStepDrag 记录插入下标并用 positionViewAtIndex(..., Center) 定位；「清空列表」只清当前编辑列表并 refreshDirty、不写设备（toast 提示，保存宏时才写）。
 - v1.107 清空列表 toast 文案优化：旧「列表已清空，要保存再点一下」改为「已清空编辑列表（未写入设备），点「保存宏」后生效」；语义不变（仍只清本地编辑列表，保存宏才写设备）。
-- v1.108 恢复出厂设置功能与真机验证：协议 0xEE（空 payload，官方 bundle FactoryDataReset）；CLI factory-reset 默认 dry-run、--apply 先完整备份再发送；backend factoryReset（备份→发送→等待恢复→刷新，返回 saved）；GUI 配置页「危险操作」卡片 + danger LModal 二次确认；授权真机验证确认配置重置、校准很可能被清除（不可读/不可备份）。
+- v1.108 恢复出厂设置功能与真机验证：协议 0xEE（空 payload，官方 bundle FactoryDataReset）；CLI factory-reset 默认 dry-run、--apply 先完整备份再发送；backend factoryReset（备份→发送→等待恢复→刷新，返回 saved）；GUI 配置页「危险操作」卡片 + danger LModal 二次确认；授权真机验证确认配置重置；校准状态未验证（0xAA 不可读，cal status 需按键采样），校准不可备份。
 - 59 项离线测试全通过。
 
 ## P1：下一步优先做
