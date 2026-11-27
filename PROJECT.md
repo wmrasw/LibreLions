@@ -1,6 +1,6 @@
 # LibreLions — NANO68 控制中心
 
-> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.95（2026-11-27）** 的架构与现状。
+> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.96（2026-11-27）** 的架构与现状。
 
 Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软件，包含命令行 `n68.py` 与 PySide6 + QML 图形界面 `app/`。协议由官方网页驱动逆向并实机验证，完全离线运行、不需要管理员权限。本项目为非官方工具，与 Madlions（美加狮）无关联。
 
@@ -19,7 +19,7 @@ Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软
 nano68/
 ├─ app/                     # PySide6 + QML 图形界面（QML 共 9257 行）
 │  ├─ main.py               # 入口（184 行）：QGuiApplication + HuskarUI 主题 + 引擎（--selftest / --shots）、单实例锁、日志
-│  ├─ backend.py            # QObject 桥接：QML <-> n68.py（3017 行，71 个 @Slot / 15 个 Signal / 7 个 @Property）
+│  ├─ backend.py            # QObject 桥接：QML <-> n68.py（3028 行，71 个 @Slot / 15 个 Signal / 7 个 @Property）
 │  ├─ theme_bridge.py       # 系统强调色/自定义强调色桥接与持久化
 │  ├─ ui_settings.py        # ui-settings.json 读写（themeMode/accentMode/customAccent）
 │  ├─ layout.json           # 68 键物理布局
@@ -36,7 +36,7 @@ nano68/
 ├─ REPORT.md                # 逆向记录（CC BY 4.0）
 ├─ AUDIT.md / ROADMAP.md / HANDOFF.md / REVIEW.md   # 审计、路线、交接、回顾
 ├─ LICENSE / NOTICE / THIRD_PARTY_NOTICES.md
-├─ licenses/                # 8 份许可证文本（LGPLv3/GPLv3、PyHuskarUI、HuskarUI、loguru、colorama、win32-setctime、Python PSF）
+├─ licenses/                # 9 份许可证文本（LGPLv3/GPLv3/GPLv2、PyHuskarUI、HuskarUI、loguru、colorama、win32-setctime、Python PSF）
 ├─ docs/                    # 界面截图 + CC BY 4.0 文本
 ├─ backups/                 # 设备状态备份（本地，不入库）
 ├─ captures/                # 协议抓包（本地，不入库）
@@ -73,7 +73,7 @@ NANO68 键盘
   7. **配置**：本地配置档管理与整机备份/还原。
 - **未保存保护（v1.89，灯效/宏）**：离开前拦截并记录目标（侧栏页、标题栏首页/设备页、灯效「自定义键灯」子页、面包屑返回、宏槽位切换），三按钮「留在此页」「放弃并离开」「保存并离开」（保存为主色）；保存并离开调用 savePending（灯效 backend.applyLight / 宏 backend.writeMacro），成功才跳转，失败留在当前页；点当前页/同宏槽位、设备断开回首页不弹窗；显式「重新读取/刷新」按钮仍是直接重置语义。v1.90 起宏页进入自动重读为静默读取（不闪遮罩）。
 - **设置全屏层（不占侧栏）**：界面设置（主题浅色/深色/跟随系统、配色跟随系统/自定义强调色）与关于；每次打开都回到「界面设置」。主题/强调色持久化到 `%LOCALAPPDATA%\LibreLions\ui-settings.json`，主题默认深色。
-  - 关于页：版权卡显示「项目许可证：Apache License 2.0」；「开源许可声明」按钮打开独立 LModal（info tone、约 940 宽、左侧 9 个第三方项目列表 + 右侧只读等宽许可证全文、可滚动、单按钮「关闭」）；文本来自 backend 只读 Slot `licenseCatalog()`（读仓库 LICENSE/licenses/docs 文件，无设备 IO，缺失文件给提示不抛错）。关于卡另有醒目 LGPL-3.0 动态链接声明；许可窗口 Qt/PySide6 条目正文前有「合规提示（LGPL-3.0 动态链接）」块（库/使用受 LGPL-3.0 约束、共享库独立可替换、Qt 版权与 LGPL+GPL 全文、qt.io/code.qt.io 链接）。
+  - 关于页：版权卡显示「项目许可证：Apache License 2.0」；「开源许可声明」按钮打开独立 LModal（info tone、约 940 宽、左侧 9 个第三方项目列表 + 右侧只读等宽许可证全文、可滚动、单按钮「关闭」）；文本来自 backend 只读 Slot `licenseCatalog()`（读仓库 LICENSE/licenses/docs 文件，无设备 IO，缺失文件给提示不抛错）。关于卡另有醒目三选一许可声明：PySide6 / shiboken6 提供 LGPL-3.0、GPL-2.0、GPL-3.0 三种开源许可选项（另可商业许可），本项目选择 LGPL-3.0 并按动态链接使用；Qt 库按 LGPL-3.0 使用，共享库独立可替换。许可窗口 Qt/PySide6 条目正文前有「合规提示（PySide6 三选一许可；本项目选择 LGPL-3.0 动态链接）」块（列出三种选项与选择、Qt 版权、可替换库、qt.io/code.qt.io 链接，并依次附 LGPL-3.0、GPL-3.0、GPL-2.0 全文）。
 - **键盘测试（独立全屏覆盖层，不占侧栏，v1.83 起；v1.86 入口/提示细节调整）**：主页右下角、设置齿轮左侧 12px（同一行）「键盘测试」pill 按钮进入，pill 样式不变（1120×720 不重叠）；主标题「键盘测试」+ 副标题「按下键盘上的按键进行测试。」整体右移 14px。每次重新进入测试页会清空上次测试内容（当前按下 / 最大同时 / 累计次数 / 已测试键 / 最近按键 / APM 全部归零；隐藏时只清按下防卡键，焦点变化不会误清空）；键盘图为固定物理布局（`backend.testLayout()` 只读读取 app/layout.json，不依赖设备 keymap / labels），未连接设备也能显示与测试（可测键固定 67，@FN 显示「FN」）；只捕获本机窗口的按键事件，不做任何设备 I/O、不与键盘通信：按下键帽缩小（scale 0.93）并高亮、松开回弹，键位三态（按下 / 已释放 / 未测试）；「统计」面板显示当前按下、最大同时按下、累计按键次数、已测试 N/67、最近按键、APM（3 秒，最近 3 秒次数 × 20）并可清空；黄色提示三行：部分按键可能由硬件处理而无法被捕获 / 更改过绑定的按键可能无法被正常捕获 / 测试时需窗口在前台（本页只读本地按键，不与键盘通信）。页面无右上角「返回首页」按钮，点左上角「首页」面包屑或标题栏首页按钮关闭；Esc 不退出，作为可测试按键计入统计；与设置层互斥。
 
 ## 本地配置与备份
@@ -141,5 +141,5 @@ python n68.py clean-orphans --apply  # 写 0 清理并回读校验
 - 代码：**Apache License 2.0**（`LICENSE`）。
 - 文档：**CC BY 4.0**（`docs/LICENSE-CC-BY-4.0.txt`）。
 - 第三方组件：`THIRD_PARTY_NOTICES.md`、`licenses/`。
-- PySide6/Qt 为 **LGPLv3**：本项目以动态链接方式使用，未静态链接；二进制分发必须使用可替换库文件的目录布局（onedir）、附带 LGPLv3 文本并允许用户替换 Qt 库；不使用 GPL-only 的 Qt 模块。应用内已在关于页给出醒目 LGPL-3.0 声明，并在「开源许可声明」的 Qt/PySide6 条目中提供合规提示、版权声明与 LGPL+GPL 全文及源码获取链接。
+- PySide6/Qt 为 **LGPLv3**：PySide6 / shiboken6 提供 LGPL-3.0 / GPL-2.0 / GPL-3.0 三种开源许可选项（另可商业许可），本项目选择 LGPL-3.0 并以动态链接方式使用，未静态链接；二进制分发必须使用可替换库文件的目录布局（onedir）、附带 LGPLv3 文本并允许用户替换 Qt 库；不使用 GPL-only 的 Qt 模块。应用内已在关于页给出醒目三选一许可声明（选择 LGPL-3.0），并在「开源许可声明」的 Qt/PySide6 条目中提供合规提示、版权声明与 LGPL/GPL-3.0/GPL-2.0 全文及源码获取链接。
 - 本项目为非官方工具，与 Madlions（美加狮）无关联。
