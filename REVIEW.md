@@ -1,4 +1,4 @@
-> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.109.0 的修复状态见文末 §13。
+> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.109.1 的修复状态见文末 §13。
 
 # LibreLions 项目回顾与差距分析
 
@@ -214,7 +214,7 @@
 - 已完成官方式校准页：实时上报开关、开始/保存校准、键盘图实时按压深度（0xA0 调试帧，字段 keycode/ADC/行程/calibraCnt）；打开时按官方行为关背光，关闭时恢复。
 - 仍未处理：P0-3（GUI 可直接绑定 FN 0x08 长按恢复出厂，无确认）；P1 的 CLI 旧槽位释放、主线程 I/O、打包/CI、单实例锁等。
 
-## 13. 后续修复状态（截至 v1.109.0，2026-11-27）
+## 13. 后续修复状态（截至 v1.109.1，2026-11-27）
 
 | 原问题 | 当前状态 |
 |---|---|
@@ -225,7 +225,8 @@
 | P1 GUI 无单实例锁 | 已加 QLockFile 单实例锁；CLI/GUI/官方网页驱动并发仍靠文档约束 |
 | P1 restore 失败无自动回滚 | 已加 VID/PID 校验与失败自动回滚 pre-restore 快照 |
 | P1 qmldir 幽灵类型 | 已清理：components/qmldir 6 条 + pages/qmldir 11 条，与现有文件一致 |
-| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.109.0 |
+| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.109.1 |
+| 键盘底部行有空位 / 设备页空状态提示偏心 | 已修正（v1.109.1）：layout.json 底行 SPACE 7u、RAlt/@FN/RCtrl x10/11/12、方向键 x13/14/15，16 列无空洞（所有键盘形象共用该 layout）；DeviceLanding 空状态 `verticalCenterOffset: -24` 使连接提示视觉居中；已知空状态具体像素未截图验证（设备在线时无法进入），layout 数据已校验 16 列无洞 |
 | P1-4 HID 长操作冻结主线程 | 已完成（v1.109.0）：单 QThread + _HidOpWorker；applyPerfAsync/factoryResetAsync 立即返回 pending，operationStarted/operationFinished 信号收尾，n68 observer 经 ioActivityChanged 队列信号回主线程；fake 慢操作 1.86s/2.66s 期间主线程心跳 40/57 次、最大间隔 <60ms，无跨线程警告；评审后加固：worker 结果 dict/emit 异常回传失败不卡死、shutdown 清理在途 async/busy 状态、移除 asyncStageChanged 死信号；普通短读写仍主线程，backup/restore 仍同步 |
 | CLI/GUI 设备级互斥缺失（P2） | 已完成（v1.109.0）：Windows 命名 mutex（默认 Global\\LibreLions-NANO68-DeviceLock-v1，4s 超时 DeviceBusyError，崩溃自动 abandoned 释放，同线程可重入，env 可覆盖）；跨进程超时 0.7/8.6s、崩溃 0.08s 释放、CLI info 失败提示清晰；GUI 设 1.0s 锁超时（CLI 默认 4s）；3 项离线锁回归；官方网页驱动不参与该锁 |
 | P1-C 回归测试与截图覆盖不足 | 已完成（v1.109.0）：tests/run_tests.py 新增 40 项（fuzz/帧边界/load_dump/orphan_slots/collect_all）与 3 项设备锁回归（同线程重入/跨进程超时/子进程退出后获取）→ 59→102 项全通过；--shots-dark + 设置/关于/许可截图（浅 14 + 暗 14）；visual_check.py 37 图/14 对结构检查 PASS |

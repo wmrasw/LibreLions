@@ -1,6 +1,6 @@
 # LibreLions — NANO68 控制中心
 
-> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.109.0（2026-11-27）** 的架构与现状。
+> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.109.1（2026-11-27）** 的架构与现状。
 
 Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软件，包含命令行 `n68.py` 与 PySide6 + QML 图形界面 `app/`。协议由官方网页驱动逆向并实机验证，完全离线运行、不需要管理员权限。本项目为非官方工具，与 Madlions（美加狮）无关联。
 
@@ -9,7 +9,7 @@ Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软
 - **语言**：Python 3.10+
 - **GUI**：PySide6 6.11+（Qt for Python，LGPLv3；本机实测 6.12）+ QML
 - **组件库**：PyHuskarUI 0.7（Ant Design for QML，Apache-2.0）/ HuskarUI（MIT）
-- **键盘图**：68 键 65% 物理布局（16×5 单位），自绘 QML 键帽，支持 4 层切换、多选、参数小字与悬浮提示
+- **键盘图**：68 键 65% 物理布局（16×5 单位；底行 SPACE 7u、RAlt/@FN/RCtrl x10/11/12、方向键 x13/14/15，16 列无空洞），自绘 QML 键帽，支持 4 层切换、多选、参数小字与悬浮提示
 - **驱动核心**：`n68.py`，2800 行，仅 Python 标准库（ctypes Win32 HID）；CLI 29 个子命令、CMD 表 27 项、改键选项 149 个；含 Windows 命名互斥跨进程设备锁
 - **测试**：`tests/run_tests.py` 923 行、102 项离线 check，不需要连接键盘；`tests/visual_check.py` 186 行做截图结构/亮暗差异检查
 
@@ -17,16 +17,16 @@ Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软
 
 ```text
 nano68/
-├─ app/                     # PySide6 + QML 图形界面（QML 共 9904 行）
+├─ app/                     # PySide6 + QML 图形界面（QML 共 9906 行）
 │  ├─ main.py               # 入口（243 行；GUI 设 N68_DEVICE_LOCK_TIMEOUT=1.0）：QGuiApplication + HuskarUI 主题 + 引擎（--selftest / --shots / --shots-dark）、单实例锁、日志
 │  ├─ backend.py            # QObject 桥接：QML <-> n68.py（3390 行，79 个 @Slot / 22 个 Signal / 7 个 @Property；v1.109 新增后台 QThread/worker、applyPerfAsync/factoryResetAsync、operationStarted/Finished、ioActivityChanged；worker/shutdown 加固）
 │  ├─ theme_bridge.py       # 强调色桥接与持久化（v1.104 新增 default 模式 #722ED1；setAccentMode 允许 default/system/custom）
 │  ├─ ui_settings.py        # ui-settings.json 读写（themeMode/accentMode/customAccent；v1.104 起 accentMode 校验允许 default/system/custom）
-│  ├─ layout.json           # 68 键物理布局
+│  ├─ layout.json           # 68 键物理布局（447 行；底行 SPACE 7u，RAlt/@FN/RCtrl x10/11/12，方向键 x13/14/15，16 列无空洞）
 │  └─ qml/
 │     ├─ Main.qml           # HusWindow（无边框标题栏）+ HusMenu 侧边栏 + 页面栈 + 设置层/键盘测试覆盖层 + 未保存拦截 + 外观应用遮罩（862 行）
 │     ├─ pages/             # 11 个页面文件，共 6885 行（7 主导航页 + 2 子页 + 设置页 + 键盘测试页）
-│     └─ components/        # 11 个组件文件，共 2138 行（键盘图、设备页、LModal 统一弹窗、BusyOverlay 全窗遮罩（含「应用中…」无转圈模式）、LSelect、LSegmented、LColorPicker committed 信号等）
+│     └─ components/        # 11 个组件文件，共 2140 行（键盘图、设备页（v1.109.1 空状态上移 -24）、LModal 统一弹窗、BusyOverlay 全窗遮罩（含「应用中…」无转圈模式）、LSelect、LSegmented、LColorPicker committed 信号等）
 ├─ n68.py                   # 驱动核心 + CLI（2800 行，仅标准库；含跨进程设备锁、clean-orphans / factory-reset 等维护子命令）
 ├─ run_app.py / start.bat   # 图形界面启动
 ├─ install.bat              # 一次性安装依赖
@@ -66,7 +66,7 @@ NANO68 键盘
 
 ## 图形界面结构（v1.91）
 
-- **设备选择页（首页，v1.07 起）**：设备卡片与连接状态、刷新设备、进入配置；支持可选本地官方产品图与自定义设备名；无设备时显示空状态并每 5s 自动等待接入，配置页断连会提示并返回首页；右下角齿轮打开设置层。
+- **设备选择页（首页，v1.07 起）**：设备卡片与连接状态、刷新设备、进入配置；支持可选本地官方产品图与自定义设备名；无设备时显示空状态并每 5s 自动等待接入，配置页断连会提示并返回首页（v1.109.1 空状态内容整体上移 24px，连接提示视觉居中）；右下角齿轮打开设置层。
 - **7 个主导航页**（侧栏顺序）：
   1. **改键**：68 键键盘图 4 层切换 + 右侧「键盘按键/系统/宏/灯效/扩展」分类键值网格 +「恢复默认键值」（确认框，只恢复当前键默认值）。
   2. **灯效**：主灯模式/亮度/速度（5 档吸附、显示百分比）/全彩/自定义颜色/箱灯；子页「自定义键灯」逐键 RGB（可多选）。每次进入重置为设备当前状态（丢弃未保存编辑、不主动 refresh）；有未写入修改时离开会弹「配置未保存」对话框。

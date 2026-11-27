@@ -2,7 +2,7 @@
 
 美加狮 MADLIONS NANO68（USB 373B:1064）的原生离线配置工具，包含命令行 n68.py 与图形界面 app/（PySide6 + HuskarUI/QML，Ant Design 风格）。不依赖官方网页驱动、不需要联网、不需要管理员权限。协议由官方 WebHID 驱动的 bundle 逆向，并用实体键盘逐项验证，完整逆向记录见 [REPORT.md](REPORT.md)。
 
-- 文档版本：v1.109.0（2026-11-27，P1 工程化：HID 长操作异步、设备锁、99 测试、亮暗截图）
+- 文档版本：v1.109.1（2026-11-27，键盘底部无空位与空状态提示上移）
 - 审计与路线：[AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)
 - 当前状态与交接：[HANDOFF.md](HANDOFF.md)
 - 项目名：LibreLions（代码 Apache-2.0，文档 CC BY 4.0）
@@ -25,8 +25,8 @@
 - 命令行 n68.py 只用 Python 标准库，无需 pip 安装。
 - 图形界面（app/，PySide6 6.11+ + PyHuskarUI/QML）依赖安装：双击 install.bat（或 pip install -r requirements.txt）。启动：双击 start.bat，或 python run_app.py。
 - 自测：`python tests/run_tests.py`（102 项离线测试，无需设备，含 3 项设备锁回归）与 `python tests/visual_check.py`（37 图 / 14 组亮暗对的结构检查，需先有截图）。
-- 界面截图：docs/ui-*.png 共 37 张（14 个页面浅色 + 14 个页面暗色 + ui-main/ui-empty/ui-backup 等状态图）；`python -m app --shots` / `--shots-dark` 生成，`python tests/visual_check.py` 检查 37 图 / 14 组亮暗对（尺寸/非空白/亮暗差异，结构级检查）。
-- 键盘图：改键页按 68 键物理布局显示，支持 4 层切换、单键改键与「恢复默认键值」；行程页、自定义键灯页复用同一键盘图，多选后批量调参。
+- 界面截图：docs/ui-*.png 共 37 张（14 个页面浅色 + 14 个页面暗色 + ui-main/ui-empty/ui-backup 等状态图）；`python -m app --shots` / `--shots-dark` 生成，ui-main.png 由 `--selftest` 重生成，`python tests/visual_check.py` 检查 37 图 / 14 组亮暗对（尺寸/非空白/亮暗差异，结构级检查）。
+- 键盘图：改键页按 68 键物理布局显示，支持 4 层切换、单键改键与「恢复默认键值」；行程页、自定义键灯页复用同一键盘图，多选后批量调参。底部行真实排列无空洞：SPACE 占 7u（x3），RAlt/@FN/RCtrl 在 x10/11/12，方向键在 x13/14/15，16 列全部覆盖；所有键盘形象（KeysPage/RemapPage/TestPage/DeviceLanding）统一由 `app/layout.json` 驱动。
 - 键盘用原装 USB 线直连，尽量不经 Hub。
 - **同一时间只允许一个驱动进程**：官方网页驱动、n68.py、app/（图形界面）、其它 HID 工具会互相抢应答（HID 读是独占的），并发运行会表现为超时、读错帧或数据错乱。使用前请关闭官方网页驱动标签页。v1.109.0 起 LibreLions 的 CLI/GUI 之间另有一把 Windows 命名互斥锁（默认等待 4s 后报「设备正被另一个 LibreLions 进程占用」；官方网页驱动不经过该锁，无法自动检测）。
 - 任何写入前先做完整备份：
@@ -465,7 +465,7 @@ start.bat         :: 启动 LibreLions
 
 技术栈：PySide6 6.11+（Qt for Python，LGPLv3，实测 6.12）+ QML + PyHuskarUI 0.7（Ant Design 风格，Apache-2.0）；界面源码在 app/ 下（app/backend.py 桥接 n68.py，app/qml/ 为页面，pages 11 个页面文件 + components 9 个组件）。当前结构：
 
-- **设备选择页（首页，v1.07 起）**：设备卡片与连接状态、刷新设备、进入配置；支持可选本地官方产品图与自定义设备名；无设备时显示空状态并每 5s 自动等待接入，配置页断连会提示并返回首页。右下角齿轮打开设置层。
+- **设备选择页（首页，v1.07 起）**：设备卡片与连接状态、刷新设备、进入配置；支持可选本地官方产品图与自定义设备名；无设备时显示空状态并每 5s 自动等待接入，配置页断连会提示并返回首页。空状态（未找到兼容键盘）内容整体上移 24px（`verticalCenterOffset: -24`），使连接提示视觉居中（键盘图形偏重）。右下角齿轮打开设置层。
 - **改键**：68 键键盘图（4 层切换、单键选择）+ 右侧「键盘按键/系统/宏/灯效/扩展」分类键值网格 +「恢复默认键值」（带确认框，只恢复当前键默认值）。
 - **灯效**：主页面主灯模式/亮度/速度（5 档吸附并显示百分比）/全彩/自定义颜色/箱灯；子页「自定义键灯」逐键 RGB（可多选）。每次进入灯效页重置为设备当前状态（丢弃未保存编辑，且不主动 refresh）；有未写入修改时离开页面（含切子页）会弹「配置未保存」对话框。
 - **行程**：主页面行程/RT/死区编辑 + 每键 RT 开关/连续 RT/换轴 + 全局断触优化 + 实时预览；子页「性能」轮询率/防抖。「应用性能设置」走 `applyPerfAsync` 后台线程（切换轮询率等待 USB 重枚举期间界面不冻结，忙碌遮罩/阶段文案持续更新，`operationFinished` 收尾）。
@@ -2134,3 +2134,11 @@ payload:
 - 规模实测：n68.py 2800 行；backend 3390 行/79 @Slot/22 Signal；app/main.py 243 行；QML 9904 行（Main 862 + pages 6885 + components 2138 + qmldir 19）；tests/run_tests.py 923 行/102 项，tests/visual_check.py 186 行；docs/ui-*.png 37 张。
 - 已知剩余：P1-5 打包/CI 暂缓；普通 HID 读写（非长操作）仍在主线程；backup/restore 仍同步；官方网页驱动不参与锁；视觉检查非像素级 golden；异步/锁未做真实设备端到端；设备仍为手动恢复后状态，BASELINE-FACTORY 与校准未验证结论不变。
 - 版本入口 app/main.py 的 setApplicationVersion 设为 1.109.0。
+
+### v1.109.1 键盘底部无空位与空状态提示上移（2026-11-27）
+
+- layout.json 底部行真实排列不留空：SPACE 宽度 6u→7u，RAlt x9→10、@FN x10→11、RCtrl x11→12，方向键保持 13/14/15；底行 16 列全部覆盖、无空洞。所有键盘形象（KeysPage/RemapPage/TestPage/DeviceLanding）均由该 layout 驱动，统一生效。
+- 设备页空状态（未找到兼容键盘）内容整体上移：DeviceLanding 空状态 ColumnLayout 增加 `anchors.verticalCenterOffset: -24`，使连接提示视觉居中（键盘图形偏重）。已知：设备在线时无法进入空状态，空状态具体像素未截图验证；布局数据已校验 16 列无洞。
+- 截图已按新布局重新生成：--shots 浅色 14 页（含设置/关于/许可）、--shots-dark 暗色 14 页，ui-main.png 也已用 --selftest 重生成；visual_check 37 图/14 对仍 PASS。
+- 用户 ui-settings.json 保持 custom/#722ed1/themeMode=0（截图/自检不写盘；期间观察到一次 themeMode 异常后已恢复 0，以当前文件为准）。
+- 102 项离线测试全通过；版本入口 app/main.py 的 setApplicationVersion 设为 1.109.1。
