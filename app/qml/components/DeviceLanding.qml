@@ -298,6 +298,8 @@ Item {
 
         ColumnLayout {
             anchors.centerIn: parent
+            // 视觉重心略高于几何中心（键盘图形偏重，文字组相应上移）。
+            anchors.verticalCenterOffset: -24
             width: Math.min(parent.width - 160, 760)
             spacing: 18
 

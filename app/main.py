@@ -63,7 +63,7 @@ def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -
     app.setApplicationName("LibreLions")
     app.setApplicationDisplayName("LibreLions")
     app.setOrganizationName("LibreLions")
-    app.setApplicationVersion("1.109.0")
+    app.setApplicationVersion("1.109.1")
     log_path = setup_logging()
     logger.info("version {}, log {}", app.applicationVersion(), log_path)
     app.setFont(QFont("Microsoft YaHei UI", 10))
