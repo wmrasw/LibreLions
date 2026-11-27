@@ -1,4 +1,4 @@
-> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.101 的修复状态见文末 §13。
+> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.102 的修复状态见文末 §13。
 
 # LibreLions 项目回顾与差距分析
 
@@ -214,7 +214,7 @@
 - 已完成官方式校准页：实时上报开关、开始/保存校准、键盘图实时按压深度（0xA0 调试帧，字段 keycode/ADC/行程/calibraCnt）；打开时按官方行为关背光，关闭时恢复。
 - 仍未处理：P0-3（GUI 可直接绑定 FN 0x08 长按恢复出厂，无确认）；P1 的 CLI 旧槽位释放、主线程 I/O、打包/CI、单实例锁等。
 
-## 13. 后续修复状态（截至 v1.101，2026-11-27）
+## 13. 后续修复状态（截至 v1.102，2026-11-27）
 
 | 原问题 | 当前状态 |
 |---|---|
@@ -225,7 +225,8 @@
 | P1 GUI 无单实例锁 | 已加 QLockFile 单实例锁；CLI/GUI/官方网页驱动并发仍靠文档约束 |
 | P1 restore 失败无自动回滚 | 已加 VID/PID 校验与失败自动回滚 pre-restore 快照 |
 | P1 qmldir 幽灵类型 | 已清理：components/qmldir 6 条 + pages/qmldir 11 条，与现有文件一致 |
-| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.101.0 |
+| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.102.0 |
+| 下拉框清除语义混乱 / 主题配色按钮分散 | 已处理（v1.102）：16 个 HusSelect 按空状态合法性分 8 保留 × / 8 clearEnabled:false（只显示箭头）；修复 AdvancedPage 点选后 currentIndex 绑定断开（syncFormSelects 命令式回写）；设置页 5 个 HusButton 改为两个 HusSegmented（主题 3 段/配色 2 段、block 等宽、双向同步且仅用户点击保存一次），LColorPicker 保留、语言下拉不可清除 |
 | 许可查看器重建时白闪/空白 | 已优化（v1.101）：重建期间显示无边框/无背景小号「加载中…」占位（18px 主色旋转图标 + 12px colorTextTertiary，至少 80ms）；新查看器 opacity 0→1 160ms OutCubic 淡入（关闭动画直接显示）；loading/viewerOpacity/fadeIn/loadGeneration 状态机与代次校验丢弃旧 Timer；真实窗口时序验证 PASS，总过渡约 0.24–0.34s |
 | 许可文本滚动后切换条目白屏（v1.99 未彻底修复） | 已彻底修复（v1.100）：真实窗口诊断确认真实 Flickable 不在 parent 链（v1.99 的 contentY 复位为空操作）且滚动态换 text 渲染不可靠；改为每次切换条目用 Loader 销毁并重建 HusTextArea（新实例 contentY=0、无滚动/渲染残留），同条目跳过、不同条目即使文本相同也重建；真实窗口两个复现场景 PASS，右键菜单/复制/全选/主题颜色回归 PASS；重建瞬间可能有短暂空白/一帧过渡 |
 | 许可文本滚动后切换条目显示不全/空白 | 已修复（v1.99；真实 Windows 窗口仍复现，v1.100 改为重建查看器彻底修复）：根因是 `scrollToBeginning()` 只复位 cursorPosition 未复位内部 ScrollView contentY，且文本相同时提前 return；修复为 shownEntryIndex 守卫 + resetTextScroll 沿 parent 链复位 contentY + showEntry 先复位后换文本、布局后 Qt.callLater 兜底 + applyCatalog 打开时 shownEntryIndex=-1；验证长→短/短→长/同长度/连续切换/重开后均从顶部展示 |
