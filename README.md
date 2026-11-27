@@ -2,7 +2,7 @@
 
 美加狮 MADLIONS NANO68（USB 373B:1064）的原生离线配置工具，包含命令行 n68.py 与图形界面 app/（PySide6 + HuskarUI/QML，Ant Design 风格）。不依赖官方网页驱动、不需要联网、不需要管理员权限。协议由官方 WebHID 驱动的 bundle 逆向，并用实体键盘逐项验证，完整逆向记录见 [REPORT.md](REPORT.md)。
 
-- 文档版本：v1.91（2026-11-27，统一弹窗设计）
+- 文档版本：v1.92（2026-11-27，弹窗先关闭再执行写入）
 - 审计与路线：[AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)
 - 当前状态与交接：[HANDOFF.md](HANDOFF.md)
 - 项目名：LibreLions（代码 Apache-2.0，文档 CC BY 4.0）
@@ -470,7 +470,7 @@ start.bat         :: 启动 LibreLions
 - **设置（全屏层，不占侧栏）**：界面设置（主题浅色/深色/跟随系统、配色跟随系统/自定义强调色）与关于；每次打开都回到「界面设置」。
 - **键盘测试（全屏覆盖层，不占侧栏，v1.83 起；v1.86 入口/提示细节调整）**：主页右下角、设置齿轮左侧 12px（同一行）的「键盘测试」pill 按钮进入，pill 样式不变（1120×720 不重叠）；主标题「键盘测试」+ 副标题「按下键盘上的按键进行测试。」整体右移 14px（与面包屑视觉对齐）。每次重新进入测试页会清空上次测试内容（当前按下 / 最大同时 / 累计次数 / 已测试键 / 最近按键 / APM 全部归零，复用 clearAll；隐藏时仍只清按下防卡键，焦点变化不会误清空）；键盘图为固定物理布局（`backend.testLayout()` 只读读取 app/layout.json，不依赖设备 keymap / labels），未连接设备也能正常显示与测试（可测键固定 67，@FN 显示为「FN」）；只捕获本机窗口的按键事件，不产生任何设备 I/O、不与键盘通信：按下键帽缩小（scale 0.93）并高亮、松开回弹，键位三态（按下 / 已释放 / 未测试）；「统计」面板显示当前按下、最大同时按下、累计按键次数、已测试 N/67、最近按键与 APM（3 秒，最近 3 秒按下次数 × 20），可一键清空；黄色提示三行：部分按键可能由硬件处理而无法被捕获 / 更改过绑定的按键可能无法被正常捕获 / 测试时需窗口在前台（本页只读本地按键，不与键盘通信）。页面无右上角「返回首页」按钮，点左上角「首页」面包屑或标题栏首页按钮关闭；Esc 不退出，作为可测试按键被捕获并计入统计；与设置层互斥。
 - **未保存保护（v1.89，灯效/宏）**：离开前拦截并记录本来要去的目标（侧栏页、标题栏首页/设备页、灯效「自定义键灯」子页、面包屑返回、宏槽位切换），三按钮「留在此页」「放弃并离开」「保存并离开」（保存为主色）；保存并离开调用页面 savePending（灯效 applyLight / 宏 writeMacro），成功才跳转，失败留在当前页并保留未保存状态；点当前页/同宏槽位、设备断开回首页不弹窗；显式「重新读取/刷新」按钮仍是直接重置语义。
-- **弹窗（v1.91）**：全软件弹窗统一使用 `components/LModal.qml` 外壳（继承 HusModal）：语义 tone 决定标题图标（none / info / warning / danger），副标题统一走 `description`，底部按钮统一为 [取消] [次操作] [确认(主色)]，按钮均 `focusPolicy: Qt.NoFocus`；输入型弹窗无图标、body 只放输入控件。
+- **弹窗（v1.91 起；v1.92 补充「先关闭再执行」）**：全软件弹窗统一使用 `components/LModal.qml` 外壳（继承 HusModal）：语义 tone 决定标题图标（none / info / warning / danger），副标题统一走 `description`，底部按钮统一为 [取消] [次操作] [确认(主色)]，按钮均 `focusPolicy: Qt.NoFocus`；输入型弹窗无图标、body 只放输入控件；确认后先无动画关闭弹窗（`LModal.closeForWork()`），再在事件循环下一拍执行设备写入/跳转，避免与全局忙碌遮罩同屏。
 
 本地配置档在 `%LOCALAPPDATA%\LibreLions\profiles\<设备 ID>\`，主题/强调色在 `ui-settings.json`（themeMode/accentMode/customAccent，默认深色）；pre-restore 快照与日志也在 `%LOCALAPPDATA%\LibreLions\` 下。界面截图见 docs/ui-devices.png、ui-lighting.png、ui-remap.png、ui-keys.png、ui-calibration.png、ui-settings.png、ui-test.png 等。
 
@@ -1951,3 +1951,11 @@ payload:
 - 16 个 HusModal 全部迁移为 LModal，tone 归类：none（设备名称、新建配置、重命名配置）；info（清理孤儿槽位、批量写入行程、恢复默认键值）；warning（配置未保存、高级键冲突、应用配置、应用到全部行程/死区/RT、开始录制宏清空步骤、逐键全部填充/关闭）；danger（删除配置、危险绑定长按恢复出厂）。输入型弹窗的说明文字移入 description，body 只留输入控件。
 - 所有弹窗按钮统一 `focusPolicy: Qt.NoFocus`；既有 objectName（nameDialog / unsavedGuardDialog / applyProfileDialog / orphanCleanDialog 及 unsaved 三按钮）保留。
 - 59 项离线测试保持全通过；版本入口 app/main.py 的 setApplicationVersion 设为 1.91.0。
+
+### v1.92 弹窗先关闭再执行写入（2026-11-27）
+
+- 问题：用户反馈「配置未保存」弹窗点「保存并离开」时，弹窗与后台「正在保存」的全局忙碌遮罩重叠。
+- 根因：确认回调里直接执行设备写入，弹窗关闭动画与忙碌遮罩同屏。
+- 修复：LModal 新增 `closeForWork()`（暂存 animationEnabled → 置 false → close() → 恢复动画）；Main.saveUnsavedAndNavigate 改为先 closeForWork 再 Qt.callLater 执行 savePending，成功再跳转、失败留页 + toast。
+- 统一范围：同样的「确认后先关闭弹窗、再执行设备写入」模式推广到 RemapPage resetKeyConfirm/factoryBindConfirm、AdvancedPage conflictConfirm/orphanCleanConfirm、KeysPage multiTravelConfirm/allTravelConfirm/allDeadzoneConfirm/allRtConfirm、MacroPage recordConfirm、PerKeyPage bulkConfirm（ConfigPage 原本已用该模式）；AdvancedPage 冗余私有 dismissForWork 删除，统一用 LModal.closeForWork。
+- 59 项离线测试保持全通过；版本入口 app/main.py 的 setApplicationVersion 设为 1.92.0。
