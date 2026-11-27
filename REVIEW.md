@@ -1,4 +1,4 @@
-> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.93 的修复状态见文末 §13。
+> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.94 的修复状态见文末 §13。
 
 # LibreLions 项目回顾与差距分析
 
@@ -214,7 +214,7 @@
 - 已完成官方式校准页：实时上报开关、开始/保存校准、键盘图实时按压深度（0xA0 调试帧，字段 keycode/ADC/行程/calibraCnt）；打开时按官方行为关背光，关闭时恢复。
 - 仍未处理：P0-3（GUI 可直接绑定 FN 0x08 长按恢复出厂，无确认）；P1 的 CLI 旧槽位释放、主线程 I/O、打包/CI、单实例锁等。
 
-## 13. 后续修复状态（截至 v1.93，2026-11-27）
+## 13. 后续修复状态（截至 v1.94，2026-11-27）
 
 | 原问题 | 当前状态 |
 |---|---|
@@ -225,7 +225,8 @@
 | P1 GUI 无单实例锁 | 已加 QLockFile 单实例锁；CLI/GUI/官方网页驱动并发仍靠文档约束 |
 | P1 restore 失败无自动回滚 | 已加 VID/PID 校验与失败自动回滚 pre-restore 快照 |
 | P1 qmldir 幽灵类型 | 已清理：components/qmldir 6 条 + pages/qmldir 11 条，与现有文件一致 |
-| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.93.0 |
+| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.94.0 |
+| 关于页缺少完整第三方许可声明 | 已实现（v1.94）：版权卡改「项目许可证：Apache License 2.0」；新增「开源许可声明」LModal（info tone、940 宽、左侧 9 个第三方项目列表 + 右侧只读等宽全文、可滚动、单按钮关闭）；backend 只读 licenseCatalog()（无设备 IO，读仓库 LICENSE/licenses/docs，缺失给提示不抛错）；新增 colorama/win32-setctime/Python 许可证文本并更新 THIRD_PARTY_NOTICES |
 | 忙碌遮罩只盖内容区、不盖标题栏 | 已修复（v1.93）：BusyOverlay 改为 Overlay 层 T.Popup，覆盖整个窗口（含自绘标题栏）+ 全屏 MouseArea；忙碌期间标题栏/窗口按钮 QML 点击被拦截；行为/颜色/文案不变。已知限制：原生 WM_NCHITTEST 使标题栏空白处仍可拖动窗口 |
 | 「保存并离开」弹窗与忙碌遮罩重叠 | 已修复（v1.92）：LModal 新增 `closeForWork()`（无动画立即关闭）；保存并离开与其余会触发设备写入的 10 个确认弹窗统一改为「先关闭弹窗 → `Qt.callLater` 执行写入/跳转」，失败留页 + toast；AdvancedPage 冗余私有项删除 |
 | 弹窗样式/按钮顺序不统一 | 已统一（v1.91）：新增 LModal 通用外壳（继承 HusModal）；tone 图标 none/info/warning/danger、副标题走 description、按钮顺序 [取消][次操作][确认(主色)] 且 NoFocus；16 个 HusModal 全部迁移（none 3 / info 3 / warning 8 / danger 2），objectName 保留 |
