@@ -2,7 +2,7 @@
 
 美加狮 MADLIONS NANO68（USB 373B:1064）的原生离线配置工具，包含命令行 n68.py 与图形界面 app/（PySide6 + HuskarUI/QML，Ant Design 风格）。不依赖官方网页驱动、不需要联网、不需要管理员权限。协议由官方 WebHID 驱动的 bundle 逆向，并用实体键盘逐项验证，完整逆向记录见 [REPORT.md](REPORT.md)。
 
-- 文档版本：v1.110.1（2026-11-27，英文布局修复与语言切换自动重启）
+- 文档版本：v1.110.2（2026-11-27，退出日志清理）
 - 审计与路线：[AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)
 - 当前状态与交接：[HANDOFF.md](HANDOFF.md)
 - 项目名：LibreLions（代码 Apache-2.0，文档 CC BY 4.0）
@@ -25,6 +25,7 @@
 - 命令行 n68.py 只用 Python 标准库，无需 pip 安装。
 - 图形界面（app/，PySide6 6.11+ + PyHuskarUI/QML）依赖安装：双击 install.bat（或 pip install -r requirements.txt）。启动：双击 start.bat，或 python run_app.py。
 - 自测：`python tests/run_tests.py`（102 项离线测试，无需设备，含 3 项设备锁回归）、`python tests/i18n_check.py`（15 项 i18n 检查：语言隔离加载/T()/TS 762 条无未完成/无中文残留/QML CJK 全部 qsTr 等）与 `python tests/visual_check.py`（37 图 / 14 组亮暗对的结构检查，需先有截图）。
+- 日志：loguru 写到 `%LOCALAPPDATA%\LibreLions\logs\librelions.log`（1MB 轮转，保留 3 份）。v1.110.2 起退出/重启顺序修正：先关闭根窗口并销毁 QML 引擎（此时 backend/themeBridge/i18n 仍存活），再执行 backend.shutdown；关闭期的 QML 警告降级为 DEBUG，日志文件不再出现成批 `Cannot read property 'xxx' of null` 的 WARNING。
 - 界面截图：docs/ui-*.png 共 37 张（14 个页面浅色 + 14 个页面暗色 + ui-main/ui-empty/ui-backup 等状态图）；`python -m app --shots` / `--shots-dark` 生成，ui-main.png 由 `--selftest` 重生成，`python tests/visual_check.py` 检查 37 图 / 14 组亮暗对（尺寸/非空白/亮暗差异，结构级检查）。
 - 键盘图：改键页按 68 键物理布局显示，支持 4 层切换、单键改键与「恢复默认键值」；行程页、自定义键灯页复用同一键盘图，多选后批量调参。底部行真实排列无空洞：SPACE 占 7u（x3），RAlt/@FN/RCtrl 在 x10/11/12，方向键在 x13/14/15，16 列全部覆盖；所有键盘形象（KeysPage/RemapPage/TestPage/DeviceLanding）统一由 `app/layout.json` 驱动。
 - 键盘用原装 USB 线直连，尽量不经 Hub。
@@ -2172,3 +2173,11 @@ payload:
 - 规模实测：n68.py 2800 行；app/backend.py 3420 行（79 @Slot / 22 Signal / 7 Property）；app/main.py 295 行；app/i18n.py 383 行；tools/build_i18n.py 326 行；KeysPage.qml 868 行；SettingsPage.qml 830 行；QML 9944 行（Main 862 + 11 页面 6923 + 11 组件 2140 + qmldir 19）；tests/run_tests.py 923 行/102 项、tests/i18n_check.py 135 行、tests/visual_check.py 186 行；TS 4264 行/762 条；docs/ui-*.png 37 张。
 - 已知限制：语言切换立即重启回主页（不保留当前页）；自动拉起失败时保留手动重启提示；仅 zh_CN/en_US；n68 CLI / backend 日志 / 缺失许可证兜底仍中文；英文截图未入 docs。
 - 版本入口 app/main.py 的 setApplicationVersion 设为 1.110.1。
+
+### v1.110.2 退出日志清理（2026-11-27）
+
+- 根因：应用退出/重启时 Python 先销毁了 QML context 对象（backend/themeBridge/i18n），QML 引擎还活着，所有绑定各求值一次 null，于是产生 SettingsPage.accentMode/customAccent、TestPage.testLayout、SettingsPage.appVersion、ConfigPage/Main/DeviceLanding.deviceName、DeviceLanding.officialImageUrl、Main.deviceId、BusyOverlay.busy 等一次性警告；只发生在退出/重启，不影响运行。
+- 修复：app/main.py 新增 aboutToQuit 的 teardown_qml()，先 close 根窗口、deleteLater/DeferredDelete 销毁 QML 引擎，此时 backend/themeBridge/i18n 仍存活；然后再执行 backend.shutdown。关闭期若仍有 QML 警告降级为 DEBUG（日志文件不再出现 WARNING）。
+- 验证：`--selftest` 与 `--shots` 全流程日志中 `QML:` 警告数均为 0（修复前 selftest 可稳定复现 12 条）；语言切换自动重启正常；tests 102 PASS；i18n_check 15 PASS；visual 37 图/14 对 PASS；QML 全量 qmllint 0 syntax。中文 docs 截图已重新生成；用户当前 uiLanguage=en_US 设置未被截图流程改动。
+- 无 UI 变化，仅日志/退出顺序；app/main.py 323 行（原 295 行）。
+- 版本入口 app/main.py 的 setApplicationVersion 设为 1.110.2。

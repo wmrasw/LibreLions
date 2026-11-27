@@ -1,6 +1,6 @@
 # LibreLions — NANO68 控制中心
 
-> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.110.1（2026-11-27）** 的架构与现状。
+> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.110.2（2026-11-27）** 的架构与现状。
 
 Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软件，包含命令行 `n68.py` 与 PySide6 + QML 图形界面 `app/`。协议由官方网页驱动逆向并实机验证，完全离线运行、不需要管理员权限。本项目为非官方工具，与 Madlions（美加狮）无关联。
 
@@ -19,7 +19,7 @@ Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软
 ```text
 nano68/
 ├─ app/                     # PySide6 + QML 图形界面（QML 共 9944 行）
-│  ├─ main.py               # 入口（295 行；启动按 uiLanguage 安装 QTranslator；语言切换自动重启 handler：释放 QLockFile + QProcess.startDetached + 退出；GUI 设 N68_DEVICE_LOCK_TIMEOUT=1.0）
+│  ├─ main.py               # 入口（323 行；启动按 uiLanguage 安装 QTranslator；语言切换自动重启 handler：释放 QLockFile + QProcess.startDetached + 退出；aboutToQuit 的 teardown_qml：先销毁 QML 引擎再 shutdown backend，关闭期 QML 警告降 DEBUG；GUI 设 N68_DEVICE_LOCK_TIMEOUT=1.0）
 │  ├─ backend.py            # QObject 桥接：QML <-> n68.py（3420 行，79 个 @Slot / 22 个 Signal / 7 个 @Property；v1.109 后台 QThread/worker、applyPerfAsync/factoryResetAsync、operation signals；用户可见文案包 T()）
 │  ├─ theme_bridge.py       # 强调色桥接与持久化（v1.104 新增 default 模式 #722ED1；setAccentMode 允许 default/system/custom）
 │  ├─ ui_settings.py        # ui-settings.json 读写（themeMode/accentMode/customAccent；v1.104 起 accentMode 校验允许 default/system/custom）
@@ -90,7 +90,7 @@ NANO68 键盘
 
 - 本地配置档存于 `%LOCALAPPDATA%\LibreLions\profiles\<设备 ID>\`，支持命名保存/应用/重命名/删除/导入导出；整机指纹与板载不一致时配置页显示「板载配置·未备份」。
 - 整机备份/还原：`dump`/`restore-all`；还原前自动保存 pre-restore 快照（保留最近 10 份），restore 做 VID/PID 校验，失败自动回滚；忙碌遮罩跨多次设备会话保持连续并显示阶段。恢复出厂设置（CLI factory-reset / GUI 危险操作卡）执行前也会自动保存完整配置备份，但复位会清空全部配置并可能清除校准数据。
-- 数据安全：本地配置档 JSON 原子写（临时文件 + `os.replace`）；dump 文件带 `schema=1`，旧备份兼容、未来 schema 被拒绝；后端用 loguru 记录写失败/回滚/清理。
+- 数据安全：本地配置档 JSON 原子写（临时文件 + `os.replace`）；dump 文件带 `schema=1`，旧备份兼容、未来 schema 被拒绝；后端用 loguru 记录写失败/回滚/清理。v1.110.2 起退出/重启顺序修正：aboutToQuit 先 `teardown_qml()` 关根窗口并销毁 QML 引擎（backend/themeBridge/i18n 仍存活），再 `backend.shutdown()`；关闭期 QML 警告降为 DEBUG，避免日志里成批 `Cannot read property ... of null`。
 - 多配置档只用本地文件模拟：NANO68 固件 1.10 不支持设备侧多档；校准数据固件不可读/备份。
 
 ## 运行与验证

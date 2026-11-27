@@ -1,4 +1,4 @@
-> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.110.1 的修复状态见文末 §13。
+> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.110.2 的修复状态见文末 §13。
 
 # LibreLions 项目回顾与差距分析
 
@@ -214,7 +214,7 @@
 - 已完成官方式校准页：实时上报开关、开始/保存校准、键盘图实时按压深度（0xA0 调试帧，字段 keycode/ADC/行程/calibraCnt）；打开时按官方行为关背光，关闭时恢复。
 - 仍未处理：P0-3（GUI 可直接绑定 FN 0x08 长按恢复出厂，无确认）；P1 的 CLI 旧槽位释放、主线程 I/O、打包/CI、单实例锁等。
 
-## 13. 后续修复状态（截至 v1.110.1，2026-11-27）
+## 13. 后续修复状态（截至 v1.110.2，2026-11-27）
 
 | 原问题 | 当前状态 |
 |---|---|
@@ -225,7 +225,8 @@
 | P1 GUI 无单实例锁 | 已加 QLockFile 单实例锁；CLI/GUI/官方网页驱动并发仍靠文档约束 |
 | P1 restore 失败无自动回滚 | 已加 VID/PID 校验与失败自动回滚 pre-restore 快照 |
 | P1 qmldir 幽灵类型 | 已清理：components/qmldir 6 条 + pages/qmldir 11 条，与现有文件一致 |
-| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.110.1 |
+| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.110.2 |
+| 退出/重启时日志出现成批 QML `Cannot read property ... of null` 警告 | 已修复（v1.110.2）：根因是进程退出时 QML context 对象（backend/themeBridge/i18n）先于 QML 引擎销毁；新增 aboutToQuit `teardown_qml()` 先关根窗口并销毁引擎再 `backend.shutdown()`，关闭期 QML 警告降 DEBUG；--selftest/--shots 的 QML WARNING 数 0（修复前 12 条），无 UI 变化，main.py 295→323 行 |
 | 英文 Travel 右栏截断 / 改键切分类列表消失 / 语言切换需手动重启 | 已修复（v1.110.1）：KeysPage 轴体下拉一行 + 应用按钮另起一行占满宽度、说明换行、三个批量按钮 Flow 自适应（右栏 380 无溢出）；语言切换改为保存 uiLanguage 后自动重启（释放单实例锁 + QProcess.startDetached → 新进程到主页，失败 toast 手动重启），使 backend.keyOptions group 与 QML 语言一致（Remap System 25 项正常）；TS 762 条 0 unfinished/qm 91618 字节；102 + i18n 15 PASS |
 | 界面仅中文、无 English | 已实现（v1.110.0）：设置页语言下拉（zh_CN 默认 / en_US）由 app/i18n.py 桥驱动，uiLanguage 持久化到 ui-settings.json（保留其它字段），需重启生效（设置页提示）；启动按语言安装 QTranslator（en_US 加载 librelions_en_US.qm）；QML 493 处 qsTr、backend 426 处 T()、23 个 n68 动态标签 seed；TS 762 条 0 unfinished + .qm 91.6 KB；tools/build_i18n.py 提取/编译；tests/i18n_check.py 15 项 PASS |
 | 键盘底部行有空位 / 设备页空状态提示偏心 | 已修正（v1.109.1）：layout.json 底行 SPACE 7u、RAlt/@FN/RCtrl x10/11/12、方向键 x13/14/15，16 列无空洞（所有键盘形象共用该 layout）；DeviceLanding 空状态 `verticalCenterOffset: -24` 使连接提示视觉居中；已知空状态具体像素未截图验证（设备在线时无法进入），layout 数据已校验 16 列无洞 |
