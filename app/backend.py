@@ -7,12 +7,14 @@ import json
 import os
 import shutil
 import sys
+import threading
 import time
 import uuid
 from contextlib import contextmanager
 from importlib import metadata
 
-from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, Property, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import (QCoreApplication, QEventLoop, QObject, Property,
+                            QThread, QTimer, Qt, QUrl, Signal, Slot)
 from loguru import logger
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -670,6 +672,56 @@ def _dist_version(*names: str) -> str:
     return "-"
 
 
+class _HidOpWorker(QObject):
+    """Runs one serialized long HID operation in a background thread.
+
+    The worker never touches Backend/QML state: it only emits queued signals
+    (stage text + final result) so every QObject mutation stays on the thread
+    that owns the Backend. Each request is a plain blocking call into the
+    Backend's *_work helpers, which therefore must stay QObject-free.
+    """
+
+    stageChanged = Signal(str)
+    finished = Signal(str, "QVariantMap")
+
+    def __init__(self, backend: "Backend") -> None:
+        super().__init__()
+        self._backend = backend
+
+    def _report(self, text: str) -> None:
+        self.stageChanged.emit(str(text))
+
+    def _run(self, op: str, func) -> None:
+        try:
+            result = func()
+        except (Exception, SystemExit) as exc:  # noqa: BLE001
+            logger.opt(exception=True).warning("后台设备操作失败（{}）：{}", op, exc)
+            result = {"ok": False, "message": str(exc) or exc.__class__.__name__}
+        except BaseException as exc:  # noqa: BLE001 - never let a slot escape
+            logger.opt(exception=True).error("后台设备操作异常退出（{}）", op)
+            result = {"ok": False, "message": str(exc) or exc.__class__.__name__}
+        try:
+            payload = dict(result or {})
+            payload.setdefault("op", op)
+            self.finished.emit(op, payload)
+        except Exception as exc:  # noqa: BLE001 - contract violation must not wedge the worker
+            logger.opt(exception=True).error("后台设备操作结果无法回传（{}）：{}", op, exc)
+            try:
+                self.finished.emit(op, {"ok": False, "op": op,
+                                        "message": "后台操作结果异常：%s" % exc})
+            except Exception:  # noqa: BLE001
+                pass
+
+    @Slot(int, int)
+    def runApplyPerf(self, rate, debounce) -> None:
+        self._run("applyPerf", lambda: self._backend._apply_perf_work(
+            int(rate), int(debounce), self._report))
+
+    @Slot()
+    def runFactoryReset(self) -> None:
+        self._run("factoryReset", lambda: self._backend._factory_reset_work(self._report))
+
+
 class Backend(QObject):
     updated = Signal()
     messageChanged = Signal()
@@ -686,6 +738,13 @@ class Backend(QObject):
     deviceSeenChanged = Signal()
     deviceLost = Signal()
     profilesChanged = Signal()
+    # 后台长操作（applyPerf/factoryReset）生命周期，QML 可监听以刷新/提示。
+    operationStarted = Signal(str)
+    operationFinished = Signal(str, "QVariantMap")
+    # 线程间唯一通道：worker 线程只 emit 这些信号，由队列连接回到主线程处理。
+    ioActivityChanged = Signal(bool)          # HID 会话开始/结束（worker -> main）
+    applyPerfRequested = Signal(int, int)     # 请求队列（main -> worker）
+    factoryResetRequested = Signal()          # 请求队列（main -> worker）
 
     def __init__(self) -> None:
         super().__init__()
@@ -733,6 +792,13 @@ class Backend(QObject):
         self._busy_hide_timer = QTimer(self)
         self._busy_hide_timer.setSingleShot(True)
         self._busy_hide_timer.timeout.connect(self._hide_busy)
+        # 后台长操作：单 worker 线程 + 单在途请求，保证 HID 不并发。
+        self._main_thread_id = threading.get_ident()
+        self._async_op = ""
+        self._async_thread = None
+        self._async_worker = None
+        self._shutdown_started = False
+        self.ioActivityChanged.connect(self._on_io_queued, Qt.ConnectionType.QueuedConnection)
         n68.set_io_observer(self._on_io)
         self._presence_timer = QTimer(self)
         self._presence_timer.setInterval(2500)
@@ -909,6 +975,23 @@ class Backend(QObject):
         return False
 
     def _on_io(self, active: bool) -> None:
+        """n68 HID observer hook; safe to call from any thread.
+
+        On the owner (GUI) thread the historical immediate handling is kept.
+        From a worker thread the only action is posting a queued signal, so
+        n68's observer never mutates _busy/emits QML-visible signals off the
+        main thread.
+        """
+        if not self._in_main_thread():
+            self.ioActivityChanged.emit(bool(active))
+            return
+        self._apply_io(bool(active), pump=True)
+
+    @Slot(bool)
+    def _on_io_queued(self, active: bool) -> None:
+        self._apply_io(bool(active), pump=False)
+
+    def _apply_io(self, active: bool, pump: bool) -> None:
         if self._quiet_io or self._quick_read():
             return
         if active:
@@ -919,7 +1002,7 @@ class Backend(QObject):
                 self._busy_since = time.monotonic()
                 self.busyChanged.emit()
                 self.busyTextChanged.emit()
-                if QCoreApplication.instance() is not None:
+                if pump and QCoreApplication.instance() is not None:
                     QCoreApplication.processEvents(QEventLoop.ExcludeUserInputEvents)
             self._busy_hide_timer.stop()
         else:
@@ -948,7 +1031,14 @@ class Backend(QObject):
         self._pump_events()
 
     def _sleep_pumping(self, seconds: float) -> None:
-        """Sleep in slices while pumping events so the busy mask keeps animating."""
+        """Sleep in slices while pumping events so the busy mask keeps animating.
+
+        In a worker thread pumping the GUI event loop is forbidden, so it falls
+        back to a plain sleep: the main thread's own event loop stays live.
+        """
+        if not self._in_main_thread():
+            time.sleep(max(0.0, float(seconds)))
+            return
         end = time.monotonic() + max(0.0, float(seconds))
         while True:
             remain = end - time.monotonic()
@@ -976,6 +1066,164 @@ class Backend(QObject):
                 self._busy_depth -= 1
             if self._busy_depth == 0:
                 self._busy_hide_timer.start(260)
+
+    # ---------------- background long operations ----------------
+    def _in_main_thread(self) -> bool:
+        return threading.get_ident() == self._main_thread_id
+
+    def _hold_async_busy(self, op: str) -> None:
+        """Main thread: keep the full-screen busy mask on for a pending async op."""
+        self._busy_depth += 1
+        if self._busy_depth == 1:
+            self._busy_text = ("正在应用性能设置…" if op == "applyPerf"
+                               else "正在恢复出厂设置…")
+            self._busy = True
+            self._busy_since = time.monotonic()
+            self.busyChanged.emit()
+            self.busyTextChanged.emit()
+        self._busy_hide_timer.stop()
+
+    def _release_async_busy(self) -> None:
+        if self._busy_depth > 0:
+            self._busy_depth -= 1
+        if self._busy_depth == 0:
+            self._busy_hide_timer.start(260)
+
+    @Slot(str)
+    def _on_async_stage(self, text: str) -> None:
+        """Main thread: apply a stage caption reported by the worker."""
+        if not self._async_op:
+            return
+        self._busy_text = str(text)
+        if self._busy:
+            self.busyTextChanged.emit()
+
+    def _ensure_worker(self) -> bool:
+        """Create the single background QThread + worker lazily (idempotent)."""
+        if self._shutdown_started:
+            return False
+        if self._async_worker is not None:
+            return True
+        try:
+            thread = QThread(self)
+            thread.setObjectName("hid-long-op")
+            worker = _HidOpWorker(self)
+            worker.moveToThread(thread)
+            self.applyPerfRequested.connect(
+                worker.runApplyPerf, Qt.ConnectionType.QueuedConnection)
+            self.factoryResetRequested.connect(
+                worker.runFactoryReset, Qt.ConnectionType.QueuedConnection)
+            worker.stageChanged.connect(
+                self._on_async_stage, Qt.ConnectionType.QueuedConnection)
+            worker.finished.connect(
+                self._on_async_finished, Qt.ConnectionType.QueuedConnection)
+            thread.finished.connect(worker.deleteLater)
+            thread.start()
+        except Exception as exc:  # noqa: BLE001
+            logger.opt(exception=True).warning("后台设备线程启动失败：{}", exc)
+            return False
+        self._async_thread = thread
+        self._async_worker = worker
+        return True
+
+    def _start_async_op(self, op: str, args: tuple) -> dict:
+        """Main thread: validate + arm one background long operation and return at once."""
+        if self._async_op:
+            return {"ok": False, "pending": False, "op": self._async_op,
+                    "message": "已有设备操作进行中，请稍候"}
+        if self._long_op_active:
+            return {"ok": False, "pending": False, "op": op,
+                    "message": "已有设备操作进行中，请稍候"}
+        if self._mon_active or self._recording or self._calibrating:
+            return {"ok": False, "pending": False, "op": op,
+                    "message": "实时监控或录制进行中，请先停止后再操作"}
+        if not self._ensure_worker():
+            return {"ok": False, "pending": False, "op": op,
+                    "message": "后台设备线程不可用，请重启程序"}
+        self._async_op = op
+        self._long_op_active = True
+        self._hold_async_busy(op)
+        self.operationStarted.emit(op)
+        try:
+            if op == "applyPerf":
+                self.applyPerfRequested.emit(int(args[0]), int(args[1]))
+            elif op == "factoryReset":
+                self.factoryResetRequested.emit()
+            else:
+                raise ValueError("未知后台操作：%s" % op)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("后台设备操作启动失败：{}", exc)
+            self._async_op = ""
+            self._long_op_active = False
+            self._release_async_busy()
+            return {"ok": False, "pending": False, "op": op,
+                    "message": "启动后台操作失败：%s" % exc}
+        return {"ok": True, "pending": True, "op": op}
+
+    def _finish_long_op(self, op: str, raw: dict) -> dict:
+        """Main thread: apply worker read-back state, message, and normalize result."""
+        result = dict(raw or {})
+        result["op"] = op
+        snapshot = result.pop("state", None)
+        if result.get("ok"):
+            if snapshot is not None:
+                self._apply_read_state(snapshot)
+            self.updated.emit()
+            if op == "applyPerf":
+                text = "性能设置已应用（轮询率 %s）" % n68.RATE_NAMES.get(result.get("rate"), "?")
+            else:
+                text = "已恢复出厂设置（配置备份：%s）" % result.get("saved")
+            self._say(text)
+            result["message"] = text
+            return result
+        prefix = "性能设置失败" if op == "applyPerf" else "恢复出厂设置失败"
+        text = "%s：%s" % (prefix, result.get("message") or "未知错误")
+        logger.warning("{}", text)
+        self._say(text)
+        result["message"] = text
+        return result
+
+    @Slot(str, "QVariantMap")
+    def _on_async_finished(self, op: str, result) -> None:
+        """Main thread: worker result -> _info update -> message -> release busy."""
+        if not self._async_op:
+            return
+        try:
+            final = self._finish_long_op(op, dict(result or {}))
+        except Exception as exc:  # noqa: BLE001
+            logger.opt(exception=True).error("后台设备操作收尾失败：{}", exc)
+            final = {"ok": False, "op": op, "message": "后台操作收尾失败：%s" % exc}
+        finally:
+            self._async_op = ""
+            self._long_op_active = False
+            self._release_async_busy()
+        self.operationFinished.emit(op, final)
+
+    def _shutdown_worker(self) -> None:
+        """Stop the background thread on exit; never destroy a running QThread."""
+        self._shutdown_started = True
+        thread = self._async_thread
+        self._async_thread = None
+        self._async_worker = None
+        if thread is None:
+            return
+        try:
+            thread.quit()
+            if not thread.wait(15000):
+                logger.warning("后台设备线程 15 秒内未结束，强制终止")
+                thread.terminate()
+                thread.wait(2000)
+        except Exception:  # noqa: BLE001
+            logger.opt(exception=True).warning("后台设备线程清理失败")
+        finally:
+            # 退出时若还有在途操作，不能把 busy/long-op 状态留给后续收尾逻辑。
+            if self._async_op:
+                logger.warning("退出时仍有后台设备操作在途：{}", self._async_op)
+            self._async_op = ""
+            self._long_op_active = False
+            self._busy_depth = 0
+            self._busy = False
+            self._busy_hide_timer.stop()
 
     def _say(self, text: str) -> None:
         self._message = text
@@ -1010,13 +1258,21 @@ class Backend(QObject):
     def debounceItems(self):
         return [{"label": n, "value": v} for n, v in DEBOUNCE_ITEMS]
 
-    def _read_state(self) -> dict:
+    def _read_state_data(self) -> dict:
+        """Read and parse the complete device state, QObject-free.
+
+        Returns {"info", "device", "cal_keymap", "config_fp"}; the owner thread
+        applies it with _apply_read_state(). The split keeps the HID reading
+        side effect free so it can also run in the background worker thread.
+        """
         with n68.Nano68() as kb:
             kb.start()
             info = kb.get_info() or {}
-            self._apply_device_identity(getattr(kb, "device_uid", ""),
-                                        getattr(kb, "device_serial", ""))
-            self._device_path = getattr(kb.hid, "path", "")
+            device = {
+                "uid": getattr(kb, "device_uid", ""),
+                "serial": getattr(kb, "device_serial", ""),
+                "path": getattr(kb.hid, "path", ""),
+            }
             kb_func = kb.get_func()
             kb_travel_raw = kb.get_travel_raw()
             func = n68.parse_func(kb_func)
@@ -1031,15 +1287,15 @@ class Backend(QObject):
             app_raw = app_reply["data"] if app_reply else b""
             macro_raw = kb.read_chunks(n68.CMD["get_macro"], 0, 0x400)
             kb.stop()
-        self._cal_keymap = {}
+        cal_keymap = {}
         for idx in range(128):
             e = layer_raw[0][3 * idx:3 * idx + 3]
             if len(e) == 3 and e[0] != 0xFF:
-                self._cal_keymap.setdefault((e[0], e[1], e[2]), idx)
+                cal_keymap.setdefault((e[0], e[1], e[2]), idx)
         for idx in range(128):
             e = default_raw[3 * idx:3 * idx + 3]
             if len(e) == 3 and e[0] != 0xFF:
-                self._cal_keymap.setdefault((e[0], e[1], e[2]), idx)
+                cal_keymap.setdefault((e[0], e[1], e[2]), idx)
         layers = [n68.decode_keymap(raw) for raw in layer_raw]
         km = layers[0]
         identity = n68.decode_keymap(default_raw)
@@ -1082,8 +1338,9 @@ class Backend(QObject):
                 "shaftTotal": SHAFT_INFO.get(e.get("shaft_type", 0), ("未知", 4.0))[1],
                 "trigger_type": e.get("trigger_type", 0),
             })
+        config_fp = ""
         try:
-            self._current_config_fp = n68.config_fingerprint({
+            config_fp = n68.config_fingerprint({
                 "func": bytes(kb_func),
                 "app": bytes(app_raw),
                 "travel": bytes(kb_travel_raw),
@@ -1093,11 +1350,10 @@ class Backend(QObject):
                 "light": bytes(perkey_raw),
             })
         except Exception:
-            self._current_config_fp = ""
+            config_fp = ""
         color = func.get("color") or [114, 46, 209]
         side = func.get("sidelightColor") or [255, 0, 0]
-        self._mark_device_seen()
-        return {
+        info_map = {
             "ok": True,
             "version": info.get("version") or "?",
             "build": info.get("build") or "?",
@@ -1129,6 +1385,31 @@ class Backend(QObject):
             "modes": MODE_NAMES,
             "sideNames": SIDE_NAMES,
         }
+        return {
+            "info": info_map,
+            "device": device,
+            "cal_keymap": cal_keymap,
+            "config_fp": config_fp,
+        }
+
+    def _apply_read_state(self, snapshot: dict) -> None:
+        """Owner thread: apply the QObject-visible state of a _read_state_data() snapshot."""
+        snapshot = snapshot or {}
+        device = snapshot.get("device") or {}
+        self._apply_device_identity(device.get("uid", ""), device.get("serial", ""))
+        if device.get("path"):
+            self._device_path = device["path"]
+        self._cal_keymap = dict(snapshot.get("cal_keymap") or {})
+        self._current_config_fp = snapshot.get("config_fp") or ""
+        info = snapshot.get("info")
+        if info:
+            self._info = info
+        self._mark_device_seen()
+
+    def _read_state(self) -> dict:
+        snapshot = self._read_state_data()
+        self._apply_read_state(snapshot)
+        return snapshot["info"]
 
     # ---------------- public slots ----------------
     @Slot(result="QVariantMap")
@@ -1511,59 +1792,76 @@ class Backend(QObject):
             self._say("键 %d 写入失败：%s" % (index, exc))
             return {"ok": False, "message": str(exc)}
 
+    def _apply_perf_work(self, rate, debounce, stage) -> dict:
+        """Blocking applyPerf body; no QObject mutation, safe in the worker thread.
+
+        *stage* reports progress text (worker signal or main-thread busy caption).
+        """
+        try:
+            if rate not in (1, 2, 3, 4):
+                raise ValueError("无效轮询率")
+            if debounce not in (0, 1, 2):
+                raise ValueError("无效防抖等级")
+            stage("正在写入轮询率与防抖…")
+            with n68.Nano68() as kb:
+                kb.start()
+                func = bytearray(kb.get_func())
+                func[4] = (func[4] & 0xF0) | rate
+                func[7] = (func[7] & 0x1F) | ((debounce & 7) << 5)
+                target = bytes(func)
+                try:
+                    kb.set_func(target)
+                except (RuntimeError, TimeoutError, OSError):
+                    pass  # polling-rate change re-enumerates USB
+                try:
+                    kb.stop()
+                except Exception:
+                    pass
+            stage("等待 USB 重新枚举…")
+            self._sleep_pumping(1.5)
+            stage("正在回读校验…")
+            ok = False
+            for _ in range(6):
+                try:
+                    with n68.Nano68() as kb2:
+                        kb2.start()
+                        back = kb2.get_func()
+                        kb2.stop()
+                    ok = bytes(back) == target
+                    break
+                except Exception:
+                    self._sleep_pumping(1.0)
+            if not ok:
+                raise RuntimeError("设备重连后校验失败，请点刷新")
+            stage("正在读取设备状态…")
+            snapshot = self._read_state_data()
+            return {"ok": True, "rate": rate, "debounce": debounce, "state": snapshot}
+        except (Exception, SystemExit) as exc:  # noqa: BLE001
+            logger.warning("性能设置失败：{}", exc)
+            return {"ok": False, "message": str(exc) or exc.__class__.__name__}
+
     @Slot(int, int, result="QVariantMap")
     def applyPerf(self, rate, debounce) -> dict:
+        """Synchronous applyPerf (internal/CLI compatibility); QML uses applyPerfAsync."""
         if self._long_op_active:
             return {"ok": False, "message": "已有设备操作进行中，请稍候"}
         self._long_op_active = True
         try:
             with self._busy_guard("正在应用性能设置…"):
                 try:
-                    if rate not in (1, 2, 3, 4):
-                        raise ValueError("无效轮询率")
-                    if debounce not in (0, 1, 2):
-                        raise ValueError("无效防抖等级")
-                    self._set_busy_stage("正在写入轮询率与防抖…")
-                    with n68.Nano68() as kb:
-                        kb.start()
-                        func = bytearray(kb.get_func())
-                        func[4] = (func[4] & 0xF0) | rate
-                        func[7] = (func[7] & 0x1F) | ((debounce & 7) << 5)
-                        target = bytes(func)
-                        try:
-                            kb.set_func(target)
-                        except (RuntimeError, TimeoutError, OSError):
-                            pass  # polling-rate change re-enumerates USB
-                        try:
-                            kb.stop()
-                        except Exception:
-                            pass
-                    self._set_busy_stage("等待 USB 重新枚举…")
-                    self._sleep_pumping(1.5)
-                    self._set_busy_stage("正在回读校验…")
-                    ok = False
-                    for _ in range(6):
-                        try:
-                            with n68.Nano68() as kb2:
-                                kb2.start()
-                                back = kb2.get_func()
-                                kb2.stop()
-                            ok = bytes(back) == target
-                            break
-                        except Exception:
-                            self._sleep_pumping(1.0)
-                    if not ok:
-                        raise RuntimeError("设备重连后校验失败，请点刷新")
-                    self._info = self._read_state()
-                    self.updated.emit()
-                    self._say("性能设置已应用（轮询率 %s）" % n68.RATE_NAMES.get(rate, "?"))
-                    return {"ok": True}
+                    result = self._apply_perf_work(rate, debounce, self._set_busy_stage)
+                    return self._finish_long_op("applyPerf", result)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("性能设置失败：{}", exc)
                     self._say("性能设置失败：%s" % exc)
                     return {"ok": False, "message": str(exc)}
         finally:
             self._long_op_active = False
+
+    @Slot(int, int, result="QVariantMap")
+    def applyPerfAsync(self, rate, debounce) -> dict:
+        """Start applyPerf in the background; returns immediately with {pending: True}."""
+        return self._start_async_op("applyPerf", (int(rate), int(debounce)))
 
     @Slot(int, int, str, bool, result="QVariantMap")
     def setKey(self, layer, index, token, allow_factory_fn=False) -> dict:
@@ -2162,6 +2460,8 @@ class Backend(QObject):
 
     @Slot(str, result="QVariantMap")
     def backup(self, path) -> dict:
+        if self._long_op_active:
+            return {"ok": False, "message": "已有设备操作进行中，请稍候"}
         try:
             with n68.Nano68() as kb:
                 kb.start()
@@ -2176,43 +2476,61 @@ class Backend(QObject):
             self._say("备份失败：%s" % exc)
             return {"ok": False, "message": str(exc)}
 
+    def _factory_reset_work(self, stage) -> dict:
+        """Blocking factoryReset body (backup -> 0xEE -> wait -> read); worker-safe."""
+        saved = None
+        try:
+            stage("正在备份当前配置…")
+            with n68.Nano68() as kb:
+                kb.start()
+                info = kb.get_info() or {}
+                data = n68.collect_all(kb)
+                saved = n68.save_pre_restore(n68.dump_to_dict(data, info))
+                stage("正在发送恢复出厂设置…")
+                rep = kb.factory_reset()
+            if rep is None:
+                raise RuntimeError("设备没有响应恢复出厂设置命令")
+            stage("等待设备恢复…")
+            self._sleep_pumping(2.0)
+            stage("正在读取设备状态…")
+            snapshot = None
+            try:
+                snapshot = self._read_state_data()
+            except Exception:  # noqa: BLE001
+                snapshot = None
+            return {"ok": True, "saved": saved, "state": snapshot}
+        except (Exception, SystemExit) as exc:  # noqa: BLE001
+            logger.warning("恢复出厂设置失败：{}", exc)
+            return {"ok": False, "message": str(exc) or exc.__class__.__name__, "saved": saved}
+
     @Slot(result="QVariantMap")
     def factoryReset(self) -> dict:
         """Restore device factory defaults (HID command 0xEE, empty payload).
 
         A full configuration backup is saved first; calibration data is not
         readable via HID and may be reset as well, so the GUI must warn users.
+        Synchronous variant kept for internal/CLI compatibility; QML uses
+        factoryResetAsync() so the 2 s device wait never freezes the GUI.
         """
         if self._long_op_active:
             return {"ok": False, "message": "已有设备操作进行中，请稍候"}
         self._long_op_active = True
-        saved = None
         try:
             with self._busy_guard("正在恢复出厂设置…"):
-                self._set_busy_stage("正在备份当前配置…")
-                with n68.Nano68() as kb:
-                    kb.start()
-                    info = kb.get_info() or {}
-                    data = n68.collect_all(kb)
-                    saved = n68.save_pre_restore(n68.dump_to_dict(data, info))
-                    self._set_busy_stage("正在发送恢复出厂设置…")
-                    rep = kb.factory_reset()
-                if rep is None:
-                    raise RuntimeError("设备没有响应恢复出厂设置命令")
-                self._set_busy_stage("等待设备恢复…")
-                self._sleep_pumping(2.0)
                 try:
-                    self._info = self._read_state()
-                except Exception:  # noqa: BLE001
-                    pass
-                self.updated.emit()
-                self._say("已恢复出厂设置（配置备份：%s）" % saved)
-                return {"ok": True, "saved": saved}
-        except (Exception, SystemExit) as exc:  # noqa: BLE001
-            self._say("恢复出厂设置失败：%s" % exc)
-            return {"ok": False, "message": str(exc)}
+                    result = self._factory_reset_work(self._set_busy_stage)
+                    return self._finish_long_op("factoryReset", result)
+                except (Exception, SystemExit) as exc:  # noqa: BLE001
+                    logger.warning("恢复出厂设置失败：{}", exc)
+                    self._say("恢复出厂设置失败：%s" % exc)
+                    return {"ok": False, "message": str(exc)}
         finally:
             self._long_op_active = False
+
+    @Slot(result="QVariantMap")
+    def factoryResetAsync(self) -> dict:
+        """Start factoryReset in the background; returns immediately with {pending: True}."""
+        return self._start_async_op("factoryReset", ())
 
     @Slot(str, result="QVariantMap")
     def restore(self, path) -> dict:
@@ -2620,6 +2938,12 @@ class Backend(QObject):
     @Slot()
     def shutdown(self) -> None:
         """Best-effort cleanup: never leave the keyboard in debug/calibration mode."""
+        # Wait for an in-flight background long operation first: it owns the
+        # HID/device lock, and a QThread must never be destroyed while running.
+        try:
+            self._shutdown_worker()
+        except Exception:
+            pass
         try:
             if self._recording:
                 self.stopMacroRecord()

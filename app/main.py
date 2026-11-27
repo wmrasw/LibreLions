@@ -51,7 +51,7 @@ def setup_theme(engine: QQmlApplicationEngine):
 _GUI_LOCK = None
 
 
-def run(selftest: bool = False, shots: bool = False) -> int:
+def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -> int:
     global _GUI_LOCK
     lock_path = os.path.join(tempfile.gettempdir(), "LibreLions-NANO68.lock")
     _GUI_LOCK = QLockFile(lock_path)
@@ -63,11 +63,14 @@ def run(selftest: bool = False, shots: bool = False) -> int:
     app.setApplicationName("LibreLions")
     app.setApplicationDisplayName("LibreLions")
     app.setOrganizationName("LibreLions")
-    app.setApplicationVersion("1.108.2")
+    app.setApplicationVersion("1.109.0")
     log_path = setup_logging()
     logger.info("version {}, log {}", app.applicationVersion(), log_path)
     app.setFont(QFont("Microsoft YaHei UI", 10))
 
+    # GUI 的同步设备会话发生在主线程：设备锁争用时应尽快失败而不是无遮罩冻结 4s。
+    # CLI 不设置该变量，仍保留较宽松的默认等待。
+    os.environ.setdefault("N68_DEVICE_LOCK_TIMEOUT", "1.0")
     engine = QQmlApplicationEngine()
     backend = Backend()
     app.aboutToQuit.connect(backend.shutdown)
@@ -77,6 +80,15 @@ def run(selftest: bool = False, shots: bool = False) -> int:
 
     HusApp.initialize(engine)
     theme = setup_theme(engine)
+    if shots:
+        # 截图模式强制主题（暗色版直接设 HusTheme.darkMode=1），只改运行期属性，
+        # 不调用 backend.saveThemeMode，因此不会写入用户的 ui-settings.json。
+        desired_theme = 1 if shots_dark else 0
+        try:
+            if int(theme.property("darkMode")) != desired_theme:
+                theme.setProperty("darkMode", desired_theme)
+        except (TypeError, ValueError):
+            theme.setProperty("darkMode", desired_theme)
     theme_bridge = ThemeBridge(theme)
     engine.rootContext().setContextProperty("themeBridge", theme_bridge)
 
@@ -87,7 +99,24 @@ def run(selftest: bool = False, shots: bool = False) -> int:
         return 1
 
     if shots:
+        from PySide6.QtCore import QObject
         from PySide6.QtQuick import QQuickWindow
+
+        # 覆盖层页面（设置/关于/开源许可声明）追加在普通页面之后；暗色模式统一加 -dark 后缀。
+        shot_keys = PAGE_KEYS + ["settings", "settings-about", "license"]
+        suffix = "-dark" if shots_dark else ""
+        theme_label = "dark" if shots_dark else "light"
+
+        def find_settings_page(win):
+            # SettingsPage 没有 objectName（QML 不在本任务允许修改范围）：用其独有属性定位。
+            for obj in win.findChildren(QObject):
+                try:
+                    if obj.property("sectionNames") is None or obj.property("githubUrl") is None:
+                        continue
+                except RuntimeError:
+                    continue
+                return obj
+            return None
 
         def start_shots() -> None:
             win = None
@@ -99,10 +128,31 @@ def run(selftest: bool = False, shots: bool = False) -> int:
                 print("shots: no window", file=sys.stderr)
                 app.quit()
                 return
+            settings_page = find_settings_page(win)
+            license_dialog = win.findChild(QObject, "licenseDialog")
             state = {"i": 0}
 
-            def grab_one() -> None:
-                key = PAGE_KEYS[state["i"]]
+            def close_overlays() -> None:
+                try:
+                    if license_dialog is not None and license_dialog.property("visible"):
+                        license_dialog.close()
+                except RuntimeError:
+                    pass
+                win.setProperty("testOpen", False)
+                win.setProperty("settingsOpen", False)
+
+            def prepare_page(key: str) -> int:
+                close_overlays()
+                if key in ("settings", "settings-about", "license"):
+                    win.setProperty("viewMode", "devices")
+                    win.setProperty("settingsOpen", True)
+                    if settings_page is not None:
+                        settings_page.setProperty(
+                            "section", 1 if key in ("settings-about", "license") else 0)
+                    if key == "license" and license_dialog is not None:
+                        license_dialog.open()
+                        return 1400
+                    return 900
                 if key == "devices":
                     win.setProperty("viewMode", "devices")
                 elif key == "test":
@@ -122,23 +172,28 @@ def run(selftest: bool = False, shots: bool = False) -> int:
                             win.setProperty("lightingTab", 0)
                         elif key == "keys":
                             win.setProperty("keysTab", 0)
+                return 700
+
+            def grab_one() -> None:
+                key = shot_keys[state["i"]]
+                delay = prepare_page(key)
 
                 def do_grab() -> None:
                     img = win.grabWindow()
-                    path = os.path.abspath(os.path.join(HERE, "..", "docs", "ui-%s.png" % key))
+                    path = os.path.abspath(
+                        os.path.join(HERE, "..", "docs", "ui-%s%s.png" % (key, suffix)))
                     os.makedirs(os.path.dirname(path), exist_ok=True)
                     img.save(path)
-                    print("page", key, "->", path)
-                    if key == "test":
-                        # 覆盖层状态用完即复位，避免以后新增页面时继承 testOpen
-                        win.setProperty("testOpen", False)
+                    print("page", key, "(%s)" % theme_label, "->", path)
                     state["i"] += 1
-                    if state["i"] < len(PAGE_KEYS):
+                    if state["i"] < len(shot_keys):
                         QTimer.singleShot(450, grab_one)
                     else:
+                        # 覆盖层用完即复位；主题只改运行期属性，绝不写 ui-settings.json。
+                        close_overlays()
                         app.quit()
 
-                QTimer.singleShot(700, do_grab)
+                QTimer.singleShot(delay, do_grab)
 
             grab_one()
 
@@ -169,6 +224,10 @@ def run(selftest: bool = False, shots: bool = False) -> int:
 
 
 def main() -> int:
+    if "--shots-dark" in sys.argv:
+        sys.argv.remove("--shots-dark")
+        os.environ.setdefault("QT_QPA_PLATFORM", "windows")
+        return run(shots=True, shots_dark=True)
     if "--shots" in sys.argv:
         sys.argv.remove("--shots")
         os.environ.setdefault("QT_QPA_PLATFORM", "windows")

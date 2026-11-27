@@ -95,7 +95,13 @@ Item {
                             focusPolicy: Qt.NoFocus
                             text: "应用性能设置"
                             type: HusButton.Type_Primary
-                            onClicked: backend.applyPerf(root.rateIndex + 1, root.debIndex)
+                            // 异步执行：切换轮询率会等待 USB 重枚举并回读校验，
+                            // 放到后台线程，避免主界面冻结。
+                            onClicked: {
+                                var r = backend.applyPerfAsync(root.rateIndex + 1, root.debIndex);
+                                if (r && r.ok !== true && r.message)
+                                    backend.showToast(r.message);
+                            }
                         }
                         HusButton {
                             focusPolicy: Qt.NoFocus

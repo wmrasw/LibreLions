@@ -33,9 +33,10 @@ Item {
     }
 
     function doFactoryReset() {
-        var r = backend.factoryReset();
-        if (r && r.ok === true) root.reload();
-        else root.notifyResult(r);
+        // 异步执行：备份 + 0xEE + 等待 2s + 回读都在后台线程，QML 不阻塞等待返回值。
+        // 完成/失败由 operationFinished 统一收尾（reload 或 toast）。
+        var r = backend.factoryResetAsync();
+        if (!r || r.ok !== true) root.notifyResult(r);
     }
 
     function openCreate() {
@@ -98,6 +99,12 @@ Item {
         target: backend
         function onProfilesChanged() { root.reload(); }
         function onUpdated() { root.reload(); }
+        function onOperationFinished(op, result) {
+            if (op !== "factoryReset")
+                return;
+            if (result && result.ok === true) root.reload();
+            else root.notifyResult(result);
+        }
     }
 
 

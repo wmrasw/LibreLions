@@ -17,7 +17,7 @@ Reply payload is 64 bytes: [0]=0xAA, [1]=cmd echo, [2]=key echo, [3]=checksum,
 [4]=len, [5:7]=addr echo (little endian), [7]=0, [8:8+len]=data.
 """
 from __future__ import annotations
-import sys, os, json, time, argparse, hashlib, glob, shutil
+import sys, os, json, time, argparse, hashlib, glob, shutil, threading, atexit
 import ctypes
 from ctypes import wintypes as wt
 
@@ -165,6 +165,213 @@ def _notify_io(active: bool) -> None:
         pass
 
 
+# ------------------------------------------------------------- device mutex
+# Cross-process, re-entrant mutex that serialises every LibreLions CLI/GUI
+# device session.  A Windows named mutex is used because the kernel releases
+# it automatically when the owning process dies (crash/exception safe), which
+# a plain lock file cannot guarantee on all Windows versions.
+#
+# The official web driver (and any other HID tool) does not use this mutex, so
+# the timeout message mentions that the device may be held by such a program.
+# A GUI calibration-monitor session opens Hid() directly (not Nano68), therefore
+# Hid() takes the same lock as Nano68 so that raw sessions are covered too.
+DEVICE_LOCK_NAME_ENV = "N68_DEVICE_LOCK_NAME"
+DEVICE_LOCK_TIMEOUT_ENV = "N68_DEVICE_LOCK_TIMEOUT"
+DEVICE_LOCK_DEFAULT_NAME = "Global\\LibreLions-NANO68-DeviceLock-v1"
+DEVICE_LOCK_DEFAULT_TIMEOUT = 4.0      # seconds (3-5 s recommended)
+DEVICE_LOCK_MAX_TIMEOUT = 60.0
+
+_WAIT_OBJECT_0 = 0x00000000
+_WAIT_ABANDONED = 0x00000080
+_WAIT_TIMEOUT = 0x00000102
+
+
+class DeviceBusyError(RuntimeError):
+    """Another LibreLions process (or another HID program) holds the device."""
+
+
+class _SECURITY_ATTRIBUTES(ctypes.Structure):
+    _fields_ = [("nLength", wt.DWORD),
+                ("lpSecurityDescriptor", ctypes.c_void_p),
+                ("bInheritHandle", wt.BOOL)]
+
+
+_advapi32 = ctypes.WinDLL("advapi32.dll", use_last_error=True)
+_advapi32.InitializeSecurityDescriptor.argtypes = [ctypes.c_void_p, wt.DWORD]
+_advapi32.SetSecurityDescriptorDacl.argtypes = [ctypes.c_void_p, wt.BOOL,
+                                                ctypes.c_void_p, wt.BOOL]
+_k32.CreateMutexW.restype = ctypes.c_void_p
+_k32.CreateMutexW.argtypes = [ctypes.POINTER(_SECURITY_ATTRIBUTES), wt.BOOL, wt.LPCWSTR]
+_k32.WaitForSingleObject.restype = wt.DWORD
+_k32.ReleaseMutex.argtypes = [ctypes.c_void_p]
+_k32.ReleaseMutex.restype = wt.BOOL
+
+_device_lock_guard = threading.RLock()   # protects the bookkeeping below only
+_device_lock_handle = None               # named-mutex handle (kept for the process)
+_device_lock_resolved = None             # actual name (may be the Local fallback)
+_device_lock_depth = 0                   # recursive acquisition count
+_device_lock_owner = None                # thread that most recently acquired
+
+
+def device_lock_name() -> str:
+    """Cross-process mutex name; N68_DEVICE_LOCK_NAME overrides the default."""
+    with _device_lock_guard:
+        if _device_lock_resolved:
+            return _device_lock_resolved
+    override = (os.environ.get(DEVICE_LOCK_NAME_ENV) or "").strip()
+    return override or DEVICE_LOCK_DEFAULT_NAME
+
+
+def device_lock_timeout() -> float:
+    """Lock wait in seconds; N68_DEVICE_LOCK_TIMEOUT overrides the 4 s default."""
+    raw = (os.environ.get(DEVICE_LOCK_TIMEOUT_ENV) or "").strip()
+    if raw:
+        try:
+            value = float(raw)
+        except ValueError:
+            value = None
+        if value is not None and 0.0 <= value <= DEVICE_LOCK_MAX_TIMEOUT:
+            return value
+    return DEVICE_LOCK_DEFAULT_TIMEOUT
+
+
+def _device_busy_message(timeout: float) -> str:
+    return ("设备正被另一个 LibreLions 进程占用（可能是另一个 GUI/CLI），"
+            "请关闭后重试；若确认没有本工具在运行，也可能是官方网页驱动/其它 "
+            "HID 工具占用（官方网页驱动不经过本锁，无法自动检测）。"
+            "已等待 %.1f 秒仍未获取设备锁。" % timeout)
+
+
+def _create_mutex(name: str):
+    """Create/open the named mutex with a NULL DACL.
+
+    A permissive DACL lets an elevated GUI and a normal-user CLI (or two
+    Windows sessions) share the mutex instead of failing with access-denied.
+    """
+    sd = ctypes.create_string_buffer(64)
+    sa = None
+    try:
+        if (_advapi32.InitializeSecurityDescriptor(ctypes.cast(sd, ctypes.c_void_p), 1)
+                and _advapi32.SetSecurityDescriptorDacl(
+                    ctypes.cast(sd, ctypes.c_void_p), True, None, False)):
+            sa = _SECURITY_ATTRIBUTES()
+            sa.nLength = ctypes.sizeof(_SECURITY_ATTRIBUTES)
+            sa.lpSecurityDescriptor = ctypes.cast(sd, ctypes.c_void_p)
+            sa.bInheritHandle = False
+    except Exception:
+        sa = None       # fall back to the creator's default security
+    ctypes.set_last_error(0)
+    handle = _k32.CreateMutexW(ctypes.byref(sa) if sa is not None else None, False, name)
+    return handle, ctypes.get_last_error()
+
+
+def _device_lock_close_handle() -> None:
+    global _device_lock_handle
+    handle = _device_lock_handle
+    _device_lock_handle = None
+    if handle:
+        try:
+            _k32.CloseHandle(handle)
+        except Exception:
+            pass
+
+
+def _device_lock_open():
+    """Return the process-wide mutex handle, creating it on first use."""
+    global _device_lock_handle, _device_lock_resolved
+    with _device_lock_guard:
+        if _device_lock_handle:
+            return _device_lock_handle
+        name = device_lock_name()
+        handle, err = _create_mutex(name)
+        if not handle and name[:7].lower() == "global\\":
+            # Restricted Windows setups can refuse the global namespace; use
+            # the per-session namespace with the same suffix instead.
+            fallback = "Local\\" + name[7:]
+            handle, err = _create_mutex(fallback)
+            if handle:
+                name = fallback
+        if not handle:
+            raise RuntimeError(
+                "无法创建 NANO68 设备互斥锁 %r（WinError %d）；可用环境变量 %s 指定另一个锁名"
+                % (name, err, DEVICE_LOCK_NAME_ENV))
+        _device_lock_handle = handle
+        _device_lock_resolved = name
+        atexit.register(_device_lock_close_handle)
+        return handle
+
+
+def _device_lock_acquire(timeout=None) -> float:
+    """Acquire the device mutex (recursive on the owning thread).
+
+    Raises DeviceBusyError, a RuntimeError, when the lock cannot be taken.
+    """
+    global _device_lock_depth, _device_lock_owner
+    handle = _device_lock_open()
+    wait_s = device_lock_timeout() if timeout is None else float(timeout)
+    wait_s = max(0.0, min(wait_s, DEVICE_LOCK_MAX_TIMEOUT))
+    ctypes.set_last_error(0)
+    rc = _k32.WaitForSingleObject(handle, int(round(wait_s * 1000)))
+    if rc not in (_WAIT_OBJECT_0, _WAIT_ABANDONED):
+        if rc == _WAIT_TIMEOUT:
+            raise DeviceBusyError(_device_busy_message(wait_s))
+        raise RuntimeError(
+            "NANO68 设备互斥锁等待失败（WaitForSingleObject=%#x, WinError=%d）"
+            % (rc, ctypes.get_last_error()))
+    # WAIT_ABANDONED means a previous owner died without releasing: ownership is
+    # transferred to us, so the session may proceed.
+    with _device_lock_guard:
+        _device_lock_depth += 1
+        _device_lock_owner = threading.get_ident()
+    return wait_s
+
+
+def _device_lock_release() -> bool:
+    """Release one recursion level of the device mutex (no-op if not held)."""
+    global _device_lock_depth, _device_lock_owner
+    with _device_lock_guard:
+        if _device_lock_depth <= 0:
+            return False
+        _device_lock_depth -= 1
+        if _device_lock_depth == 0:
+            _device_lock_owner = None
+    handle = _device_lock_handle
+    if not handle:
+        return False
+    return bool(_k32.ReleaseMutex(handle))
+
+
+class _DeviceLockSession:
+    """Re-entrant device-lock session; use :func:'device_lock' to create it."""
+
+    __slots__ = ("timeout", "_held")
+
+    def __init__(self, timeout=None):
+        self.timeout = timeout
+        self._held = False
+
+    def __enter__(self):
+        _device_lock_acquire(self.timeout)
+        self._held = True
+        return self
+
+    def __exit__(self, *exc):
+        if self._held:
+            self._held = False
+            _device_lock_release()
+        return False
+
+
+def device_lock(timeout=None):
+    """Context manager: cross-process exclusive NANO68 device session.
+
+    Re-entrant on the same thread (nested sessions are fine, the Windows mutex
+    tracks recursion); a different thread/process waits up to *timeout* seconds
+    (default 4 s, or N68_DEVICE_LOCK_TIMEOUT) and then raises DeviceBusyError.
+    """
+    return _DeviceLockSession(timeout)
+
+
 class Hid:
     def __init__(self, path=None):
         self.path = path or find_device_path()
@@ -173,16 +380,31 @@ class Hid:
             raise RuntimeError("CreateFileW failed, err=%d" % ctypes.get_last_error())
         self._evr = _k32.CreateEventW(None, True, False, None)
         self._evw = _k32.CreateEventW(None, True, False, None)
+        self._lock_held = False
+        # A raw Hid handle is a device session as well (the GUI calibration
+        # monitor uses Hid directly), so it takes the same cross-process mutex
+        # as Nano68.  On failure close what was opened and propagate the error.
+        try:
+            _device_lock_acquire()
+        except Exception:
+            self.close()
+            raise
+        self._lock_held = True
         self.serial = _hid_serial(self.h)
 
     def close(self):
-        if self.h:
-            _k32.CloseHandle(self.h)
-            self.h = None
-        for ev in (getattr(self, "_evr", None), getattr(self, "_evw", None)):
-            if ev:
-                _k32.CloseHandle(ev)
-        self._evr = self._evw = None
+        try:
+            if self.h:
+                _k32.CloseHandle(self.h)
+                self.h = None
+            for ev in (getattr(self, "_evr", None), getattr(self, "_evw", None)):
+                if ev:
+                    _k32.CloseHandle(ev)
+            self._evr = self._evw = None
+        finally:
+            if self._lock_held:
+                self._lock_held = False
+                _device_lock_release()
 
     def write(self, data: bytes):
         buf = ctypes.create_string_buffer(data, len(data))
@@ -294,13 +516,34 @@ class Nano68:
         self.verbose = verbose
         self._inbox = []
         self.version = None
+        self._lock_held = False
         self.device_serial = getattr(self.hid, "serial", "")
         self.device_uid = _device_uid(self.hid.path, self.device_serial)
 
     def close(self):
-        self.hid.close()
+        try:
+            self.hid.close()
+        finally:
+            if self._lock_held:
+                self._lock_held = False
+                _device_lock_release()
 
     def __enter__(self):
+        if self._lock_held:
+            return self
+        try:
+            # Hid() already holds the device mutex for this session; this is the
+            # re-entrant acquisition that makes Nano68 a first-class lock owner.
+            # Same-thread re-entry is immediate: Windows mutex recursion counts
+            # the extra level and ReleaseMutex unwinds it in close().
+            _device_lock_acquire()
+        except Exception:
+            try:
+                self.hid.close()        # releases the Hid-level lock as well
+            except Exception:
+                pass
+            raise
+        self._lock_held = True
         _notify_io(True)
         return self
 
