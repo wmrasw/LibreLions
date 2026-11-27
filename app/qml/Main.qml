@@ -834,7 +834,8 @@ HusWindow {
         forceVisible: window.initialLoading || window.applyingAppearance
         textOverride: window.initialLoading ? "正在读取设备配置…"
                                              : (window.applyingAppearance ? "应用中…" : "")
-        showSpinner: window.initialLoading
+        // 只有「应用中…」（主题/配色重算）用无转圈遮罩；设备读取/写入等常规忙碌仍保留转圈。
+        showSpinner: !window.applyingAppearance || window.initialLoading
     }
 
     // 主题/配色应用遮罩的时序：先让遮罩至少绘制一帧，再执行主题重算，
