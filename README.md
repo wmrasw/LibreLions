@@ -2,7 +2,7 @@
 
 美加狮 MADLIONS NANO68（USB 373B:1064）的原生离线配置工具，包含命令行 n68.py 与图形界面 app/（PySide6 + HuskarUI/QML，Ant Design 风格）。不依赖官方网页驱动、不需要联网、不需要管理员权限。协议由官方 WebHID 驱动的 bundle 逆向，并用实体键盘逐项验证，完整逆向记录见 [REPORT.md](REPORT.md)。
 
-- 文档版本：v1.92（2026-11-27，弹窗先关闭再执行写入）
+- 文档版本：v1.93（2026-11-27，忙碌遮罩覆盖标题栏）
 - 审计与路线：[AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)
 - 当前状态与交接：[HANDOFF.md](HANDOFF.md)
 - 项目名：LibreLions（代码 Apache-2.0，文档 CC BY 4.0）
@@ -471,6 +471,7 @@ start.bat         :: 启动 LibreLions
 - **键盘测试（全屏覆盖层，不占侧栏，v1.83 起；v1.86 入口/提示细节调整）**：主页右下角、设置齿轮左侧 12px（同一行）的「键盘测试」pill 按钮进入，pill 样式不变（1120×720 不重叠）；主标题「键盘测试」+ 副标题「按下键盘上的按键进行测试。」整体右移 14px（与面包屑视觉对齐）。每次重新进入测试页会清空上次测试内容（当前按下 / 最大同时 / 累计次数 / 已测试键 / 最近按键 / APM 全部归零，复用 clearAll；隐藏时仍只清按下防卡键，焦点变化不会误清空）；键盘图为固定物理布局（`backend.testLayout()` 只读读取 app/layout.json，不依赖设备 keymap / labels），未连接设备也能正常显示与测试（可测键固定 67，@FN 显示为「FN」）；只捕获本机窗口的按键事件，不产生任何设备 I/O、不与键盘通信：按下键帽缩小（scale 0.93）并高亮、松开回弹，键位三态（按下 / 已释放 / 未测试）；「统计」面板显示当前按下、最大同时按下、累计按键次数、已测试 N/67、最近按键与 APM（3 秒，最近 3 秒按下次数 × 20），可一键清空；黄色提示三行：部分按键可能由硬件处理而无法被捕获 / 更改过绑定的按键可能无法被正常捕获 / 测试时需窗口在前台（本页只读本地按键，不与键盘通信）。页面无右上角「返回首页」按钮，点左上角「首页」面包屑或标题栏首页按钮关闭；Esc 不退出，作为可测试按键被捕获并计入统计；与设置层互斥。
 - **未保存保护（v1.89，灯效/宏）**：离开前拦截并记录本来要去的目标（侧栏页、标题栏首页/设备页、灯效「自定义键灯」子页、面包屑返回、宏槽位切换），三按钮「留在此页」「放弃并离开」「保存并离开」（保存为主色）；保存并离开调用页面 savePending（灯效 applyLight / 宏 writeMacro），成功才跳转，失败留在当前页并保留未保存状态；点当前页/同宏槽位、设备断开回首页不弹窗；显式「重新读取/刷新」按钮仍是直接重置语义。
 - **弹窗（v1.91 起；v1.92 补充「先关闭再执行」）**：全软件弹窗统一使用 `components/LModal.qml` 外壳（继承 HusModal）：语义 tone 决定标题图标（none / info / warning / danger），副标题统一走 `description`，底部按钮统一为 [取消] [次操作] [确认(主色)]，按钮均 `focusPolicy: Qt.NoFocus`；输入型弹窗无图标、body 只放输入控件；确认后先无动画关闭弹窗（`LModal.closeForWork()`），再在事件循环下一拍执行设备写入/跳转，避免与全局忙碌遮罩同屏。
+- **忙碌遮罩（v1.93）**：BusyOverlay 改为 Overlay 层 Popup，覆盖整个窗口（含自绘标题栏），忙碌期间拦截标题栏/窗口按钮的 QML 点击；初始加载同样覆盖整窗，颜色/旋转图标/文案不变。已知限制：HusWindow 原生 WM_NCHITTEST 使标题栏空白处仍可拖动窗口（QML Overlay 拦不到原生命中），按钮点击已被拦截。
 
 本地配置档在 `%LOCALAPPDATA%\LibreLions\profiles\<设备 ID>\`，主题/强调色在 `ui-settings.json`（themeMode/accentMode/customAccent，默认深色）；pre-restore 快照与日志也在 `%LOCALAPPDATA%\LibreLions\` 下。界面截图见 docs/ui-devices.png、ui-lighting.png、ui-remap.png、ui-keys.png、ui-calibration.png、ui-settings.png、ui-test.png 等。
 
@@ -1959,3 +1960,12 @@ payload:
 - 修复：LModal 新增 `closeForWork()`（暂存 animationEnabled → 置 false → close() → 恢复动画）；Main.saveUnsavedAndNavigate 改为先 closeForWork 再 Qt.callLater 执行 savePending，成功再跳转、失败留页 + toast。
 - 统一范围：同样的「确认后先关闭弹窗、再执行设备写入」模式推广到 RemapPage resetKeyConfirm/factoryBindConfirm、AdvancedPage conflictConfirm/orphanCleanConfirm、KeysPage multiTravelConfirm/allTravelConfirm/allDeadzoneConfirm/allRtConfirm、MacroPage recordConfirm、PerKeyPage bulkConfirm（ConfigPage 原本已用该模式）；AdvancedPage 冗余私有 dismissForWork 删除，统一用 LModal.closeForWork。
 - 59 项离线测试保持全通过；版本入口 app/main.py 的 setApplicationVersion 设为 1.92.0。
+
+### v1.93 忙碌遮罩覆盖标题栏（2026-11-27）
+
+- 问题：弹窗遮罩覆盖整个窗口（含自绘标题栏），但忙碌灰遮罩只覆盖内容区、不盖标题栏，两者不一致，且忙碌时标题栏按钮仍可被点击。
+- 修复：BusyOverlay 由 Main content 内的普通 Item 改为 Overlay 层 `T.Popup`（parent: T.Overlay.overlay，尺寸跟随窗口），遮罩 Rectangle + 全屏 MouseArea + 居中忙碌卡片全部覆盖整个窗口（含标题栏）；忙碌期间标题栏/窗口按钮的 QML 点击被拦截。
+- Main 中去掉 BusyOverlay 的 anchors.fill/z；forceVisible/textOverride/backend.busy 行为、颜色主题、旋转图标与文案保持不变；初始加载（forceVisible）也覆盖整窗。
+- 验证：忙碌时标题栏像素变为遮罩混色、标题栏「首页/最大化」点击无效（idle 时有效对照）、窗口 resize 跟随、快速开关不卡、offscreen selftest / tests 通过。
+- 已知限制：HusWindow 原生 WM_NCHITTEST 使标题栏空白处仍可拖动窗口（QML Overlay 拦不到原生命中），按钮点击已被拦截。
+- 59 项离线测试保持全通过；版本入口 app/main.py 的 setApplicationVersion 设为 1.93.0。

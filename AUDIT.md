@@ -1,6 +1,6 @@
-# LibreLions / NANO68 项目审计（v1.92）
+# LibreLions / NANO68 项目审计（v1.93）
 
-审计日期：2026-11-25（v1.80），2026-11-27 同步到 v1.92
+审计日期：2026-11-25（v1.80），2026-11-27 同步到 v1.93
 设备：Madlions NANO68，VID:PID 373B:1064，固件 1.10（build Apr  7 2025,18:22:58）
 基线：func / travel / 4 层键位 / 宏 / 逐键 RGB / 高级键槽位均与 FULL-BACKUP6.json 一致（v1.80 审计时）；2026-11-26 已清理历史 MT/TGL 孤儿槽位，当前设备与基线完全一致，详见 HANDOFF §5 与本文 §8
 
@@ -33,7 +33,7 @@
 | n68.py | 2519 行，Python 标准库；28 个 CLI 子命令（CMD 表 27 项） |
 | app/backend.py | 2926 行，70 个 @Slot / 15 个 Signal / 7 个 @Property |
 | app/main.py | 184 行（入口、单实例锁、--selftest / --shots） |
-| QML | 9026 行：设备选择页 + 7 个主导航页（灯效/行程含子页）+ 设置层 + 键盘测试覆盖层；11 个页面文件 6216 行 + 9 个组件 1971 行 + Main.qml 822 行 + qmldir 17 行 |
+| QML | 9077 行：设备选择页 + 7 个主导航页（灯效/行程含子页）+ 设置层 + 键盘测试覆盖层；11 个页面文件 6216 行 + 9 个组件 2023 行 + Main.qml 821 行 + qmldir 17 行 |
 | 离线测试 | tests/run_tests.py 311 行，59 项 check |
 | GUI | PySide6 6.11+（实测 6.12）+ PyHuskarUI 0.7 |
 
@@ -107,7 +107,7 @@
 
 ## 7. 结论
 
-单机日常配置已经可用，数据写入有回读保护；v1.82 补上高级键事务化回滚、孤儿槽位工具、dump schema 与配置档原子写后，数据安全一项明显改善；v1.83 补上键盘测试页与孤儿清理 GUI 入口，ROADMAP 的 P1-3/P1-8 均已关闭；v1.84 将键盘测试页重构为本地按键事件实现（放弃 0xA0 实时上报方案，不再产生设备 I/O）；v1.85 又对测试页做固定布局/无设备可用/统计与文案细节调整；v1.86 调整测试页入口位置、重进清空、提示文案与标题排版；v1.87 修复数字键改键 token 被当作十进制键码的 bug（裸数字 0-9 → KC_0..KC_9，55→59 项离线测试）；v1.89 为灯效/宏页加入未保存修改保护（进入重置、离开拦截、保存并离开）；v1.90 将宏页进入重读改为静默读取（不闪全屏加载遮罩，显式重新读取仍显示加载）；v1.91 统一全软件弹窗外壳（LModal：tone 图标/description 副标题/按钮顺序/NoFocus，16 个弹窗迁移）；v1.92 修复「保存并离开」弹窗与忙碌遮罩重叠（LModal.closeForWork + 确认后先关闭再执行写入，10 个确认弹窗统一该模式）。下一阶段重点不是继续堆功能，而是**主题回归、HID 线程化评估与工程化**（打包暂缓）。详细排期见 [ROADMAP.md](ROADMAP.md)。
+单机日常配置已经可用，数据写入有回读保护；v1.82 补上高级键事务化回滚、孤儿槽位工具、dump schema 与配置档原子写后，数据安全一项明显改善；v1.83 补上键盘测试页与孤儿清理 GUI 入口，ROADMAP 的 P1-3/P1-8 均已关闭；v1.84 将键盘测试页重构为本地按键事件实现（放弃 0xA0 实时上报方案，不再产生设备 I/O）；v1.85 又对测试页做固定布局/无设备可用/统计与文案细节调整；v1.86 调整测试页入口位置、重进清空、提示文案与标题排版；v1.87 修复数字键改键 token 被当作十进制键码的 bug（裸数字 0-9 → KC_0..KC_9，55→59 项离线测试）；v1.89 为灯效/宏页加入未保存修改保护（进入重置、离开拦截、保存并离开）；v1.90 将宏页进入重读改为静默读取（不闪全屏加载遮罩，显式重新读取仍显示加载）；v1.91 统一全软件弹窗外壳（LModal：tone 图标/description 副标题/按钮顺序/NoFocus，16 个弹窗迁移）；v1.92 修复「保存并离开」弹窗与忙碌遮罩重叠（LModal.closeForWork + 确认后先关闭再执行写入，10 个确认弹窗统一该模式）；v1.93 将忙碌遮罩改为 Overlay 层 Popup，覆盖整个窗口（含自绘标题栏）并拦截标题栏 QML 点击。下一阶段重点不是继续堆功能，而是**主题回归、HID 线程化评估与工程化**（打包暂缓）。详细排期见 [ROADMAP.md](ROADMAP.md)。
 
 ## 8. v1.81 变更（2026-11-26）
 
@@ -227,3 +227,13 @@
 - 统一范围：RemapPage resetKeyConfirm/factoryBindConfirm、AdvancedPage conflictConfirm/orphanCleanConfirm、KeysPage multiTravelConfirm/allTravelConfirm/allDeadzoneConfirm/allRtConfirm、MacroPage recordConfirm、PerKeyPage bulkConfirm 均改为「确认后先无动画关闭弹窗，再在事件循环下一拍执行设备写入」；ConfigPage 原本已用该模式；AdvancedPage 冗余私有 dismissForWork 删除，统一用 LModal.closeForWork。
 - 规模：components/LModal.qml 188 行；components 9 个文件 1971 行；QML 9026 行（Main.qml 822 行 + 11 个页面文件 6216 行 + 9 个组件 1971 行 + qmldir 17 行）；其余（n68.py 2519 行、backend 2926 行、app/main.py 184 行、tests 311 行）不变。
 - 59 项离线测试保持全通过；版本入口 1.92.0。
+
+## 20. v1.93 变更（2026-11-27）
+
+- 问题：弹窗遮罩覆盖整个窗口（含自绘标题栏），但忙碌灰遮罩只覆盖内容区、不盖标题栏，两者不一致，忙碌时标题栏按钮仍可被点击。
+- 修复：BusyOverlay 由 Main content 内的普通 Item 改为 Overlay 层 `T.Popup`（parent: T.Overlay.overlay，尺寸跟随窗口），遮罩 Rectangle + 全屏 MouseArea + 居中忙碌卡片全部覆盖整个窗口（含标题栏）；忙碌期间标题栏/窗口按钮的 QML 点击被拦截。
+- Main 中去掉 BusyOverlay 的 anchors.fill/z；forceVisible / textOverride / backend.busy 行为、颜色主题、旋转图标与文案保持不变；初始加载（forceVisible）也覆盖整窗。
+- 验证：忙碌时标题栏像素变为遮罩混色、标题栏「首页/最大化」点击无效（idle 时有效对照）、窗口 resize 跟随、快速开关不卡、offscreen selftest / tests 通过。
+- 已知限制：HusWindow 原生 WM_NCHITTEST 使标题栏空白处仍可拖动窗口（QML Overlay 拦不到原生命中），按钮点击已被拦截。
+- 规模：components/BusyOverlay.qml 114 行；components 9 个文件 2023 行；QML 9077 行（Main.qml 821 行 + 11 个页面文件 6216 行 + 9 个组件 2023 行 + qmldir 17 行）；其余（n68.py 2519 行、backend 2926 行、app/main.py 184 行、tests 311 行）不变。
+- 59 项离线测试保持全通过；版本入口 1.93.0。

@@ -1,4 +1,4 @@
-# LibreLions 路线图（v1.92，2026-11-27）
+# LibreLions 路线图（v1.93，2026-11-27）
 
 基于 AUDIT.md 的审计结果。原则：先保证配置不丢/不写坏，再增加功能，最后才碰固件升级。
 
@@ -34,6 +34,7 @@
 - v1.90 宏页进入静默重读：新增 backend.readMacrosQuiet()（不显示全屏遮罩、仍真实读取，失败处理不变），宏页进入改走静默读；显式「重新读取」仍用 readMacros() 保留加载提示；灯效页本来就无此问题，未保存保护行为不变。
 - v1.91 统一弹窗设计：新增 LModal 通用外壳（继承 HusModal）并注册 qmldir；tone 图标（none/info/warning/danger）、副标题统一 description、按钮顺序 [取消][次操作][确认(主色)]、按钮 NoFocus；16 个 HusModal 全部迁移并按语义归类；输入型弹窗说明移入 description、body 只留控件。
 - v1.92 弹窗先关闭再执行写入：LModal 新增 closeForWork()（无动画立即关闭），「保存并离开」及 10 个会触发设备写入的确认弹窗统一改为先关闭弹窗、再 Qt.callLater 执行写入/跳转，避免与全局忙碌遮罩重叠；AdvancedPage 冗余私有项删除。
+- v1.93 忙碌遮罩覆盖标题栏：BusyOverlay 改为 Overlay 层 T.Popup（覆盖整个窗口含自绘标题栏 + 全屏 MouseArea），忙碌期间拦截标题栏/窗口按钮 QML 点击；Main 去掉 anchors.fill/z，行为/颜色/文案不变；已知原生 WM_NCHITTEST 使标题栏空白处仍可拖动窗口。
 - 59 项离线测试全通过。
 
 ## P1：下一步优先做
@@ -47,7 +48,7 @@
 | P1-4 | HID I/O 移后台线程 | 备份/恢复/轮询率切换时 UI 不冻结；错误回传主线程 | L |
 | P1-5 | 打包与 CI | 暂缓：用户明确暂不考虑发布打包；将来发布再评估 PyInstaller onedir + CI | 暂缓 |
 | P1-6 | 亮色模式逐页回归 | 部分完成：v1.82 已修硬编码色与 warning token（亮暗成对）；设备选择页 + 9 配置页亮色/暗色截图回归未做 | S/M |
-| P1-7 | 文档同步 | 已完成（v1.81，v1.82/v1.83/v1.84/v1.85/v1.86/v1.87/v1.88/v1.89/v1.90/v1.91/v1.92 再次同步）：PROJECT/REVIEW/AUDIT/README/HANDOFF/ROADMAP 的页数、行数、版本一致 | 已完成 |
+| P1-7 | 文档同步 | 已完成（v1.81，v1.82/v1.83/v1.84/v1.85/v1.86/v1.87/v1.88/v1.89/v1.90/v1.91/v1.92/v1.93 再次同步）：PROJECT/REVIEW/AUDIT/README/HANDOFF/ROADMAP 的页数、行数、版本一致 | 已完成 |
 | P1-8 | 高级键写入事务化 + 孤儿槽位清理 | 已完成（v1.82 后端 + v1.83 GUI）：失败自动回滚、孤儿槽位检测/清理、高级键页检测 warning +「清理」按钮；离线测试覆盖 | 已完成 |
 
 ## P2：之后考虑
