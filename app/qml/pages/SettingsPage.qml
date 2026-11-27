@@ -568,6 +568,20 @@ Item {
 
                 // 传给重建后的 HusTextArea 的初始文本。
                 property string pendingText: ""
+                // 重建期间显示小号「加载中…」占位；加载完成后淡入新文本。
+                property bool loading: false
+                // 查看器不透明度：切换时立刻置 0（占位期间不露出半透明文本），加载完成后 0→1 淡入。
+                property real viewerOpacity: 0
+                // 只有淡入阶段才允许 Behavior 动画；切换置 0 时瞬时完成。
+                property bool fadeIn: false
+                // 重建代次：快速连续切换时丢弃过期的 onLoaded 回调。
+                property int loadGeneration: 0
+
+                Behavior on viewerOpacity {
+                    enabled: HusTheme.animationEnabled && licenseTextHost.fadeIn
+                    NumberAnimation { duration: 160; easing.type: Easing.OutCubic }
+                }
+
                 readonly property var currentTextArea: licenseViewLoader.item
                                                       ? licenseViewLoader.item.textArea
                                                       : null
@@ -576,10 +590,21 @@ Item {
                 // 新文本必然从顶部干净绘制，规避滚动态换 text 后白屏的 Qt 渲染问题。
                 function showText(body) {
                     pendingText = body;
+                    fadeIn = false;          // 先关动画开关
+                    viewerOpacity = 0;       // 立刻隐藏新旧查看器，只留占位
+                    loading = true;
+                    loadGeneration += 1;
                     licenseViewLoader.active = false;
                     Qt.callLater(function() {
                         licenseViewLoader.active = true;
                     });
+                }
+
+                // 等新查看器完成布局后隐藏占位，并触发一次淡入。
+                function finishLoading() {
+                    fadeIn = true;
+                    viewerOpacity = 1;
+                    loading = false;
                 }
 
                 Loader {
@@ -587,6 +612,16 @@ Item {
                     objectName: "licenseTextLoader"
                     anchors.fill: parent
                     active: true
+                    // 占位期间为 0，加载完成后由 host.viewerOpacity 淡入到 1。
+                    opacity: licenseTextHost.viewerOpacity
+                    onLoaded: {
+                        // 先让占位至少绘制一帧（长文本重建期间界面被阻塞），再启动淡入；
+                        // 连续切换时用代次丢弃过期回调。
+                        if (!licenseViewLoader.item)
+                            return;
+                        loadingFinishTimer.generation = licenseTextHost.loadGeneration;
+                        loadingFinishTimer.restart();
+                    }
                     sourceComponent: HusTextArea {
                         id: licenseTextView
                         objectName: "licenseTextArea"
@@ -619,6 +654,56 @@ Item {
                     acceptedButtons: Qt.RightButton
                     cursorShape: Qt.IBeamCursor
                     onClicked: (mouse) => licenseBody.openContextMenu(mouse.x, mouse.y)
+                }
+
+                // 重建文本查看器期间的小号加载提示：无背景/无边框，只在文本区中间显示。
+                Item {
+                    id: licenseLoadingPlaceholder
+                    objectName: "licenseLoadingPlaceholder"
+                    anchors.fill: parent
+                    visible: licenseTextHost.loading
+
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 8
+                        width: Math.max(loadingIcon.implicitWidth, loadingLabel.implicitWidth)
+
+                        HusIconText {
+                            id: loadingIcon
+                            x: (parent.width - width) / 2
+                            iconSource: HusIcon.LoadingOutlined
+                            iconSize: 18
+                            colorIcon: HusTheme.Primary.colorPrimary
+
+                            NumberAnimation on rotation {
+                                running: licenseLoadingPlaceholder.visible && HusTheme.animationEnabled
+                                from: 0
+                                to: 360
+                                duration: 900
+                                loops: Animation.Infinite
+                            }
+                        }
+
+                        HusText {
+                            id: loadingLabel
+                            x: (parent.width - width) / 2
+                            text: "加载中…"
+                            font.pixelSize: 12
+                            color: HusTheme.Primary.colorTextTertiary
+                        }
+                    }
+                }
+
+                // 占位最短展示时间：确保加载占位至少被绘制一帧后再淡入文本。
+                Timer {
+                    id: loadingFinishTimer
+                    property int generation: -1
+                    interval: 80
+                    repeat: false
+                    onTriggered: {
+                        if (generation === licenseTextHost.loadGeneration)
+                            licenseTextHost.finishLoading();
+                    }
                 }
 
                 HusContextMenu {
