@@ -251,7 +251,7 @@ Item {
                                     text: "主题"
                                     color: HusTheme.Primary.colorTextSecondary
                                 }
-                                HusSegmented {
+                                LSegmented {
                                     id: themeSegmented
                                     objectName: "themeSegmented"
                                     Layout.preferredWidth: 330
@@ -281,7 +281,7 @@ Item {
                                     text: "配色"
                                     color: HusTheme.Primary.colorTextSecondary
                                 }
-                                HusSegmented {
+                                LSegmented {
                                     id: accentSegmented
                                     objectName: "accentSegmented"
                                     Layout.preferredWidth: 240

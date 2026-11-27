@@ -792,7 +792,7 @@ Item {
                         rowSpacing: 8
                         visible: root.selectedItem !== null && root.bindType === 0
                         HusText { text: "单击"; color: HusTheme.Primary.colorTextSecondary }
-                        HusSelect { id: mtTapSelect; objectName: "mtTapSelect"
+                        LSelect { id: mtTapSelect; objectName: "mtTapSelect"
                             Layout.fillWidth: true
                             placeholderText: "请选择按键"
                             model: root.generalOptions
@@ -801,7 +801,7 @@ Item {
                             onActivated: (index) => root.mtTapIndex = index
                         }
                         HusText { text: "按住"; color: HusTheme.Primary.colorTextSecondary }
-                        HusSelect { id: mtHoldSelect; objectName: "mtHoldSelect"
+                        LSelect { id: mtHoldSelect; objectName: "mtHoldSelect"
                             Layout.fillWidth: true
                             placeholderText: "请选择按键"
                             model: root.generalOptions
@@ -862,10 +862,10 @@ Item {
                             Layout.fillWidth: true
                             spacing: 6
                             HusText { text: "动作"; color: HusTheme.Primary.colorTextTertiary; Layout.preferredWidth: 32 }
-                            HusSelect { id: dksAction0; objectName: "dksAction0"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA1; onCurrentIndexChanged: if (currentIndex !== root.dksA1) root.dksA1 = currentIndex; onActivated: (index) => root.dksA1 = index }
-                            HusSelect { id: dksAction1; objectName: "dksAction1"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA2; onCurrentIndexChanged: if (currentIndex !== root.dksA2) root.dksA2 = currentIndex; onActivated: (index) => root.dksA2 = index }
-                            HusSelect { id: dksAction2; objectName: "dksAction2"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA3; onCurrentIndexChanged: if (currentIndex !== root.dksA3) root.dksA3 = currentIndex; onActivated: (index) => root.dksA3 = index }
-                            HusSelect { id: dksAction3; objectName: "dksAction3"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA4; onCurrentIndexChanged: if (currentIndex !== root.dksA4) root.dksA4 = currentIndex; onActivated: (index) => root.dksA4 = index }
+                            LSelect { id: dksAction0; objectName: "dksAction0"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA1; onCurrentIndexChanged: if (currentIndex !== root.dksA1) root.dksA1 = currentIndex; onActivated: (index) => root.dksA1 = index }
+                            LSelect { id: dksAction1; objectName: "dksAction1"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA2; onCurrentIndexChanged: if (currentIndex !== root.dksA2) root.dksA2 = currentIndex; onActivated: (index) => root.dksA2 = index }
+                            LSelect { id: dksAction2; objectName: "dksAction2"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA3; onCurrentIndexChanged: if (currentIndex !== root.dksA3) root.dksA3 = currentIndex; onActivated: (index) => root.dksA3 = index }
+                            LSelect { id: dksAction3; objectName: "dksAction3"; Layout.fillWidth: true; Layout.minimumWidth: 36; placeholderText: "空"; model: root.dksActionOptions; currentIndex: root.dksA4; onCurrentIndexChanged: if (currentIndex !== root.dksA4) root.dksA4 = currentIndex; onActivated: (index) => root.dksA4 = index }
                         }
 
                         
@@ -939,24 +939,21 @@ Item {
                                                 width: (parent.width - 9) / 4
                                                 height: parent.height
                                                 radius: 4
-                                                color: {
-                                                    var active = false;
+                                                // 不显示常驻外框：未选中时透明，选中/拖选时才用主色块提示。
+                                                readonly property bool cellActive: {
                                                     if (root.dragActive && root.dragRow === maskRow.actionIndex) {
                                                         var lo = Math.min(root.dragStartCol, root.dragEndCol);
                                                         var hi = Math.max(root.dragStartCol, root.dragEndCol);
-                                                        active = index >= lo && index <= hi;
-                                                    } else {
-                                                        active = (root.dksMaskValue(maskRow.actionIndex) & root.dksColMask(index)) !== 0;
+                                                        return index >= lo && index <= hi;
                                                     }
-                                                    return active ? HusTheme.Primary.colorPrimary : HusTheme.Primary.colorFillQuaternary;
+                                                    return (root.dksMaskValue(maskRow.actionIndex) & root.dksColMask(index)) !== 0;
                                                 }
-                                                border.color: HusTheme.Primary.colorBorderSecondary
-                                                border.width: 1
+                                                color: cellActive ? HusTheme.Primary.colorPrimary : "transparent"
+                                                border.width: 0
                                                 HusText {
                                                     anchors.centerIn: parent
                                                     text: (index + 1)
-                                                    color: ((root.dksMaskValue(maskRow.actionIndex) & root.dksColMask(index)) !== 0)
-                                                           ? "#ffffff" : HusTheme.Primary.colorTextTertiary
+                                                    color: parent.cellActive ? "#ffffff" : HusTheme.Primary.colorTextTertiary
                                                     font.pixelSize: 10
                                                 }
                                             }
@@ -1033,7 +1030,7 @@ Item {
                         spacing: 10
                         visible: root.selectedItem !== null && root.bindType === 2
                         HusText { text: "切换目标"; color: HusTheme.Primary.colorTextSecondary }
-                        HusSelect {
+                        LSelect {
                             id: tglSelect
                             objectName: "tglSelect"
                             Layout.fillWidth: true

@@ -3,4 +3,6 @@ LColorPicker 1.0 LColorPicker.qml
 LModal 1.0 LModal.qml
 TravelCapsule 1.0 TravelCapsule.qml
 TravelChart 1.0 TravelChart.qml
+LSegmented 1.0 LSegmented.qml
+LSelect 1.0 LSelect.qml
 SettingsLinkCard 1.0 SettingsLinkCard.qml

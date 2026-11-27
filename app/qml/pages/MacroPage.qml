@@ -342,8 +342,9 @@ Item {
                 cancelStepDrag();
             return;
         }
-        // 每次进入宏页都重新从设备读取并重置当前宏的步骤编辑状态；
+        // 每次进入宏页都回到第一个槽位（M1），再重新从设备读取并重置步骤编辑状态；
         // 读取失败时保留现有编辑与 dirty（loadMacros 内部已处理）。
+        root.selectedMacro = 1;
         if (root.dev.ok) {
             loadMacros(true);
         } else {
@@ -668,7 +669,7 @@ Item {
                                 onActivated: (i) => root.updateStep(index, "down", i === 0)
                             }
 
-                            HusSelect {
+                            LSelect {
                                 objectName: "macroKeySelect"
                                 Layout.preferredWidth: root.colKey
                                 enabled: !root.recording
