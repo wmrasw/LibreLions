@@ -1,4 +1,4 @@
-# LibreLions 路线图（v1.110.0，2026-11-27）
+# LibreLions 路线图（v1.110.1，2026-11-27）
 
 基于 AUDIT.md 的审计结果。原则：先保证配置不丢/不写坏，再增加功能，最后才碰固件升级。
 
@@ -55,6 +55,7 @@
 - v1.109.0 P1 工程化：HID 长操作后台线程化（单 QThread + _HidOpWorker；applyPerfAsync/factoryResetAsync 立即返回 pending，operationStarted/Finished 信号，ioActivityChanged 队列信号；同步接口保留；backup/restore 仍同步）；跨进程设备锁（Windows 命名 mutex，默认 4s 超时 DeviceBusyError，崩溃自动释放，同线程可重入；原 P2 提前做；GUI 进程设 1.0s 锁超时）；tests/run_tests.py 新增 40 项 fuzz + 3 项设备锁回归 → 59→102 项 PASS；新增 --shots-dark 与 visual_check.py（37 图/14 组亮暗对 PASS）；docs/ui-*.png 更新为 37 张。
 - v1.109.1 键盘底部无空位与空状态提示上移：layout.json 底行 SPACE 7u、RAlt/@FN/RCtrl x10/11/12、方向键 x13/14/15，16 列无空洞（所有键盘形象统一由 layout 驱动）；DeviceLanding 空状态内容 verticalCenterOffset -24（连接提示视觉居中）；--shots/--shots-dark 与 ui-main 重新生成，visual_check 37 图/14 对 PASS。
 - v1.110.0 English i18n：设置页语言下拉（简体中文默认 / English）由 i18n 桥驱动，保存 uiLanguage 到 ui-settings.json 并需重启生效；Qt qsTr/QTranslator/lupdate/lrelease（QML 493 处 qsTr、backend 426 处 T()、23 个 n68 动态标签 seed）；app/translations/librelions_en_US.ts 762 条 0 unfinished + .qm 91.6 KB；tools/build_i18n.py 提取/编译；新增 tests/i18n_check.py 15 项全 PASS（102 项主测试不变）。
+- v1.110.1 英文布局修复 + 语言切换自动重启：英文 Travel/KeysPage 轴体行/批量按钮改为多行/Flow 自适应（右栏 380 无溢出）；改键页 Remap 分类消失改由语言切换后自动重启解决（新进程语言一致，System 25 项）；设置页语言切换立即自动重启（释放单实例锁 + QProcess.startDetached → 新进程到主页；失败 toast 手动重启）；TS 762 条 0 unfinished（qm 91618 字节）。
 - 102 项离线测试全通过。
 
 ## P1：下一步优先做
@@ -68,7 +69,7 @@
 | P1-4 | HID I/O 移后台线程 | 已完成（v1.109.0）：单 QThread + _HidOpWorker 承载 applyPerf/factoryReset 长操作；applyPerfAsync/factoryResetAsync 立即返回 pending；operationStarted/Finished 回主线程收尾；fake 慢操作期间主线程心跳 40/57 次、最大间隔 <60ms，无跨线程警告；普通短读写仍在主线程 | 已完成 |
 | P1-5 | 打包与 CI | 暂缓：用户明确暂不考虑发布打包；将来发布再评估 PyInstaller onedir + CI | 暂缓 |
 | P1-6 | 亮色模式逐页回归 | 已完成（v1.109.0）：--shots 浅色 14 页 + --shots-dark 暗色 14 页（设备选择 + 9 配置页 + 设置/关于/许可 + 键盘测试），visual_check.py 检查 37 图/14 组亮暗对（尺寸/非空白/亮暗差异）PASS | 已完成 |
-| P1-7 | 文档同步 | 已完成（v1.81，v1.82/v1.83/v1.84/v1.85/v1.86/v1.87/v1.88/v1.89/v1.90/v1.91/v1.92/v1.93/v1.94/v1.95/v1.96/v1.97/v1.98/v1.99/v1.100/v1.101/v1.102/v1.103/v1.104/v1.105/v1.106/v1.107/v1.108/v1.108.1/v1.108.2/v1.109.0/v1.109.1/v1.110.0 再次同步）：PROJECT/REVIEW/AUDIT/README/HANDOFF/ROADMAP 的页数、行数、版本一致 | 已完成 |
+| P1-7 | 文档同步 | 已完成（v1.81，v1.82/v1.83/v1.84/v1.85/v1.86/v1.87/v1.88/v1.89/v1.90/v1.91/v1.92/v1.93/v1.94/v1.95/v1.96/v1.97/v1.98/v1.99/v1.100/v1.101/v1.102/v1.103/v1.104/v1.105/v1.106/v1.107/v1.108/v1.108.1/v1.108.2/v1.109.0/v1.109.1/v1.110.0/v1.110.1 再次同步）：PROJECT/REVIEW/AUDIT/README/HANDOFF/ROADMAP 的页数、行数、版本一致 | 已完成 |
 | P1-8 | 高级键写入事务化 + 孤儿槽位清理 | 已完成（v1.82 后端 + v1.83 GUI）：失败自动回滚、孤儿槽位检测/清理、高级键页检测 warning +「清理」按钮；离线测试覆盖 | 已完成 |
 
 ## P2：之后考虑

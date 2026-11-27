@@ -1,6 +1,6 @@
-# LibreLions / NANO68 项目审计（v1.110.0）
+# LibreLions / NANO68 项目审计（v1.110.1）
 
-审计日期：2026-11-25（v1.80），2026-11-27 同步到 v1.110.0
+审计日期：2026-11-25（v1.80），2026-11-27 同步到 v1.110.1
 设备：Madlions NANO68，VID:PID 373B:1064，固件 1.10（build Apr  7 2025,18:22:58）
 基线：**2026-11-27 按用户授权执行恢复出厂设置（0xEE）后已建立新基准** `backups/BASELINE-FACTORY.json`（时间戳副本 `BASELINE-FACTORY-20261127.json` / `FULL-BACKUP7-20261127-202903.json`），配置指纹 `e548b78f3bc5723765c9504beacbb196e1569dd4bc03a505f0b4bd240e1eb08f`；两次独立 dump 逐块一致，MT/TGL/DKS 孤儿槽位为 0。校准数据不在此备份内；复位后校准状态未验证（0xAA 不可读，`cal status` 需按键采样）。复位前历史基线 FULL-BACKUP6 及孤儿槽位清理记录见 HANDOFF §5。
 
@@ -32,10 +32,10 @@
 |---|---|
 | n68.py | 2800 行，Python 标准库；29 个 CLI 子命令（CMD 表 27 项）；Windows 命名互斥跨进程设备锁 |
 | app/backend.py | 3420 行，79 个 @Slot / 22 个 Signal / 7 个 @Property；后台 QThread + _HidOpWorker（applyPerfAsync / factoryResetAsync）；用户可见文案包 T() |
-| app/main.py | 253 行（入口、启动按 uiLanguage 安装 QTranslator、单实例锁、--selftest / --shots / --shots-dark；GUI 设 N68_DEVICE_LOCK_TIMEOUT=1.0） |
-| QML | 9950 行：设备选择页 + 7 个主导航页（灯效/行程含子页）+ 设置层 + 键盘测试覆盖层；11 个页面文件 6929 行（SettingsPage 843）+ 11 个组件 2140 行 + Main.qml 862 行 + qmldir 19 行；app/layout.json 447 行 |
+| app/main.py | 295 行（入口、启动按 uiLanguage 安装 QTranslator、语言切换自动重启 handler、单实例锁、--selftest / --shots / --shots-dark；GUI 设 N68_DEVICE_LOCK_TIMEOUT=1.0） |
+| QML | 9944 行：设备选择页 + 7 个主导航页（灯效/行程含子页）+ 设置层 + 键盘测试覆盖层；11 个页面文件 6923 行（KeysPage 868、SettingsPage 830）+ 11 个组件 2140 行 + Main.qml 862 行 + qmldir 19 行；app/layout.json 447 行 |
 | 离线测试 | tests/run_tests.py 923 行，102 项 check（含 3 项设备锁回归）；tests/i18n_check.py 135 行，15 项 i18n check；tests/visual_check.py 186 行（37 图/14 组亮暗对结构检查） |
-| i18n | app/i18n.py 366 行（T() + QML i18n 桥 + QTranslator）；tools/build_i18n.py 326 行；app/translations/librelions_en_US.ts 4266 行/762 条（0 unfinished）、.qm 约 91.6 KB |
+| i18n | app/i18n.py 383 行（T() + QML i18n 桥 + QTranslator + restartApplication）；tools/build_i18n.py 326 行；app/translations/librelions_en_US.ts 4264 行/762 条（0 unfinished）、.qm 91618 字节 |
 | GUI | PySide6 6.11+（实测 6.12）+ PyHuskarUI 0.7 |
 
 ## 3. 已核对的结果
@@ -108,7 +108,7 @@
 
 ## 7. 结论
 
-单机日常配置已经可用，数据写入有回读保护；v1.82 补上高级键事务化回滚、孤儿槽位工具、dump schema 与配置档原子写后，数据安全一项明显改善；v1.83 补上键盘测试页与孤儿清理 GUI 入口，ROADMAP 的 P1-3/P1-8 均已关闭；v1.84 将键盘测试页重构为本地按键事件实现（放弃 0xA0 实时上报方案，不再产生设备 I/O）；v1.85 又对测试页做固定布局/无设备可用/统计与文案细节调整；v1.86 调整测试页入口位置、重进清空、提示文案与标题排版；v1.87 修复数字键改键 token 被当作十进制键码的 bug（裸数字 0-9 → KC_0..KC_9，55→59 项离线测试）；v1.89 为灯效/宏页加入未保存修改保护（进入重置、离开拦截、保存并离开）；v1.90 将宏页进入重读改为静默读取（不闪全屏加载遮罩，显式重新读取仍显示加载）；v1.91 统一全软件弹窗外壳（LModal：tone 图标/description 副标题/按钮顺序/NoFocus，16 个弹窗迁移）；v1.92 修复「保存并离开」弹窗与忙碌遮罩重叠（LModal.closeForWork + 确认后先关闭再执行写入，10 个确认弹窗统一该模式）；v1.93 将忙碌遮罩改为 Overlay 层 Popup，覆盖整个窗口（含自绘标题栏）并拦截标题栏 QML 点击；v1.94 新增关于页「开源许可声明」窗口与 backend 只读 licenseCatalog()（离线读取仓库许可证文本，无设备 IO）；v1.95 按 LGPLv3 §4 要点补齐 Qt/PySide6 动态链接合规标注（关于页声明、许可窗口合规提示块、THIRD_PARTY_NOTICES 分发要点）；v1.96 补充 PySide6/shiboken6 三选一许可说明（LGPL-3.0/GPL-2.0/GPL-3.0，本项目选 LGPL-3.0），许可窗口附 LGPL/GPL-3.0/GPL-2.0 全文并新增 GPL-2.0.txt；v1.97 修正版权措辞为「版权归各自的著作权人所有」、精简许可列表 license 字段并给许可文本区加右键菜单（复制/全选）；v1.98 微调许可文本区选中文字与边框配色（亮色选中文字 #ffffff、暗色保持主题默认，边框恒为主题灰色）；v1.99 修复许可文本滚动后切换条目显示不全/空白（复位内部 ScrollView contentY、同文本不同条目也复位、首项从顶部展示，但真实窗口仍复现）；v1.100 改为切换条目时用 Loader 销毁并重建 HusTextArea（新实例 contentY=0、无滚动/渲染残留），彻底修复白屏；v1.101 为重建加「加载中…」占位（≥80ms）与 160ms OutCubic 淡入（代次校验丢弃旧 Timer），消除重建白闪/空白；v1.102 审计 16 个下拉框清除规则（8 保留 × / 8 clearEnabled:false）并修复 AdvancedPage 下拉绑定断开，设置页主题/配色改为 HusSegmented 分段选择器；v1.103 加 LSelect 清除命中区、去掉 DKS 区间常驻外框、宏页进入重置 M1、分段选择器改用 LSegmented 配色；v1.104 恢复 DKS 浅灰底、配色改 3 段（默认紫/跟随系统/自定义，default 模式 #722ED1）、取色器关闭后提交、主题/配色切换加「应用中…」遮罩；v1.105 修正 BusyOverlay 转圈范围（仅「应用中…」无转圈，常规设备忙碌与初始加载保留转圈）；v1.106 修复宏页最小窗口拖拽（固定命中层）、拖拽后定位插入点、清空列表只清编辑不写设备；v1.107 优化「清空列表」toast 文案（「已清空编辑列表（未写入设备），点「保存宏」后生效」），语义不变；v1.108 新增恢复出厂设置（协议 0xEE：CLI 默认 dry-run/--apply 先备份；backend factoryReset；GUI 危险操作卡 danger 二次确认）并完成一次授权真机验证，确认配置被重置；校准状态未验证（`cal status` 需按键采样）；v1.108.1 调整恢复出厂 UI（普通卡片、固定红 #E5484D、两步确认，第二弹明确校准不可从备份应用）；v1.108.2 微调卡片透明背景与小号全称按钮；v1.109.0 完成 P1 工程化：HID 长操作后台线程化（单 QThread + worker、applyPerfAsync/factoryResetAsync、operation signals）、跨进程设备锁（命名 mutex，原 P2 提前做；GUI 设 1.0s 锁超时）、离线测试 59→102（含 3 项锁回归）、亮/暗各 14 页截图 + visual_check 结构检查；v1.109.1 修正键盘底行布局（SPACE 7u、16 列无洞）与设备页空状态提示上移 24px；v1.110.0 新增 English i18n（设置页语言下拉 zh_CN/en_US、uiLanguage 持久化并重启生效、Qt qsTr/QTranslator、QML 493 处 qsTr + backend 426 处 T()、TS 762 条 0 unfinished、tools/build_i18n.py、tests/i18n_check.py 15 项）。下一阶段重点转为发布前收尾（P1-5 打包/CI 仍暂缓）。详细排期见 [ROADMAP.md](ROADMAP.md)。
+单机日常配置已经可用，数据写入有回读保护；v1.82 补上高级键事务化回滚、孤儿槽位工具、dump schema 与配置档原子写后，数据安全一项明显改善；v1.83 补上键盘测试页与孤儿清理 GUI 入口，ROADMAP 的 P1-3/P1-8 均已关闭；v1.84 将键盘测试页重构为本地按键事件实现（放弃 0xA0 实时上报方案，不再产生设备 I/O）；v1.85 又对测试页做固定布局/无设备可用/统计与文案细节调整；v1.86 调整测试页入口位置、重进清空、提示文案与标题排版；v1.87 修复数字键改键 token 被当作十进制键码的 bug（裸数字 0-9 → KC_0..KC_9，55→59 项离线测试）；v1.89 为灯效/宏页加入未保存修改保护（进入重置、离开拦截、保存并离开）；v1.90 将宏页进入重读改为静默读取（不闪全屏加载遮罩，显式重新读取仍显示加载）；v1.91 统一全软件弹窗外壳（LModal：tone 图标/description 副标题/按钮顺序/NoFocus，16 个弹窗迁移）；v1.92 修复「保存并离开」弹窗与忙碌遮罩重叠（LModal.closeForWork + 确认后先关闭再执行写入，10 个确认弹窗统一该模式）；v1.93 将忙碌遮罩改为 Overlay 层 Popup，覆盖整个窗口（含自绘标题栏）并拦截标题栏 QML 点击；v1.94 新增关于页「开源许可声明」窗口与 backend 只读 licenseCatalog()（离线读取仓库许可证文本，无设备 IO）；v1.95 按 LGPLv3 §4 要点补齐 Qt/PySide6 动态链接合规标注（关于页声明、许可窗口合规提示块、THIRD_PARTY_NOTICES 分发要点）；v1.96 补充 PySide6/shiboken6 三选一许可说明（LGPL-3.0/GPL-2.0/GPL-3.0，本项目选 LGPL-3.0），许可窗口附 LGPL/GPL-3.0/GPL-2.0 全文并新增 GPL-2.0.txt；v1.97 修正版权措辞为「版权归各自的著作权人所有」、精简许可列表 license 字段并给许可文本区加右键菜单（复制/全选）；v1.98 微调许可文本区选中文字与边框配色（亮色选中文字 #ffffff、暗色保持主题默认，边框恒为主题灰色）；v1.99 修复许可文本滚动后切换条目显示不全/空白（复位内部 ScrollView contentY、同文本不同条目也复位、首项从顶部展示，但真实窗口仍复现）；v1.100 改为切换条目时用 Loader 销毁并重建 HusTextArea（新实例 contentY=0、无滚动/渲染残留），彻底修复白屏；v1.101 为重建加「加载中…」占位（≥80ms）与 160ms OutCubic 淡入（代次校验丢弃旧 Timer），消除重建白闪/空白；v1.102 审计 16 个下拉框清除规则（8 保留 × / 8 clearEnabled:false）并修复 AdvancedPage 下拉绑定断开，设置页主题/配色改为 HusSegmented 分段选择器；v1.103 加 LSelect 清除命中区、去掉 DKS 区间常驻外框、宏页进入重置 M1、分段选择器改用 LSegmented 配色；v1.104 恢复 DKS 浅灰底、配色改 3 段（默认紫/跟随系统/自定义，default 模式 #722ED1）、取色器关闭后提交、主题/配色切换加「应用中…」遮罩；v1.105 修正 BusyOverlay 转圈范围（仅「应用中…」无转圈，常规设备忙碌与初始加载保留转圈）；v1.106 修复宏页最小窗口拖拽（固定命中层）、拖拽后定位插入点、清空列表只清编辑不写设备；v1.107 优化「清空列表」toast 文案（「已清空编辑列表（未写入设备），点「保存宏」后生效」），语义不变；v1.108 新增恢复出厂设置（协议 0xEE：CLI 默认 dry-run/--apply 先备份；backend factoryReset；GUI 危险操作卡 danger 二次确认）并完成一次授权真机验证，确认配置被重置；校准状态未验证（`cal status` 需按键采样）；v1.108.1 调整恢复出厂 UI（普通卡片、固定红 #E5484D、两步确认，第二弹明确校准不可从备份应用）；v1.108.2 微调卡片透明背景与小号全称按钮；v1.109.0 完成 P1 工程化：HID 长操作后台线程化（单 QThread + worker、applyPerfAsync/factoryResetAsync、operation signals）、跨进程设备锁（命名 mutex，原 P2 提前做；GUI 设 1.0s 锁超时）、离线测试 59→102（含 3 项锁回归）、亮/暗各 14 页截图 + visual_check 结构检查；v1.109.1 修正键盘底行布局（SPACE 7u、16 列无洞）与设备页空状态提示上移 24px；v1.110.0 新增 English i18n（设置页语言下拉 zh_CN/en_US、uiLanguage 持久化、Qt qsTr/QTranslator、QML 493 处 qsTr + backend 426 处 T()、TS 762 条 0 unfinished、tools/build_i18n.py、tests/i18n_check.py 15 项）；v1.110.1 修复英文 Travel/Remap 布局与语言切换自动重启（释放单实例锁 + 新进程，失败保留手动提示）。下一阶段重点转为发布前收尾（P1-5 打包/CI 仍暂缓）。详细排期见 [ROADMAP.md](ROADMAP.md)。
 
 ## 8. v1.81 变更（2026-11-26）
 
@@ -418,10 +418,20 @@
 
 ## 40. v1.110.0 变更（2026-11-27）
 
-- 语言设置：设置页「语言」下拉由 i18n 桥驱动（简体中文默认 / English 两项）；选择后保存到 %LOCALAPPDATA%/LibreLions/ui-settings.json 的 uiLanguage（保留 accentMode/customAccent/themeMode），需重启应用生效（设置页语言行下方常驻提示 + 切换成功 toast）；app/main.py 启动时在加载 QML 前按语言安装 QTranslator：zh_CN 用中文源字符串，en_US 加载 app/translations/librelions_en_US.qm（缺文件只 warning 并保持中文）。
+- 语言设置：设置页「语言」下拉由 i18n 桥驱动（简体中文默认 / English 两项）；选择后保存到 %LOCALAPPDATA%/LibreLions/ui-settings.json 的 uiLanguage（保留 accentMode/customAccent/themeMode），需重启应用生效（设置页语言行下方常驻提示 + 切换成功 toast）；（v1.110.1 起改为立即自动重启并修复英文布局，见 §41）app/main.py 启动时在加载 QML 前按语言安装 QTranslator：zh_CN 用中文源字符串，en_US 加载 app/translations/librelions_en_US.qm（缺文件只 warning 并保持中文）。
 - 实现：Qt 标准 qsTr/QTranslator/lupdate/lrelease；QML 493 处中文字面量包 qsTr；backend.py 426 处用户可见字符串包 T()（新增 app/i18n.py helper，Qt 上下文 Backend）+ 23 个 n68.py 动态标签 seed；QML 共 9950 行（SettingsPage 843 行）。
 - 翻译文件：app/translations/librelions_en_US.ts 762 条 message（4266 行，0 unfinished），librelions_en_US.qm 约 91.6 KB；tools/build_i18n.py 支持 --extract/--compile/默认 extract+compile，自动从 QML lupdate + Python T() 提取并保留已有翻译。
 - 测试：tests/run_tests.py 102 PASS（不变）；新增 tests/i18n_check.py 15 项全部 PASS（语言隔离加载、T 翻译、backend 动态标签/keyOptions 全英文、TS 762 条无未完成/无中文残留、跨上下文分组一致、QML CJK 全部 qsTr）；全量 qmllint 0 syntax；visual_check 37 图/14 对 PASS；中文 docs 截图按默认中文重新生成（English 模式人工看过 keys/settings/advanced/config/test/remap/macro/lighting/perkey/calibration/about）。
 - 规模：n68.py 2800 行；app/backend.py 3420 行（79 @Slot / 22 Signal / 7 Property）、app/main.py 253 行；app/i18n.py 366 行；tools/build_i18n.py 326 行；QML 9950 行（Main 862 + 11 页面 6929 + 11 组件 2140 + qmldir 19）；tests/run_tests.py 923 行/102 项、tests/i18n_check.py 135 行、tests/visual_check.py 186 行；TS 4266 行/762 条；docs/ui-*.png 37 张（中文默认）；licenses/ 9 份。
 - 已知限制：只做 zh_CN/en_US；语言切换需重启（设置页提示）；n68 CLI 仍中文；backend 日志与缺失许可证兜底文案仍中文（非主 UI）；动态数量文案暂用 key(s)/slot(s) 简化；英文截图未入 docs（docs 截图保持中文默认）。
 - 102 项离线测试 + 15 项 i18n check 全通过；版本入口 1.110.0。
+
+## 41. v1.110.1 变更（2026-11-27）
+
+- 英文 Travel/KeysPage 右栏截断修复：轴体行改为「轴体下拉一行 + 应用轴体按钮另起一行占满宽度」；断触优化说明加 wrapMode；三个批量按钮改成 Flow 自动换行。QML 几何检查右栏 width=380、无可见子项溢出；英文选中 3 键正常。
+- 改键页英文模式切分类（如 System）列表消失修复：根因是运行时切换语言后 backend.keyOptions 仍缓存中文 group，而 QML 标签已英文，过滤匹配不上。现在语言切换后自动重启应用（新进程重新导入 backend/QML，语言一致）；实测全新 English 启动下 Remap 切 System 分类有 25 个选项，group 翻译与 backend 完全一致。
+- 设置页语言切换改为立即自动重启：保存 uiLanguage → 释放 QLockFile 单实例锁 → QProcess.startDetached 拉起新的 python -m app（打包版为 exe，工作目录项目根）→ 当前进程退出；新进程读取保存语言并正常启动到主页。设置页原「需重启/手动重启」提示行已删除；若拉起失败则 toast「自动重启失败，请手动重新启动 LibreLions。」（已翻译）。重启会回到主页（用户要求）。
+- 翻译：762 条 message / 0 unfinished（qm 91618 字节）；替换了旧的手动重启提示条目。tests/run_tests.py 102 PASS；tests/i18n_check.py 15 项 PASS；visual_check 37 图/14 对 PASS；全量 qmllint 0 syntax；中文 docs 截图按新设置页重新生成。
+- 规模：n68.py 2800 行；app/backend.py 3420 行（79 @Slot / 22 Signal / 7 Property）、app/main.py 295 行；app/i18n.py 383 行；tools/build_i18n.py 326 行；KeysPage.qml 868 行、SettingsPage.qml 830 行；QML 9944 行（Main 862 + 11 页面 6923 + 11 组件 2140 + qmldir 19）；tests/run_tests.py 923 行/102 项、tests/i18n_check.py 135 行、tests/visual_check.py 186 行；TS 4264 行/762 条；docs/ui-*.png 37 张。
+- 已知限制：语言切换立即重启回主页（不保留当前页）；自动拉起失败时保留手动重启提示；仅 zh_CN/en_US；n68 CLI / backend 日志 / 缺失许可证兜底仍中文；英文截图未入 docs。
+- 102 项离线测试 + 15 项 i18n check 全通过；版本入口 1.110.1。
