@@ -1,4 +1,4 @@
-> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.110.3 的修复状态见文末 §13。
+> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.110.4 的修复状态见文末 §13。
 
 # LibreLions 项目回顾与差距分析
 
@@ -214,7 +214,7 @@
 - 已完成官方式校准页：实时上报开关、开始/保存校准、键盘图实时按压深度（0xA0 调试帧，字段 keycode/ADC/行程/calibraCnt）；打开时按官方行为关背光，关闭时恢复。
 - 仍未处理：P0-3（GUI 可直接绑定 FN 0x08 长按恢复出厂，无确认）；P1 的 CLI 旧槽位释放、主线程 I/O、打包/CI、单实例锁等。
 
-## 13. 后续修复状态（截至 v1.110.3，2026-11-28）
+## 13. 后续修复状态（截至 v1.110.4，2026-11-28）
 
 | 原问题 | 当前状态 |
 |---|---|
@@ -225,7 +225,8 @@
 | P1 GUI 无单实例锁 | 已加 QLockFile 单实例锁；CLI/GUI/官方网页驱动并发仍靠文档约束 |
 | P1 restore 失败无自动回滚 | 已加 VID/PID 校验与失败自动回滚 pre-restore 快照 |
 | P1 qmldir 幽灵类型 | 已清理：components/qmldir 6 条 + pages/qmldir 11 条，与现有文件一致 |
-| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.110.3 |
+| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.110.4 |
+| 最小窗口下灯效页重进保留旧滚动位置 | 已修复（v1.110.4）：LightingPage.onVisibleChanged（visible=true）在 syncFromDev/清 dirty 后置 `if (pageFlick) pageFlick.contentY = 0`；无 UI/截图变化，102 + 17 检查全 PASS |
 | 选择当前语言出现加载/无谓动作 | 已修复（v1.110.3）：SettingsPage 比较 code===i18n.language 直接忽略；I18n.setLanguage 同语言返回 {changed:false}，不保存文件/不装 translator/不重启；i18n_check 新增「同语言选择是真正 no-op（文件字节不变）」 |
 | 切换语言后「默认紫」变成「自定义」 | 已修复（v1.110.3）：原 setLanguage 现场 install_translator+retranslate 触发 LSegmented 回调误存 accentMode=custom；现切换只保存 uiLanguage → 自动重启新进程加载，不现场 retranslate，配色字段保持；i18n_check 新增「切换语言保留 accentMode」（17 项 PASS）；用户当前已恢复 default |
 | 退出/重启时日志出现成批 QML `Cannot read property ... of null` 警告 | 已修复（v1.110.2）：根因是进程退出时 QML context 对象（backend/themeBridge/i18n）先于 QML 引擎销毁；新增 aboutToQuit `teardown_qml()` 先关根窗口并销毁引擎再 `backend.shutdown()`，关闭期 QML 警告降 DEBUG；--selftest/--shots 的 QML WARNING 数 0（修复前 12 条），无 UI 变化，main.py 295→323 行 |

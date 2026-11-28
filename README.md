@@ -2,7 +2,7 @@
 
 美加狮 MADLIONS NANO68（USB 373B:1064）的原生离线配置工具，包含命令行 n68.py 与图形界面 app/（PySide6 + HuskarUI/QML，Ant Design 风格）。不依赖官方网页驱动、不需要联网、不需要管理员权限。协议由官方 WebHID 驱动的 bundle 逆向，并用实体键盘逐项验证，完整逆向记录见 [REPORT.md](REPORT.md)。
 
-- 文档版本：v1.110.3（2026-11-28，同语言忽略与切换语言保留配色）
+- 文档版本：v1.110.4（2026-11-28，灯效页重进滚回顶部）
 - 审计与路线：[AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)
 - 当前状态与交接：[HANDOFF.md](HANDOFF.md)
 - 项目名：LibreLions（代码 Apache-2.0，文档 CC BY 4.0）
@@ -477,7 +477,7 @@ start.bat         :: 启动 LibreLions
 
 - **设备选择页（首页，v1.07 起）**：设备卡片与连接状态、刷新设备、进入配置；支持可选本地官方产品图与自定义设备名；无设备时显示空状态并每 5s 自动等待接入，配置页断连会提示并返回首页。空状态（未找到兼容键盘）内容整体上移 24px（`verticalCenterOffset: -24`），使连接提示视觉居中（键盘图形偏重）。右下角齿轮打开设置层。
 - **改键**：68 键键盘图（4 层切换、单键选择）+ 右侧「键盘按键/系统/宏/灯效/扩展」分类键值网格 +「恢复默认键值」（带确认框，只恢复当前键默认值）。
-- **灯效**：主页面主灯模式/亮度/速度（5 档吸附并显示百分比）/全彩/自定义颜色/箱灯；子页「自定义键灯」逐键 RGB（可多选）。每次进入灯效页重置为设备当前状态（丢弃未保存编辑，且不主动 refresh）；有未写入修改时离开页面（含切子页）会弹「配置未保存」对话框。
+- **灯效**：主页面主灯模式/亮度/速度（5 档吸附并显示百分比）/全彩/自定义颜色/箱灯；子页「自定义键灯」逐键 RGB（可多选）。每次进入灯效页重置为设备当前状态（丢弃未保存编辑，且不主动 refresh）；有未写入修改时离开页面（含切子页）会弹「配置未保存」对话框。窗口最小、内容可滚动时，重新进入页面会自动滚回顶部（`onVisibleChanged` 在 syncFromDev/清 dirty 后置 `pageFlick.contentY = 0`）。
 - **行程**：主页面行程/RT/死区编辑 + 每键 RT 开关/连续 RT/换轴 + 全局断触优化 + 实时预览；子页「性能」轮询率/防抖。「应用性能设置」走 `applyPerfAsync` 后台线程（切换轮询率等待 USB 重枚举期间界面不冻结，忙碌遮罩/阶段文案持续更新，`operationFinished` 收尾）。
 - **高级键**：键盘图上选键，图形化编辑 MT / DKS / TGL / RS / OKS / SOCD / 宏绑定。DKS 区间 1-4 格保留浅灰底（`colorFillQuaternary`）但无常驻边框（`border.width=0`）；选中/拖选时显示主色块 + 白色数字，拖选逻辑不变。
 - **宏**：M1-M10 步骤编辑（按下/抬起、按键、延迟，支持增删/上下移动/保存/清空与键盘录制）。每次进入宏页先把选中槽位重置为 M1（返回宏页不再停留在上次选中的 M2-M10），再静默重读设备（`readMacrosQuiet()`，不闪全屏加载遮罩）并重置选中宏步骤；显式「重新读取」仍走普通读取并显示加载提示；有未保存修改时离开页面或切换 M1-M10 会弹「配置未保存」对话框。v1.106：最小窗口下向下拖拽步骤卡片不再消失（拖拽命中层固定在列表视口左侧，不随 delegate 回收）；拖拽结束后自动定位到插入位置（`positionViewAtIndex(..., ListView.Center)`）；「清空列表」只清空当前编辑列表并标脏、不写设备（toast「已清空编辑列表（未写入设备），点「保存宏」后生效」），保存宏时才真正写设备。
@@ -2190,3 +2190,10 @@ payload:
 - 规模：app/i18n.py 400 行（setLanguage 精简语义）、app/main.py 323 行、tests/i18n_check.py 157 行/17 项；QML 9950 行（Main 862 + 11 页面 6929（SettingsPage 836）+ 11 组件 2140 + qmldir 19）；backend 3420、n68 2800、TS 4264/762、QM 91618 字节、docs/ui 37 张不变。
 - 行为：切换语言一定重启到主页；旧 UI 不再先局部变英文再退出；同一语言不重启。
 - 版本入口 app/main.py 的 setApplicationVersion 设为 1.110.3。
+
+### v1.110.4 灯效页重进滚回顶部（2026-11-28）
+
+- 问题：窗口最小、灯效页内容可滚动时，若上一次滚到下面，重新进入页面仍停在旧滚动位置。
+- 修复：LightingPage.qml 的 onVisibleChanged（visible=true）在 syncFromDev/清 dirty 之后增加 `if (pageFlick) pageFlick.contentY = 0`。
+- 无 UI/截图变化；验证：qmllint LightingPage 0 syntax、tests/run_tests 102 PASS、tests/i18n_check 17 PASS、全量 qmllint 0、无设备写入。
+- 版本入口 app/main.py 的 setApplicationVersion 设为 1.110.4。

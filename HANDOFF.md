@@ -1,14 +1,14 @@
 # LibreLions 交接说明（HANDOFF）
 
-> 当前版本：**v1.110.3**（2026-11-28）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.110.3，审计/路线见 AUDIT.md / ROADMAP.md。
+> 当前版本：**v1.110.4**（2026-11-28）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.110.4，审计/路线见 AUDIT.md / ROADMAP.md。
 
 ## 1. 项目与运行
 
 - 项目：Madlions NANO68（USB `373B:1064`，固件 1.10）的第三方离线本地驱动。
 - 代码：Python 3.10+ / PySide6 / PyHuskarUI QML / `n68.py` HID 核心。
 - 启动：`python run_app.py` 或 `start.bat`。
-- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.110.3")`；离线测试 102 项 + i18n check 17 项。
-- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.110.3（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.110.3 的修复状态）。
+- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.110.4")`；离线测试 102 项 + i18n check 17 项。
+- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.110.4（REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.110.4 的修复状态）。
 
 ### v1.81 改动（2026-11-26，历史）
 
@@ -314,7 +314,7 @@
 - 无 UI 变化，仅日志/退出顺序；app/main.py 从 295 行增至 323 行。
 - 102 + 15 项检查全通过；版本入口 1.110.2。
 
-### 本轮 v1.110.3 改动（2026-11-28）
+### v1.110.3 改动（2026-11-28，历史）
 
 - Bug 1：选择当前已生效语言时出现加载/无谓动作。修复：SettingsPage.applyLanguage 先比较 code === i18n.language 直接忽略；I18n.setLanguage 也在 canonical == 当前语言时提前返回 {changed:false}，不保存文件、不安装 translator、不重启。
 - Bug 2：切换语言后「默认紫」变成「自定义」。根因是 setLanguage 会立即 install_translator + engine.retranslate()，重译 SettingsPage 的 LSegmented 模型时触发 accentSegmented.onCurrentIndexChanged，误把 accentMode 保存成 custom（UI 显示自定义 #722ED1）。修复：语言切换不再现场 retranslate；只保存 uiLanguage → SettingsPage 调 restartApplication 自动重启，新进程按持久化设置加载，配色字段保持不变。临时 settings harness 验证切换语言前后 accentMode 保持 default；用户当前 accentMode 已恢复 default（customAccent #722ed1、themeMode 0、uiLanguage zh_CN）。
@@ -322,6 +322,13 @@
 - 规模：app/i18n.py 400 行、app/main.py 323 行、tests/i18n_check.py 157 行/17 项；QML 9950 行（Main 862 + 11 页面 6929（SettingsPage 836）+ 11 组件 2140 + qmldir 19）；backend 3420、n68 2800、TS 4264/762、QM 91618 字节、docs/ui 37 张不变。
 - 行为：切换语言一定重启到主页；旧 UI 不再先局部变英文再退出；同一语言不重启。
 - 102 + 17 项检查全通过；版本入口 1.110.3。
+
+### 本轮 v1.110.4 改动（2026-11-28）
+
+- 问题：窗口最小、灯效页内容可滚动时，若上一次滚到下面，重新进入页面仍停在旧滚动位置。
+- 修复：LightingPage.qml 的 onVisibleChanged（visible=true）在 syncFromDev/清 dirty 之后增加 `if (pageFlick) pageFlick.contentY = 0`。
+- 无 UI/截图变化；验证：qmllint LightingPage 0 syntax、tests/run_tests 102 PASS、tests/i18n_check 17 PASS、全量 qmllint 0、无设备写入。
+- 规模：LightingPage.qml 555 行、11 页面 6932 行、QML 9953 行；102 + 17 项检查全通过；版本入口 1.110.4。
 
 ## 2. 当前 UI 结构/约定
 
@@ -387,7 +394,7 @@
 ## 3. 关键文件
 
 - `app/qml/Main.qml`：窗口、侧栏、页面栈、页面切换/首页过渡、设置层、键盘测试覆盖层（testOpen/openTest/closeTest）、焦点/滚动重置；v1.89 起含统一未保存拦截 `requestGuardedNavigation` 与「配置未保存」对话框；v1.91 起弹窗统一为 LModal，v1.92 起保存并离开先 closeForWork 再执行写入；v1.93 起 BusyOverlay 不再放在 content 内；v1.104 起新增 `applyAppearance()`（「应用中…」遮罩下执行主题/配色重算）；v1.105 修正 `showSpinner`（仅应用中遮罩无转圈）（862 行）。
-- `app/qml/pages/LightingPage.qml`：灯效页（552 行）；v1.89 起含未保存保护（表单快照 dirty、`savePending`/`discardPending`、进入 `syncFromDev` 重置）。
+- `app/qml/pages/LightingPage.qml`：灯效页（555 行）；v1.89 起含未保存保护（表单快照 dirty、`savePending`/`discardPending`、进入 `syncFromDev` 重置）；v1.110.4 起重新进入时 `pageFlick.contentY = 0`（最小窗口可滚动时回到顶部）。
 - `app/qml/pages/MacroPage.qml`：宏页（834 行）；v1.89 起含未保存保护（步骤快照 dirty、宏槽位切换 guard、`savePending`/`discardPending`、进入重新读取）；v1.90 起进入自动重读改用 `readMacrosQuiet()` 静默读取；v1.106 拖拽命中层固定 + 插入定位 + 清空列表只清编辑。
 - `app/qml/pages/KeysPage.qml`：行程/RT/死区与全局断触优化页（868 行）；v1.110.1 英文布局修复：轴体下拉一行、应用轴体按钮另起一行占满宽度，说明文字可换行，三个批量按钮 Flow 自动换行（右栏 width=380 无溢出）。
 - `app/qml/pages/SettingsPage.qml`：设置页 UI、面包屑、主题/配色（LSegmented 分段选择器：主题 3 段、配色 3 段默认紫/跟随系统/自定义）、语言下拉（v1.110 由 i18n 桥驱动 zh_CN/en_US；v1.110.1 起选择后立即自动重启；v1.110.3 起选当前语言直接忽略、切换不现场 retranslate）、关于页（836 行）；v1.104 起取色器 `committed` 关闭后提交、主题/配色走 `applyAppearance`；v1.94 起关于页含版权卡「项目许可证：Apache License 2.0」与「开源许可声明」LModal（info tone、940 宽、左侧 9 项列表 + 右侧只读等宽全文）；v1.95 起关于卡新增 Qt/PySide6（LGPL-3.0 动态链接）醒目声明；v1.96 更新为 PySide6 三选一许可说明（LGPL-3.0/GPL-2.0/GPL-3.0，本项目选 LGPL-3.0）；v1.97 版权措辞改为「归各自的著作权人所有（详见源码文件头部声明）」，许可文本区新增右键菜单（HusContextMenu：「复制 / 全选」）；v1.98 许可文本区选中文字亮色 #ffffff/暗色主题默认、边框恒为 colorBorder 灰色；v1.99 尝试修复滚动后切换条目空白（真实窗口仍复现）；v1.100 改为每次切换条目用 Loader 销毁并重建 HusTextArea；v1.101 重建期间显示「加载中…」占位（≥80ms）+ 新查看器 160ms OutCubic 淡入（loading/viewerOpacity/fadeIn/loadGeneration 状态机、代次校验）。
@@ -459,7 +466,7 @@ python -m app --shots-dark    # 暗色 14 页截图（输出 *-dark.png），需
 5. 设置页截图可纳入 `--shots` 或单独生成脚本（键盘测试页已纳入 --shots）。
 6. 键盘测试页可扩展：记录按键历史、测试结果导出（当前只有实时统计，关闭页面即清空）。
 7. 语言目前只有简体中文；若要英文需补 i18n。
-8. 发布前检查：版本已统一 v1.110.3；离线测试 102 项 + i18n check 17 项 + visual_check 37 图/14 对全 PASS；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；分发包携带 `LICENSE`、`licenses/`（含 LGPL-3.0/GPL-3.0/GPL-2.0 全文）、`THIRD_PARTY_NOTICES.md`；二进制分发用 PyInstaller `--onedir`（不要 onefile 隐藏 Qt）；应用内关于页/「开源许可声明」窗口的 LGPL-3.0 声明可见（版权、许可证全文、源码获取方式），不得添加限制替换 Qt 库/反向调试的条款。
+8. 发布前检查：版本已统一 v1.110.4；离线测试 102 项 + i18n check 17 项 + visual_check 37 图/14 对全 PASS；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；分发包携带 `LICENSE`、`licenses/`（含 LGPL-3.0/GPL-3.0/GPL-2.0 全文）、`THIRD_PARTY_NOTICES.md`；二进制分发用 PyInstaller `--onedir`（不要 onefile 隐藏 Qt）；应用内关于页/「开源许可声明」窗口的 LGPL-3.0 声明可见（版权、许可证全文、源码获取方式），不得添加限制替换 Qt 库/反向调试的条款。
 
 ## 7. 新对话开场建议
 

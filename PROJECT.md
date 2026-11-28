@@ -1,6 +1,6 @@
 # LibreLions — NANO68 控制中心
 
-> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.110.3（2026-11-28）** 的架构与现状。
+> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.110.4（2026-11-28）** 的架构与现状。
 
 Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软件，包含命令行 `n68.py` 与 PySide6 + QML 图形界面 `app/`。协议由官方网页驱动逆向并实机验证，完全离线运行、不需要管理员权限。本项目为非官方工具，与 Madlions（美加狮）无关联。
 
@@ -18,7 +18,7 @@ Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软
 
 ```text
 nano68/
-├─ app/                     # PySide6 + QML 图形界面（QML 共 9950 行）
+├─ app/                     # PySide6 + QML 图形界面（QML 共 9953 行）
 │  ├─ main.py               # 入口（323 行；启动按 uiLanguage 安装 QTranslator；语言切换自动重启 handler：释放 QLockFile + QProcess.startDetached + 退出；aboutToQuit 的 teardown_qml：先销毁 QML 引擎再 shutdown backend，关闭期 QML 警告降 DEBUG；GUI 设 N68_DEVICE_LOCK_TIMEOUT=1.0）
 │  ├─ backend.py            # QObject 桥接：QML <-> n68.py（3420 行，79 个 @Slot / 22 个 Signal / 7 个 @Property；v1.109 后台 QThread/worker、applyPerfAsync/factoryResetAsync、operation signals；用户可见文案包 T()）
 │  ├─ theme_bridge.py       # 强调色桥接与持久化（v1.104 新增 default 模式 #722ED1；setAccentMode 允许 default/system/custom）
@@ -28,7 +28,7 @@ nano68/
 │  ├─ layout.json           # 68 键物理布局（447 行；底行 SPACE 7u，RAlt/@FN/RCtrl x10/11/12，方向键 x13/14/15，16 列无空洞）
 │  └─ qml/
 │     ├─ Main.qml           # HusWindow（无边框标题栏）+ HusMenu 侧边栏 + 页面栈 + 设置层/键盘测试覆盖层 + 未保存拦截 + 外观应用遮罩（862 行）
-│     ├─ pages/             # 11 个页面文件，共 6929 行（7 主导航页 + 2 子页 + 设置页（836 行，语言下拉自动重启/同语言忽略）+ 键盘测试页；KeysPage 868 行含英文布局修复）
+│     ├─ pages/             # 11 个页面文件，共 6932 行（7 主导航页 + 2 子页 + 设置页（836 行，语言下拉自动重启/同语言忽略）+ 键盘测试页；KeysPage 868、LightingPage 555）
 │     └─ components/        # 11 个组件文件，共 2140 行（键盘图、设备页（v1.109.1 空状态上移 -24）、LModal 统一弹窗、BusyOverlay 全窗遮罩（含「应用中…」无转圈模式）、LSelect、LSegmented、LColorPicker committed 信号等）
 ├─ n68.py                   # 驱动核心 + CLI（2800 行，仅标准库；含跨进程设备锁、clean-orphans / factory-reset 等维护子命令）
 ├─ run_app.py / start.bat   # 图形界面启动
@@ -75,7 +75,7 @@ NANO68 键盘
 - **设备选择页（首页，v1.07 起）**：设备卡片与连接状态、刷新设备、进入配置；支持可选本地官方产品图与自定义设备名；无设备时显示空状态并每 5s 自动等待接入，配置页断连会提示并返回首页（v1.109.1 空状态内容整体上移 24px，连接提示视觉居中）；右下角齿轮打开设置层。
 - **7 个主导航页**（侧栏顺序）：
   1. **改键**：68 键键盘图 4 层切换 + 右侧「键盘按键/系统/宏/灯效/扩展」分类键值网格 +「恢复默认键值」（确认框，只恢复当前键默认值）；v1.110.1 起语言切换自动重启，全新 English 进程下分类过滤与 backend.keyOptions group 一致（Remap System 25 项正常）。
-  2. **灯效**：主灯模式/亮度/速度（5 档吸附、显示百分比）/全彩/自定义颜色/箱灯；子页「自定义键灯」逐键 RGB（可多选）。每次进入重置为设备当前状态（丢弃未保存编辑、不主动 refresh）；有未写入修改时离开会弹「配置未保存」对话框。
+  2. **灯效**：主灯模式/亮度/速度（5 档吸附、显示百分比）/全彩/自定义颜色/箱灯；子页「自定义键灯」逐键 RGB（可多选）。每次进入重置为设备当前状态（丢弃未保存编辑、不主动 refresh），窗口最小可滚动时重新进入自动滚回顶部（v1.110.4，`pageFlick.contentY = 0`）；有未写入修改时离开会弹「配置未保存」对话框。
   3. **行程**：行程/RT/死区编辑 + 每键 RT 开关/连续 RT/换轴 + 全局断触优化 + 实时预览；子页「性能」轮询率/防抖。v1.110.1 英文布局修复：轴体下拉一行、应用轴体按钮另起一行占满宽度；断触优化说明可换行；三个批量按钮 Flow 自动换行（右栏 width=380 无溢出）。
   4. **高级键**：键盘图选键，图形化编辑 MT / DKS / TGL / RS / OKS / SOCD / 宏绑定，槽位占用显示与解除；写入失败自动回滚；检测到无 keymap 引用的孤儿槽位时显示 warning +「清理」按钮（确认后调用 backend.cleanOrphanSlots()，无孤儿时隐藏）。DKS 区间 1-4 格保留浅灰底（`colorFillQuaternary`）但无常驻边框（`border.width=0`），选中/拖选显示主色块 + 白色数字。
   5. **宏**：M1-M10 步骤编辑（按下/抬起、按键、延迟），支持键盘录制、增删/上下移动/保存/清空与回读校验。每次进入先把选中槽位重置为 M1，再静默重读设备（`readMacrosQuiet()`，不闪加载遮罩）并重置选中宏步骤；显式「重新读取」仍走普通 readMacros() 并显示加载提示；有未保存修改时离开或切换宏槽位会弹「配置未保存」对话框。v1.106：拖拽命中层固定在列表视口左侧（不随 delegate 回收，最小窗口可稳定拖拽）；拖拽后 `positionViewAtIndex(..., Center)` 定位到插入点；「清空列表」只清当前编辑列表并标脏不写设备（toast「已清空编辑列表（未写入设备），点「保存宏」后生效」），保存时才写。
