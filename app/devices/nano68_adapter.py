@@ -78,6 +78,14 @@ class Nano68Adapter(KeyboardAdapter):
         descriptor.uid = n68._device_uid(path, serial)
         return descriptor
 
+    def features(self, path: str = "") -> None:
+        """Phase 0: NANO68 has no feature facade attached yet.
+
+        The feature implementation still lives in n68.Nano68 / the backend
+        slots; Phase 1 returns a DeviceFeatures with the per-domain providers.
+        """
+        return None
+
     @contextmanager
     def open(self, path: str):
         """Open a NANO68 session bound to *path*; exit closes the session."""

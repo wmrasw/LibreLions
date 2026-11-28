@@ -44,8 +44,16 @@ def fake_path(index: int = 0, vid: int = FAKE_VID, pid: int = FAKE_PID) -> str:
 
 
 def make_descriptors(count: int = 2, serial_prefix: str = "FAKE",
-                     path_prefix: str | None = None) -> list:
-    """Build *count* fake descriptors with deterministic uid/serial/path."""
+                     path_prefix: str | None = None,
+                     capabilities=None) -> list:
+    """Build *count* fake descriptors with deterministic uid/serial/path.
+
+    *capabilities* overrides the default full fake capability set, which lets
+    offline tests model a device whose adapter only supports a subset (for
+    example remap only) and drive the backend/QML feature gates.
+    """
+    caps = (DeviceCapabilities.from_mapping(capabilities)
+            if capabilities is not None else FAKE_CAPABILITIES)
     out = []
     for index in range(int(count)):
         path = ("%s-%d" % (path_prefix, index)) if path_prefix else fake_path(index)
@@ -58,7 +66,7 @@ def make_descriptors(count: int = 2, serial_prefix: str = "FAKE",
             adapter_id=FAKE_ADAPTER_ID,
             model=FAKE_MODEL,
             product=FAKE_PRODUCT,
-            capabilities=FAKE_CAPABILITIES,
+            capabilities=caps,
         ))
     return out
 
@@ -101,7 +109,7 @@ class FakeAdapter(KeyboardAdapter):
     capabilities = FAKE_CAPABILITIES
 
     def __init__(self, descriptors=None, fail_open=(), fail_probe=(),
-                 session_factory=None):
+                 session_factory=None, capabilities=None, features_obj=None):
         self.descriptors = list(descriptors if descriptors is not None
                                 else make_descriptors(2))
         self.fail_open = set(fail_open or ())
@@ -109,6 +117,13 @@ class FakeAdapter(KeyboardAdapter):
         #: Optional callable(path, descriptor) -> session object.  Backend
         #: tests use it to yield a real session-like fake through open().
         self.session_factory = session_factory
+        #: Per-adapter capability override.  Defaults to the full fake set; a
+        #: subset (e.g. remap only) exercises the backend/QML feature gates.
+        self.capabilities = (DeviceCapabilities.from_mapping(capabilities)
+                             if capabilities is not None else FAKE_CAPABILITIES)
+        #: Optional Phase 1 feature facade returned by features(); tests may
+        #: inject a DeviceFeatures with a subset provider set.
+        self.features_obj = features_obj
         self.enumerated = 0
         self.probed = []
         self.opened = []
@@ -150,6 +165,10 @@ class FakeAdapter(KeyboardAdapter):
             capabilities=self.capabilities,
             connected=True,
         )
+
+    def features(self, path: str = ""):
+        """Feature facade injected by tests (None when not configured)."""
+        return self.features_obj
 
     @contextmanager
     def open(self, path: str):

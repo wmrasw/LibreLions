@@ -30,6 +30,14 @@ from .devices.descriptor import (  # noqa: E402
     DeviceCapabilities,
     DeviceDescriptor,
 )
+from .devices.features import CANONICAL_STATE_SCHEMA  # noqa: E402
+
+#: Phase 0 capability-guard reply.  Deliberately NOT a new T() source string:
+#: this round must not touch the translation catalogue, and only non-NANO68
+#: (fake/Phase 1) devices can reach it because NANO68 reports every capability.
+#: Phase 1 should wrap this in T() and rebuild app/translations/*.ts/.qm.
+_CAPABILITY_UNSUPPORTED_MESSAGE = (
+    "This feature is not supported by the active keyboard model")
 
 DEFAULT_DEVICE_NAME = "MADLIONS Nano 68"
 DEFAULT_DEVICE_MODEL = "NANO68"
@@ -848,6 +856,8 @@ class Backend(QObject):
     # 多设备 HAL：设备卡片列表/当前设备变化（QML 可监听刷新主页卡片）。
     devicesChanged = Signal()
     activeDeviceChanged = Signal()
+    # 当前 active 设备的能力集变化（切换设备/描述符刷新）：QML 可据此重新门控。
+    capabilitiesChanged = Signal()
     # 后台长操作（applyPerf/factoryReset）生命周期，QML 可监听以刷新/提示。
     operationStarted = Signal(str)
     operationFinished = Signal(str, "QVariantMap")
@@ -886,6 +896,9 @@ class Backend(QObject):
         self._device_names = _load_device_names()
         self._device_seen = False
         self._device_path = ""
+        # 当前 active 设备的 capability 快照（只有实际变化才 emit
+        # capabilitiesChanged；初始化时与“无设备”的全 false 视图一致）。
+        self._capabilities_snapshot: dict = DeviceCapabilities().to_qml_dict()
         # 本地数据迁移 (旧 UID, 新 UID)：失败组合本进程不再重试（旧数据保留，
         # 重启/下次保存可再迁移）；成功迁移后旧目录已不存在，再检查是 no-op。
         # 迁移来源包括旧 path-hash UID、serial-first UID 与重复 serial 的
@@ -975,6 +988,18 @@ class Backend(QObject):
     def deviceSeenThisSession(self) -> bool:
         return self._device_seen
 
+    @Property("QVariantMap", notify=capabilitiesChanged)
+    def capabilities(self):
+        """Active device capability map (coarse flags + dotted detail).
+
+        The map is flat and QVariant/QML friendly (for example remap,
+        lighting.perkey, performance.bottom_optimize).  With no active device it
+        is the neutral "nothing supported" map (all false); QML only gates pages
+        once a device capability map is actually present, so the home page and
+        legacy backends keep showing everything.
+        """
+        return self._active_capabilities().to_qml_dict()
+
     def _mark_device_seen(self) -> None:
         if self._device_seen:
             return
@@ -1021,6 +1046,64 @@ class Backend(QObject):
             inventory = self._serial_inventory(extra_paths=(target,))
         ambiguous = bool(serial) and len(inventory.get(serial) or ()) > 1
         return _effective_device_uid(target, serial, ambiguous)
+
+    # ---------------- capabilities: active device feature gates ----------------
+    def _capabilities_for_path(self, path: str = "") -> DeviceCapabilities:
+        """Capability set of one enumerated/active HID path.
+
+        Prefers the descriptor cache (a probe may have reported per-device
+        capabilities), then falls back to the owning adapter's family flags, and
+        finally to the neutral all-false set.  Never touches the device.
+        """
+        target = str(path or "")
+        if target:
+            descriptor = self._descriptor_cache.get(target)
+            if descriptor is not None and isinstance(
+                    descriptor.capabilities, DeviceCapabilities):
+                if descriptor.capabilities.detail or any(
+                        descriptor.capabilities.to_dict().values()):
+                    return descriptor.capabilities
+            try:
+                adapter = device_registry.adapter_for(target)
+            except Exception:  # noqa: BLE001 - capability lookup is best effort
+                adapter = None
+            if adapter is not None and isinstance(
+                    adapter.capabilities, DeviceCapabilities):
+                return adapter.capabilities
+        return DeviceCapabilities()
+
+    def _active_capabilities(self) -> DeviceCapabilities:
+        """Capability set of the active device (neutral all-false without one)."""
+        return self._capabilities_for_path(self._device_path)
+
+    def _notify_capabilities(self) -> bool:
+        """Emit capabilitiesChanged when the active capability map changed."""
+        snapshot = self._active_capabilities().to_qml_dict()
+        if snapshot == self._capabilities_snapshot:
+            return False
+        self._capabilities_snapshot = snapshot
+        self.capabilitiesChanged.emit()
+        return True
+
+    def _feature_guard(self, capability: str):
+        """Return an ok-false reply when the active device lacks *capability*.
+
+        Every public feature slot calls this before touching the device.  A
+        NANO68 (all capabilities true) therefore behaves exactly as before; a
+        future model/fake adapter with a capability subset gets a stable refusal
+        instead of a misleading protocol error.  With no active device the guard
+        stays out of the way so the existing "device not connected" errors and
+        their translations are preserved.
+        """
+        if not self._device_path:
+            return None
+        wanted = str(capability or "")
+        if not wanted or self._active_capabilities().supports(wanted):
+            return None
+        logger.info("能力门控：当前设备不支持 {}（{}），已拒绝操作",
+                    wanted, self._device_path)
+        return {"ok": False, "unsupported": wanted,
+                "message": "%s (%s)" % (_CAPABILITY_UNSUPPORTED_MESSAGE, wanted)}
 
     def _recompute_device_identities(self, sync_active: bool = True) -> bool:
         """Recompute effective identities from the present serial inventory.
@@ -1236,6 +1319,7 @@ class Backend(QObject):
         self._recompute_device_identities(sync_active=True)
         self._prune_absent_cards()
         self._rebuild_cards()
+        self._notify_capabilities()
         return descriptors
 
     def _forget_path_identity(self, path: str) -> None:
@@ -1289,6 +1373,7 @@ class Backend(QObject):
         self._cal_key_state = {}
         self._missing_polls = 0
         self._device_lost_notified = False
+        self._notify_capabilities()
         changed_id = bool(self._device_uid)
         changed_name = self._device_name != DEFAULT_DEVICE_NAME
         self._device_uid = ""
@@ -1325,6 +1410,7 @@ class Backend(QObject):
         self._cal_key_state = {}
         self._missing_polls = 0
         self._device_lost_notified = False
+        self._notify_capabilities()
         self._rebuild_cards()
         if old_uid:
             self.deviceIdChanged.emit()
@@ -1475,6 +1561,7 @@ class Backend(QObject):
         self._device_lost_notified = False
         self._recompute_device_identities(sync_active=True)
         self._rebuild_cards()
+        self._notify_capabilities()
         self.activeDeviceChanged.emit()
         return True
 
@@ -2286,6 +2373,30 @@ class Backend(QObject):
             config_fp = ""
         color = func.get("color") or [114, 46, 209]
         side = func.get("sidelightColor") or [255, 0, 0]
+        # Phase 0 canonical-state skeleton (additive dev.* fields).  The
+        # capability map is the source of the QML gates; limits/schema/identity
+        # are model-independent metadata derived from this read.
+        capabilities = self._capabilities_for_path(actual_path or target)
+        limits = {
+            "layers": 4,
+            "keys": len(layout),
+            "macroSlots": 10,
+            "macroBytes": 0x400,
+            "slots": {name: dict(info) for name, info in slots.items()},
+            "brightness": {"min": 0, "max": 100},
+            "speed": {"min": 0, "max": 4},
+            "travelMm": {"min": 0.05, "max": 3.4},
+        }
+        identity_path = actual_path or target
+        identity = {
+            "uid": str(self._effective_uids.get(identity_path)
+                       or device.get("uid") or ""),
+            "serial": str(device.get("serial") or ""),
+            "path": str(identity_path or ""),
+            "adapter": str(device.get("adapter") or ""),
+            "model": (adapter.model if adapter is not None
+                      else DEFAULT_DEVICE_MODEL),
+        }
         info_map = {
             "ok": True,
             "version": info.get("version") or "?",
@@ -2317,6 +2428,17 @@ class Backend(QObject):
             "slots": slots,
             "modes": MODE_NAMES,
             "sideNames": SIDE_NAMES,
+            # Phase 0 additive HAL fields: the QML feature gates read
+            # dev.capabilities; limits/schema/identity are the canonical-state
+            # skeleton and stay additive for older QML/backends.
+            "capabilities": capabilities.to_qml_dict(),
+            "limits": limits,
+            "schema": {
+                "state": 1,
+                "capabilities": 1,
+                "canonical": CANONICAL_STATE_SCHEMA,
+            },
+            "identity": identity,
         }
         return {
             "info": info_map,
@@ -2409,6 +2531,7 @@ class Backend(QObject):
                 meta["adapter"] = descriptor.adapter_id
             if descriptor.model:
                 meta["model"] = descriptor.model
+        self._notify_capabilities()
         self._cal_keymap = dict(snapshot.get("cal_keymap") or {})
         self._current_config_fp = snapshot.get("config_fp") or ""
         info = snapshot.get("info")
@@ -2476,6 +2599,9 @@ class Backend(QObject):
 
     @Slot(str, result="QVariantMap")
     def createProfile(self, name) -> dict:
+        guard = self._feature_guard("profiles")
+        if guard:
+            return guard
         if not self._device_uid:
             return {"ok": False, "message": T("设备未连接")}
         text = str(name or "").strip()
@@ -2533,6 +2659,9 @@ class Backend(QObject):
 
     @Slot(str, result="QVariantMap")
     def applyProfile(self, profile_id) -> dict:
+        guard = self._feature_guard("profiles")
+        if guard:
+            return guard
         path = self._profile_path(profile_id)
         if not path or not os.path.exists(path):
             return {"ok": False, "message": T("配置不存在")}
@@ -2545,6 +2674,9 @@ class Backend(QObject):
 
     @Slot(str, str, result="QVariantMap")
     def renameProfile(self, profile_id, name) -> dict:
+        guard = self._feature_guard("profiles")
+        if guard:
+            return guard
         path = self._profile_path(profile_id)
         if not path or not os.path.exists(path):
             return {"ok": False, "message": T("配置不存在")}
@@ -2568,6 +2700,9 @@ class Backend(QObject):
 
     @Slot(str, result="QVariantMap")
     def deleteProfile(self, profile_id) -> dict:
+        guard = self._feature_guard("profiles")
+        if guard:
+            return guard
         path = self._profile_path(profile_id)
         if not path or not os.path.exists(path):
             return {"ok": False, "message": T("配置不存在")}
@@ -2583,6 +2718,9 @@ class Backend(QObject):
 
     @Slot(str, str, result="QVariantMap")
     def exportProfile(self, profile_id, target) -> dict:
+        guard = self._feature_guard("profiles")
+        if guard:
+            return guard
         path = self._profile_path(profile_id)
         if not path or not os.path.exists(path):
             return {"ok": False, "message": T("配置不存在")}
@@ -2599,6 +2737,9 @@ class Backend(QObject):
 
     @Slot(str, result="QVariantMap")
     def importProfile(self, source) -> dict:
+        guard = self._feature_guard("profiles")
+        if guard:
+            return guard
         src = _local_path(source)
         if not src or not os.path.exists(src):
             return {"ok": False, "message": T("文件不存在")}
@@ -2629,6 +2770,9 @@ class Backend(QObject):
     @Slot(int, int, result="QVariantMap")
     def readAdvancedKey(self, layer, index) -> dict:
         """Read only one key's advanced binding for the current layer."""
+        guard = self._feature_guard("advanced")
+        if guard:
+            return guard
         try:
             if layer not in (0, 1, 2, 3):
                 raise ValueError(T("无效层"))
@@ -2660,6 +2804,9 @@ class Backend(QObject):
     @Slot(result="QVariantMap")
     def orphanReport(self) -> dict:
         """Read-only report of advanced slots that no keymap entry references."""
+        guard = self._feature_guard("advanced")
+        if guard:
+            return guard
         try:
             with self._device_session() as kb:
                 kb.start()
@@ -2679,6 +2826,9 @@ class Backend(QObject):
     @Slot(result="QVariantMap")
     def cleanOrphanSlots(self) -> dict:
         """Zero advanced slots that no keymap entry references (with readback)."""
+        guard = self._feature_guard("advanced")
+        if guard:
+            return guard
         try:
             with self._device_session() as kb:
                 kb.start()
@@ -2894,6 +3044,9 @@ class Backend(QObject):
     @Slot(int, int, int, int, int, int, bool, int, int, int, int, int, int, bool, result="QVariantMap")
     def applyLight(self, mode, brightness, speed, r, g, b, full_color,
                    side_mode, side_brightness, side_speed, sr, sg, sb, side_full_color) -> dict:
+        guard = self._feature_guard("lighting")
+        if guard:
+            return guard
         try:
             if not (0 <= brightness <= 100 and 0 <= side_brightness <= 100):
                 raise ValueError(T("亮度必须在 0..100"))
@@ -2933,6 +3086,9 @@ class Backend(QObject):
 
     @Slot(int, float, float, float, float, float, int, result="QVariantMap")
     def applyKey(self, index, act, prt, rrt, pdz, rdz, trigger_type) -> dict:
+        guard = self._feature_guard("travel.trigger")
+        if guard:
+            return guard
         try:
             with self._device_session() as kb:
                 kb.start()
@@ -3018,6 +3174,9 @@ class Backend(QObject):
     @Slot(int, int, result="QVariantMap")
     def applyPerf(self, rate, debounce) -> dict:
         """Synchronous applyPerf (internal/CLI compatibility); QML uses applyPerfAsync."""
+        guard = self._feature_guard("performance")
+        if guard:
+            return guard
         if self._long_op_active:
             return {"ok": False, "message": T("已有设备操作进行中，请稍候")}
         self._long_op_active = True
@@ -3036,10 +3195,16 @@ class Backend(QObject):
     @Slot(int, int, result="QVariantMap")
     def applyPerfAsync(self, rate, debounce) -> dict:
         """Start applyPerf in the background; returns immediately with {pending: True}."""
+        guard = self._feature_guard("performance")
+        if guard:
+            return guard
         return self._start_async_op("applyPerf", (int(rate), int(debounce)))
 
     @Slot(int, int, str, bool, result="QVariantMap")
     def setKey(self, layer, index, token, allow_factory_fn=False) -> dict:
+        guard = self._feature_guard("remap")
+        if guard:
+            return guard
         try:
             entry = _entry_token(token, allow_factory_fn)
             with self._device_session() as kb:
@@ -3065,6 +3230,9 @@ class Backend(QObject):
 
     @Slot(int, "QVariantList", str, bool, result="QVariantMap")
     def setKeyMany(self, layer, indices, token, allow_factory_fn=False) -> dict:
+        guard = self._feature_guard("remap.multi")
+        if guard:
+            return guard
         try:
             if layer not in (0, 1, 2, 3):
                 raise ValueError(T("无效层"))
@@ -3094,6 +3262,9 @@ class Backend(QObject):
 
     @Slot(int, "QVariantList", result="QVariantMap")
     def resetKeysMany(self, layer, indices) -> dict:
+        guard = self._feature_guard("remap.multi")
+        if guard:
+            return guard
         try:
             if layer not in (0, 1, 2, 3):
                 raise ValueError(T("无效层"))
@@ -3123,6 +3294,9 @@ class Backend(QObject):
 
     @Slot(int, int, result="QVariantMap")
     def resetKey(self, layer, index) -> dict:
+        guard = self._feature_guard("remap")
+        if guard:
+            return guard
         try:
             with self._device_session() as kb:
                 kb.start()
@@ -3168,6 +3342,9 @@ class Backend(QObject):
 
     @Slot(int, int, str, str, int, result="QVariantMap")
     def bindMT(self, layer, index, tap, hold, delay) -> dict:
+        guard = self._feature_guard("advanced")
+        if guard:
+            return guard
         undo = None
         try:
             if not (10 <= delay <= 1000):
@@ -3218,6 +3395,9 @@ class Backend(QObject):
 
     @Slot(int, int, str, str, str, str, float, float, float, float, int, int, int, int, result="QVariantMap")
     def bindDKS(self, layer, index, a1, a2, a3, a4, d1, d2, d3, d4, m1, m2, m3, m4) -> dict:
+        guard = self._feature_guard("advanced")
+        if guard:
+            return guard
         undo = None
         try:
             tokens = [a1, a2, a3, a4]
@@ -3290,6 +3470,9 @@ class Backend(QObject):
 
     @Slot(int, int, str, result="QVariantMap")
     def bindTGL(self, layer, index, target) -> dict:
+        guard = self._feature_guard("advanced")
+        if guard:
+            return guard
         undo = None
         try:
             act = n68.action_bytes(target)
@@ -3335,6 +3518,9 @@ class Backend(QObject):
 
     @Slot(int, int, int, str, str, result="QVariantMap")
     def bindPair(self, layer, index, partner, kind, mode) -> dict:
+        guard = self._feature_guard("advanced")
+        if guard:
+            return guard
         undo = None
         try:
             if partner == index:
@@ -3449,6 +3635,9 @@ class Backend(QObject):
 
     @Slot(int, int, int, result="QVariantMap")
     def bindMacro(self, layer, index, number) -> dict:
+        guard = self._feature_guard("macros.bind")
+        if guard:
+            return guard
         try:
             if not (1 <= number <= 10):
                 raise ValueError(T("宏编号必须在 1..10"))
@@ -3475,6 +3664,10 @@ class Backend(QObject):
 
     @Slot(result="QVariantList")
     def readMacros(self):
+        guard = self._feature_guard("macros")
+        if guard:
+            self._say(guard.get('message', ''))
+            return []
         try:
             with self._device_session() as kb:
                 kb.start()
@@ -3502,6 +3695,10 @@ class Backend(QObject):
         用于宏页每次进入时自动重置为设备状态；仍会真实读取设备，
         只是这次短读不闪遮罩。显式「重新读取」按钮仍走 readMacros()。
         """
+        guard = self._feature_guard("macros")
+        if guard:
+            self._say(guard.get('message', ''))
+            return []
         self._quiet_io = True
         try:
             return self.readMacros()
@@ -3510,6 +3707,9 @@ class Backend(QObject):
 
     @Slot(int, str, result="QVariantMap")
     def writeMacro(self, number, spec) -> dict:
+        guard = self._feature_guard("macros")
+        if guard:
+            return guard
         try:
             if not (1 <= number <= 10):
                 raise ValueError(T("宏编号必须在 1..10"))
@@ -3556,10 +3756,16 @@ class Backend(QObject):
 
     @Slot(int, result="QVariantMap")
     def clearMacro(self, number) -> dict:
+        guard = self._feature_guard("macros")
+        if guard:
+            return guard
         return self.writeMacro(number, "")
 
     @Slot(int, int, int, int, result="QVariantMap")
     def setPerkey(self, index, r, g, b) -> dict:
+        guard = self._feature_guard("lighting.perkey")
+        if guard:
+            return guard
         try:
             if not (0 <= index < 128):
                 raise ValueError(T("按键索引超出范围"))
@@ -3583,6 +3789,9 @@ class Backend(QObject):
 
     @Slot(int, int, int, result="QVariantMap")
     def fillPerkey(self, r, g, b) -> dict:
+        guard = self._feature_guard("lighting.perkey")
+        if guard:
+            return guard
         try:
             if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
                 raise ValueError(T("RGB 必须在 0..255"))
@@ -3614,6 +3823,9 @@ class Backend(QObject):
 
     @Slot(result="QVariantMap")
     def setCustomLightMode(self) -> dict:
+        guard = self._feature_guard("lighting.custom_mode")
+        if guard:
+            return guard
         try:
             with self._device_session() as kb:
                 kb.start()
@@ -3635,6 +3847,9 @@ class Backend(QObject):
 
     @Slot(str, result="QVariantMap")
     def backup(self, path) -> dict:
+        guard = self._feature_guard("backup")
+        if guard:
+            return guard
         if self._long_op_active:
             return {"ok": False, "message": T("已有设备操作进行中，请稍候")}
         try:
@@ -3687,6 +3902,9 @@ class Backend(QObject):
         Synchronous variant kept for internal/CLI compatibility; QML uses
         factoryResetAsync() so the 2 s device wait never freezes the GUI.
         """
+        guard = self._feature_guard("factory_reset")
+        if guard:
+            return guard
         if self._long_op_active:
             return {"ok": False, "message": T("已有设备操作进行中，请稍候")}
         self._long_op_active = True
@@ -3705,10 +3923,16 @@ class Backend(QObject):
     @Slot(result="QVariantMap")
     def factoryResetAsync(self) -> dict:
         """Start factoryReset in the background; returns immediately with {pending: True}."""
+        guard = self._feature_guard("factory_reset")
+        if guard:
+            return guard
         return self._start_async_op("factoryReset", ())
 
     @Slot(str, result="QVariantMap")
     def restore(self, path) -> dict:
+        guard = self._feature_guard("restore")
+        if guard:
+            return guard
         if self._long_op_active:
             return {"ok": False, "message": T("已有设备操作进行中，请稍候")}
         self._long_op_active = True
@@ -3785,6 +4009,9 @@ class Backend(QObject):
 
     @Slot(result="QVariantMap")
     def calStart(self) -> dict:
+        guard = self._feature_guard("calibration")
+        if guard:
+            return guard
         try:
             with self._device_session() as kb:
                 kb.start()
@@ -3814,6 +4041,9 @@ class Backend(QObject):
 
     @Slot(result="QVariantMap")
     def calFinish(self) -> dict:
+        guard = self._feature_guard("calibration")
+        if guard:
+            return guard
         try:
             snapshot = self._cal_snapshot
             snap_path = self._cal_snapshot_path
@@ -3931,6 +4161,9 @@ class Backend(QObject):
 
     @Slot(result="QVariantMap")
     def startCalMonitor(self) -> dict:
+        guard = self._feature_guard("calibration.live_monitor")
+        if guard:
+            return guard
         try:
             if self._mon_active:
                 return {"ok": True}
@@ -4055,6 +4288,9 @@ class Backend(QObject):
 
     @Slot(result="QVariantMap")
     def calBegin(self) -> dict:
+        guard = self._feature_guard("calibration.begin")
+        if guard:
+            return guard
         try:
             if not self._mon_active:
                 raise RuntimeError(T("请先开启实时上报"))
@@ -4076,6 +4312,9 @@ class Backend(QObject):
 
     @Slot(result="QVariantMap")
     def calSave(self) -> dict:
+        guard = self._feature_guard("calibration.save")
+        if guard:
+            return guard
         try:
             if not self._mon_active:
                 raise RuntimeError(T("实时上报未开启"))
@@ -4206,6 +4445,9 @@ class Backend(QObject):
 
     @Slot(result="QVariantMap")
     def startMacroRecord(self) -> dict:
+        guard = self._feature_guard("macros.record")
+        if guard:
+            return guard
         try:
             if self._recording:
                 return {"ok": True}
@@ -4270,6 +4512,9 @@ class Backend(QObject):
 
     @Slot(int, int, result="QVariantMap")
     def applyShaft(self, index, shaft_type) -> dict:
+        guard = self._feature_guard("travel.shaft")
+        if guard:
+            return guard
         try:
             if not (0 <= shaft_type <= 31):
                 raise ValueError(T("轴体编码超出范围"))
@@ -4295,6 +4540,9 @@ class Backend(QObject):
 
     @Slot(bool, result="QVariantMap")
     def setBottomOptimize(self, on) -> dict:
+        guard = self._feature_guard("performance.bottom_optimize")
+        if guard:
+            return guard
         try:
             with self._device_session() as kb:
                 kb.start()
@@ -4383,6 +4631,9 @@ class Backend(QObject):
 
     @Slot(float, result="QVariantMap")
     def applyActuationAll(self, act) -> dict:
+        guard = self._feature_guard("travel.bulk")
+        if guard:
+            return guard
         try:
             def patcher(old, idx):
                 return n68.patch_entry(old, actuation=act)
@@ -4393,6 +4644,9 @@ class Backend(QObject):
 
     @Slot(int, float, float, result="QVariantMap")
     def applyRtAll(self, trigger_type, press_rt, release_rt) -> dict:
+        guard = self._feature_guard("travel.bulk")
+        if guard:
+            return guard
         try:
             if trigger_type not in (0, 1, 2):
                 raise ValueError(T("全局 RT 状态必须是 0/1/2"))
@@ -4407,6 +4661,9 @@ class Backend(QObject):
 
     @Slot(float, float, result="QVariantMap")
     def applyDeadzoneAll(self, press_deadzone, release_deadzone) -> dict:
+        guard = self._feature_guard("travel.bulk")
+        if guard:
+            return guard
         try:
             def patcher(old, idx):
                 return n68.patch_entry(old, press_deadzone=press_deadzone,
@@ -4420,6 +4677,9 @@ class Backend(QObject):
 
     @Slot("QVariantList", float, float, float, float, float, int, result="QVariantMap")
     def applyKeyMany(self, indices, act, prt, rrt, pdz, rdz, trigger_type) -> dict:
+        guard = self._feature_guard("travel.trigger")
+        if guard:
+            return guard
         try:
             targets = self._normalize_indices(indices)
             if trigger_type < 0:
@@ -4435,6 +4695,9 @@ class Backend(QObject):
 
     @Slot("QVariantList", int, result="QVariantMap")
     def applyShaftMany(self, indices, shaft_type) -> dict:
+        guard = self._feature_guard("travel.shaft")
+        if guard:
+            return guard
         try:
             if not (0 <= shaft_type <= 31):
                 raise ValueError(T("轴体编码超出范围"))
@@ -4548,6 +4811,9 @@ class Backend(QObject):
 
     @Slot("QVariantList", int, int, int, result="QVariantMap")
     def setPerkeyMany(self, indices, r, g, b) -> dict:
+        guard = self._feature_guard("lighting.perkey")
+        if guard:
+            return guard
         try:
             if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
                 raise ValueError(T("RGB 必须在 0..255"))

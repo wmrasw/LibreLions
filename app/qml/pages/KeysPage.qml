@@ -13,6 +13,22 @@ Item {
     readonly property int keyboardPanelWidth: Math.max(0, width - sidePanelWidth - 54)
     readonly property bool narrow: keyboardPanelWidth < 620
 
+    // Phase 0 能力门控：性能入口仅在设备支持 performance 时显示；
+    // 旧后端无 capabilities 映射时保持可见（NANO68 全能力 → 视觉不变）。
+    readonly property bool performanceEnabled: featureEnabled("performance")
+
+    function featureEnabled(capKey) {
+        var caps = root.dev ? root.dev.capabilities : null;
+        if (!caps || typeof caps !== "object")
+            return true;
+        var value = caps[capKey];
+        if (value === undefined && typeof capKey === "string" && capKey.indexOf(".") > 0)
+            value = caps[capKey.split(".")[0]];
+        if (value === undefined)
+            return true;
+        return value === true;
+    }
+
     property int selectedIdx: -1
     property var selectedIndices: []
     property var selectedKey: null
@@ -786,6 +802,7 @@ Item {
 
                 HusText {
                     Layout.fillWidth: true
+                    visible: root.performanceEnabled
                     text: qsTr("相关设置")
                     color: HusTheme.Primary.colorTextTertiary
                     font.pixelSize: 12
@@ -794,6 +811,7 @@ Item {
                 SettingsLinkCard {
                     objectName: "performanceLink"
                     Layout.fillWidth: true
+                    visible: root.performanceEnabled
                     iconSource: HusIcon.ThunderboltOutlined
                     label: qsTr("性能")
                     onClicked: root.performanceRequested()

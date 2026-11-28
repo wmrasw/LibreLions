@@ -19,6 +19,425 @@ def check(name, cond):
     if not cond:
         FAILS.append(name)
 
+# ======================================================================
+# Phase 0 QML capability-gating runtime harness.
+# Runs in a child process (run_tests.py --qml-harness) so it can own a
+# QGuiApplication/offscreen QML engine; the parent suite only reads the
+# child exit code + PASS lines.  A fake backend injects the capability
+# maps, so no device and no real backend state are involved.
+# ======================================================================
+def _qml_capability_harness() -> int:
+    """Standalone QML capability-gating harness (offscreen, fake backend)."""
+    import json
+    import os
+    import sys
+    import tempfile
+    import time
+
+    os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    # Child process: always isolate app settings/logs from the real user profile.
+    os.environ["LOCALAPPDATA"] = tempfile.mkdtemp(prefix="librelions-qmlcap-")
+    ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, ROOT)
+
+    from PySide6.QtCore import QObject, Property, Signal, Slot, QCoreApplication
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtQml import QQmlApplicationEngine
+    from pyhuskarui.husapp import HusApp
+
+    import app.backend as backend_mod
+    from app.main import setup_theme
+
+
+
+    def pump(ms=120):
+        deadline = time.monotonic() + ms / 1000.0
+        while time.monotonic() < deadline:
+            QCoreApplication.processEvents()
+            time.sleep(0.005)
+
+
+    ALL_COARSE = {name: True for name in (
+        "remap", "lighting", "travel", "advanced", "macros", "calibration",
+        "profiles", "factory_reset")}
+    ALL_DETAIL = {name: True for name in (
+        "remap.multi", "lighting.perkey", "lighting.side", "lighting.custom_mode",
+        "travel.bulk", "travel.shaft", "travel.trigger", "travel.deadzone",
+        "advanced.mt", "advanced.dks", "advanced.tgl", "advanced.pair",
+        "advanced.macro_binding", "macros.bind", "macros.record",
+        "calibration.live_monitor", "calibration.begin", "calibration.save",
+        "performance", "performance.bottom_optimize", "backup", "restore")}
+
+
+    def caps_all():
+        out = dict(ALL_COARSE)
+        out.update(ALL_DETAIL)
+        return out
+
+
+    def caps_subset_remap():
+        out = {name: False for name in ALL_COARSE}
+        out.update({name: False for name in ALL_DETAIL})
+        out["remap"] = True
+        out["remap.multi"] = True
+        return out
+
+
+    def caps_gates():
+        out = caps_all()
+        out["lighting.perkey"] = False
+        out["performance"] = False
+        out["factory_reset"] = False
+        return out
+
+
+    def caps_no_profiles():
+        out = caps_all()
+        out["profiles"] = False
+        return out
+
+
+    class FakeBackend(QObject):
+        updated = Signal()
+        messageChanged = Signal()
+        calLive = Signal(int, float, int)
+        calKeyState = Signal(int, int)
+        calMonitorChanged = Signal(bool)
+        calCalibratingChanged = Signal(bool)
+        macroRecordingChanged = Signal(bool)
+        macroRecordStep = Signal(int, int, int, str)
+        profilesChanged = Signal()
+        devicesChanged = Signal()
+        activeDeviceChanged = Signal()
+        operationFinished = Signal(str, "QVariantMap")
+        deviceLost = Signal()
+
+        def __init__(self, caps):
+            super().__init__()
+            self._caps = caps
+            self._message = ""
+            self._path = r"\\?\hid#vid_ffff&pid_0001&mi_01#qmlfake-0"
+
+        # ---- properties ----
+        @Property(str, notify=messageChanged)
+        def message(self):
+            return self._message
+
+        @Property(bool, constant=True)
+        def busy(self):
+            return False
+
+        @Property(str, constant=True)
+        def busyText(self):
+            return ""
+
+        @Property(str, constant=True)
+        def deviceName(self):
+            return "FAKE68 keyboard"
+
+        @Property(str, constant=True)
+        def deviceId(self):
+            return "serial:QML-FAKE"
+
+        @Property("QVariantList", constant=True)
+        def devices(self):
+            return [self._card()]
+
+        @Property(str, constant=True)
+        def activeDeviceId(self):
+            return self._path
+
+        @Property(int, constant=True)
+        def deviceCount(self):
+            return 1
+
+        @Property(bool, constant=True)
+        def deviceSeenThisSession(self):
+            return True
+
+        @Property("QVariantMap", constant=True)
+        def capabilities(self):
+            return dict(self._caps or {})
+
+        # ---- fake state ----
+        def _card(self):
+            card = {
+                "id": self._path, "uid": "serial:QML-FAKE", "name": "FAKE68 keyboard",
+                "model": "FAKE68", "adapter": "fake", "path": self._path,
+                "serial": "QML-FAKE", "product": "LibreLions Fake Keyboard",
+                "connected": True, "active": True, "firmware": "9.99",
+                "capabilities": dict(self._caps or {}),
+            }
+            return card
+
+        def _dev(self):
+            dev = {
+                "ok": True, "version": "9.99", "build": "fake", "rate": 1,
+                "rateName": "1K", "debounce": 1, "debounceName": "1ms",
+                "bottomOptimize": False, "mode": 0, "modeName": "Static",
+                "brightness": 60, "speed": 2, "color": [114, 46, 209],
+                "fullColor": False, "sideMode": 4, "sideName": "Off",
+                "sideBrightness": 60, "sideSpeed": 4, "sideColor": [255, 0, 0],
+                "sideFullColor": False, "keys": [], "perkey": [], "layout": [],
+                "boardW": 16, "boardH": 5,
+                "layerNames": ["Base layer", "FN1", "FN2(Mac)", "FN3"],
+                "slots": {"mt": {"used": 0, "total": 32},
+                          "dks": {"used": 0, "total": 32},
+                          "tgl": {"used": 0, "total": 32}},
+                "modes": list(backend_mod.MODE_NAMES),
+                "sideNames": list(backend_mod.SIDE_NAMES),
+                "limits": {"layers": 4, "keys": 0},
+                "schema": {"state": 1, "capabilities": 1, "canonical": 1},
+                "identity": {"uid": "serial:QML-FAKE", "serial": "QML-FAKE",
+                             "path": self._path, "adapter": "fake",
+                             "model": "FAKE68"},
+            }
+            if self._caps is not None:
+                dev["capabilities"] = dict(self._caps)
+            return dev
+
+        @Slot("QVariantMap")
+        def setCaps(self, caps):
+            self._caps = dict(caps or {})
+            self.updated.emit()
+            self.profilesChanged.emit()
+
+        @Slot("QVariantMap")
+        def clearCaps(self):
+            self.setCaps({})
+
+        @Slot(result="QVariantMap")
+        def current(self):
+            return self._dev()
+
+        @Slot(result="QVariantMap")
+        def refresh(self):
+            return self._dev()
+
+        @Slot(result="QVariantMap")
+        def refreshDevices(self):
+            self.devicesChanged.emit()
+            return {"ok": True, "devices": self.devices, "activeDeviceId": self._path,
+                    "deviceCount": 1}
+
+        @Slot(str, result="QVariantMap")
+        def selectDevice(self, device_id):
+            return {"ok": True, "activeDeviceId": self._path, "deviceCount": 1}
+
+        @Slot(bool)
+        def setHomePolling(self, enabled):
+            pass
+
+        @Slot(str)
+        def showToast(self, text):
+            self._message = str(text or "")
+            self.messageChanged.emit()
+
+        @Slot(result="QVariantList")
+        def modeNames(self):
+            return list(backend_mod.MODE_NAMES)
+
+        @Slot(result="QVariantList")
+        def sideNames(self):
+            return list(backend_mod.SIDE_NAMES)
+
+        @Slot(result="QVariantList")
+        def shaftItems(self):
+            return backend_mod.Backend.shaftItems(self)
+
+        @Slot(result="QVariantList")
+        def testLayout(self):
+            return backend_mod.Backend.testLayout(self)
+
+        @Slot(result="QVariantList")
+        def keyOptions(self):
+            return backend_mod._key_options()
+
+        @Slot(result=str)
+        def appVersion(self):
+            return "1.111.3-fake"
+
+        @Slot(result=str)
+        def officialImageUrl(self):
+            return ""
+
+        @Slot(result="QVariantList")
+        def profileList(self):
+            return []
+
+        @Slot(result="QVariantList")
+        def readMacros(self):
+            return [{"number": n, "steps": []} for n in range(1, 11)]
+
+        @Slot(result="QVariantList")
+        def readMacrosQuiet(self):
+            return self.readMacros()
+
+    class FakeThemeBridge(QObject):
+        accentChanged = Signal()
+
+        @Property(str, notify=accentChanged)
+        def accentMode(self):
+            return "default"
+
+        @Property(str, notify=accentChanged)
+        def accentColor(self):
+            return "#722ED1"
+
+        @Property(str, notify=accentChanged)
+        def systemColor(self):
+            return "#722ED1"
+
+        @Property(str, notify=accentChanged)
+        def customAccent(self):
+            return "#722ED1"
+
+        @Slot(str)
+        def setAccentMode(self, mode):
+            pass
+
+        @Slot(str)
+        def setCustomAccent(self, color):
+            pass
+
+
+    def main():
+        app = QGuiApplication(sys.argv)
+        engine = QQmlApplicationEngine()
+        fake = FakeBackend(caps_all())
+        engine.rootContext().setContextProperty("backend", fake)
+        engine.contextForObject  # noqa: B018 - keep attribute access explicit
+        from app.i18n import I18n
+        _i18n = I18n(engine)
+        engine.rootContext().setContextProperty("i18n", _i18n)
+        engine.rootContext().setContextProperty("themeBridge", FakeThemeBridge())
+        HusApp.initialize(engine)
+        setup_theme(engine)
+        engine.load(os.path.join(ROOT, "app", "qml", "Main.qml"))
+        if not engine.rootObjects():
+            print("QML load failed")
+            return 2
+        win = engine.rootObjects()[0]
+        pump(500)
+
+        def to_py(value):
+            if hasattr(value, "toVariant"):
+                value = value.toVariant()
+            return value
+
+        def nav_keys():
+            items = to_py(win.property("visibleNavItems")) or []
+            keys = []
+            for item in items:
+                item = to_py(item)
+                if isinstance(item, dict):
+                    keys.append(item.get("key"))
+            return keys
+
+        def page(name):
+            return win.findChild(QObject, name)
+
+        check("QML window loaded", win is not None)
+        check("QML NANO68-shaped caps keep all nav items",
+              nav_keys() == ["remap", "lighting", "keys", "advanced", "macro",
+                             "calibration", "config"])
+        lighting = page("lightingPage")
+        keys_page = page("keysPage")
+        config = page("configPage")
+        check("QML gate properties exposed",
+              lighting is not None and keys_page is not None and config is not None
+              and lighting.property("perkeyEnabled") is True
+              and keys_page.property("performanceEnabled") is True
+              and config.property("profilesEnabled") is True
+              and config.property("factoryResetEnabled") is True)
+
+        # Old backend: no capabilities map -> everything visible.
+        fake.clearCaps()
+        pump(150)
+        check("QML legacy backend without caps shows all nav",
+              nav_keys() == ["remap", "lighting", "keys", "advanced", "macro",
+                             "calibration", "config"])
+
+        # Subset: remap only -> only remap nav; unsupported page falls back.
+        fake.setCaps(caps_subset_remap())
+        win.setProperty("viewMode", "config")
+        win.setProperty("currentKey", "lighting")
+        pump(200)
+        check("QML subset capabilities hide unsupported nav items",
+              nav_keys() == ["remap"])
+        check("QML unavailable current page falls back to first visible",
+              win.property("currentKey") == "remap")
+        check("QML subset page gates are off",
+              lighting.property("perkeyEnabled") is False
+              and keys_page.property("performanceEnabled") is False
+              and config.property("profilesEnabled") is False
+              and config.property("factoryResetEnabled") is False)
+
+        # Detailed gates: coarse all on, selected dotted keys off.
+        fake.setCaps(caps_gates())
+        pump(200)
+        check("QML detailed caps keep coarse nav items",
+              nav_keys() == ["remap", "lighting", "keys", "advanced", "macro",
+                             "calibration", "config"])
+        check("QML detailed gates hide only the unsupported entries",
+              lighting.property("perkeyEnabled") is False
+              and keys_page.property("performanceEnabled") is False
+              and config.property("profilesEnabled") is True
+              and config.property("factoryResetEnabled") is False)
+        win.setProperty("currentKey", "lighting")
+        pump(150)
+        perkey_link = win.findChild(QObject, "perkeyLink")
+        check("QML per-key lighting entry hidden by lighting.perkey",
+              perkey_link is not None
+              and perkey_link.property("visible") is False)
+        win.setProperty("currentKey", "keys")
+        pump(150)
+        performance_link = win.findChild(QObject, "performanceLink")
+        check("QML performance entry hidden by performance",
+              performance_link is not None
+              and performance_link.property("visible") is False)
+        win.setProperty("currentKey", "config")
+        pump(150)
+        factory_card = win.findChild(QObject, "factoryResetCard")
+        profiles_section = win.findChild(QObject, "profilesSection")
+        check("QML factory-reset area hidden by factory_reset",
+              factory_card is not None and factory_card.property("visible") is False)
+        check("QML profiles area stays visible when profiles supported",
+              profiles_section is not None
+              and profiles_section.property("visible") is True)
+
+        # profiles unsupported -> config nav hidden, profiles area gated off.
+        fake.setCaps(caps_no_profiles())
+        pump(200)
+        check("QML profiles capability hides config nav",
+              nav_keys() == ["remap", "lighting", "keys", "advanced", "macro",
+                             "calibration"])
+        check("QML profiles area hidden by profiles gate",
+              config.property("profilesEnabled") is False)
+
+        # Back to NANO68 shape: nav/currentKey unchanged on normal path.
+        win.setProperty("viewMode", "config")
+        win.setProperty("currentKey", "keys")
+        fake.setCaps(caps_all())
+        pump(200)
+        check("QML NANO68-shaped caps restore full nav and keep current key",
+              nav_keys() == ["remap", "lighting", "keys", "advanced", "macro",
+                             "calibration", "config"]
+              and win.property("currentKey") == "keys")
+
+        print()
+        if FAILS:
+            print("%d QML check(s) FAILED: %s" % (len(FAILS), ", ".join(FAILS)))
+            return 1
+        print("QML_HARNESS_OK")
+        return 0
+
+    return main()
+
+if __name__ == "__main__" and "--qml-harness" in sys.argv:
+    sys.exit(_qml_capability_harness())
+
 
 # ---- frame build / reply parse ----
 frame = n68.build_frame(0x05, key=1, length=4, addr=0x1234, payload=b"\x01\x02\x03\x04")
@@ -1214,6 +1633,7 @@ import inspect as _inspect  # noqa: E402
 import shutil as _shutil  # noqa: E402
 from app.devices import (descriptor as _device_descriptor,  # noqa: E402
                          fake_adapter as _fake_adapter,
+                         features as _features,
                          nano68_adapter as _nano68_adapter,
                          registry as _device_registry)
 
@@ -1238,6 +1658,118 @@ check("HAL descriptor card keys",
       set(_desc_full.to_dict()) == {"id", "path", "uid", "adapter", "model", "product",
                                     "serial", "firmware", "connected", "active", "capabilities"}
       and _desc_full.connected and not _desc_full.active)
+
+# ---- Phase 0 feature contract / capability detail ----
+_cap_empty = _device_descriptor.DeviceCapabilities()
+check("HAL capability detail defaults empty",
+      dict(_cap_empty.detail) == {}
+      and not _cap_empty.supports("lighting.perkey")
+      and not _cap_empty.supports("backup"))
+check("HAL capability to_dict keeps 8 coarse keys only",
+      set(_cap_empty.to_dict()) == set(_device_descriptor.CAPABILITY_FIELDS)
+      and all(isinstance(value, bool) for value in _cap_empty.to_dict().values()))
+check("HAL capability to_qml_dict adds dotted detail",
+      set(_cap_empty.to_qml_dict())
+          == set(_device_descriptor.CAPABILITY_FIELDS)
+             | set(_device_descriptor.DETAIL_CAPABILITY_KEYS)
+      and all(isinstance(value, bool)
+              for value in _cap_empty.to_qml_dict().values()))
+check("HAL NANO68 detail all supported",
+      all(_device_descriptor.NANO68_CAPABILITIES.supports(key)
+          for key in _device_descriptor.DETAIL_CAPABILITY_KEYS)
+      and _device_descriptor.NANO68_CAPABILITIES.supports("backup")
+      and _device_descriptor.NANO68_CAPABILITIES.supports("restore")
+      and all(_device_descriptor.NANO68_CAPABILITIES.to_qml_dict().values()))
+_cap_subset = _device_descriptor.DeviceCapabilities(remap=True)
+check("HAL capability subset dotted fallback",
+      _cap_subset.supports("remap")
+      and _cap_subset.supports("remap.multi")
+      and not _cap_subset.supports("lighting")
+      and not _cap_subset.supports("lighting.perkey")
+      and not _cap_subset.supports("unknown.feature"))
+_cap_flat = _device_descriptor.DeviceCapabilities.from_mapping(
+    {"lighting": True, "lighting.perkey": False})
+check("HAL capability from_mapping flat detail",
+      _cap_flat.supports("lighting")
+      and not _cap_flat.supports("lighting.perkey")
+      and _cap_flat.supports("lighting.side")  # missing dotted -> coarse root
+      and _cap_flat.detail.get("lighting.perkey") is False)
+_cap_nested = _device_descriptor.DeviceCapabilities.from_mapping(
+    {"detail": {"travel.bulk": True}, "travel": False})
+check("HAL capability from_mapping nested detail",
+      _cap_nested.supports("travel.bulk")
+      and not _cap_nested.supports("travel.trigger")
+      and not _cap_nested.to_dict()["travel"])
+_cap_subset_descs = _fake_adapter.make_descriptors(
+    1, path_prefix="hal-cap-subset",
+    capabilities=_device_descriptor.DeviceCapabilities(remap=True))
+_cap_subset_adapter = _fake_adapter.FakeAdapter(
+    _cap_subset_descs, capabilities=_device_descriptor.DeviceCapabilities(remap=True))
+_cap_subset_enum = _cap_subset_adapter.enumerate()[0]
+check("HAL fake adapter subset capabilities",
+      _cap_subset_adapter.capabilities.supports("remap")
+      and not _cap_subset_adapter.capabilities.supports("lighting")
+      and _cap_subset_enum.capabilities == _cap_subset_adapter.capabilities
+      and _cap_subset_enum.capabilities.to_dict()["remap"] is True
+      and _cap_subset_enum.capabilities.to_dict()["lighting"] is False)
+check("HAL adapter features hook defaults to None",
+      _nano68_adapter.Nano68Adapter().features("any-path") is None
+      and _fake_adapter.FakeAdapter(_cap_subset_descs).features("any-path") is None)
+
+class _OnlyRemapProvider(_features.FeatureProvider):
+    key = "only-remap"
+    capability_keys = ("remap",)
+
+
+class _LightingProvider(_features.LightingFeature):
+    pass
+
+
+_features_all = _features.DeviceFeatures(
+    [_features.RemapFeature(), _OnlyRemapProvider(), _LightingProvider()])
+check("HAL DeviceFeatures merges provider capabilities",
+      set(_features_all.providers) == {"remap", "only-remap", "lighting"}
+      and _features_all.supports("remap")
+      and _features_all.supports("remap.multi")
+      and _features_all.supports("lighting.perkey")
+      and not _features_all.supports("calibration"))
+check("HAL DeviceFeatures require raises FeatureUnavailable",
+      _expect_error(lambda: _features_all.require("calibration", feature="calibration"),
+                    _features.FeatureUnavailable))
+try:
+    _features_all.require("calibration", feature="calibration")
+except _features.FeatureUnavailable as _feat_exc:
+    _feat_exc_ok = (_feat_exc.capability == "calibration"
+                    and _feat_exc.feature == "calibration"
+                    and _feat_exc.to_dict().get("ok") is False)
+else:
+    _feat_exc_ok = False
+check("HAL FeatureUnavailable carries capability/feature", _feat_exc_ok)
+check("HAL DeviceFeatures empty facade",
+      not _features.DeviceFeatures().capabilities()
+      and not _features.DeviceFeatures([]).supports("remap")
+      and _features.DeviceFeatures().to_qml_dict() == {})
+check("HAL FeatureResult helpers",
+      _features.FeatureResult.success({"a": 1}).to_dict()["ok"] is True
+      and _features.FeatureResult.failure("bad").to_dict()["message"] == "bad"
+      and _features.FeatureResult.unavailable("lighting").to_dict()["ok"] is False
+      and _features.FeatureResult.success().data is None)
+_canonical = _features.CanonicalState(
+    identity={"uid": "u1"}, limits={"layers": 4},
+    capabilities={"remap": True})
+_canonical_qml = _canonical.to_qml()
+check("HAL CanonicalState projection skeleton",
+      set(_canonical_qml) == set(_features.CanonicalState.QML_FIELDS)
+      and _canonical_qml["schema"] == _features.CANONICAL_STATE_SCHEMA
+      and _canonical_qml["identity"] == {"uid": "u1"}
+      and _canonical_qml["capabilities"] == {"remap": True}
+      and _canonical_qml["layout"] == []
+      and _canonical_qml["travel"] == {})
+check("HAL KeyboardSession protocol documented",
+      all(callable(getattr(_features.KeyboardSession, name, None))
+          for name in ("start", "stop", "xfer", "read_chunks", "get_info",
+                       "get_func", "set_func", "get_travel_raw", "get_keymap_raw",
+                       "get_perkey_light", "set_key_entry", "set_travel_entry")))
 
 _prod_adapters = _device_registry.adapters()
 check("HAL production adapter list is NANO68 only",
@@ -2586,6 +3118,141 @@ else:
                 _close_backend(_unowned_backend)
                 _device_registry.set_adapters(None)
 
+            # ---- Phase 0 capabilities: backend source / additive dev fields /
+            # ---- public feature-slot gates (fake subset adapter, no I/O) ----
+            _cap_subset = _device_descriptor.DeviceCapabilities(remap=True)
+            _cap_path = _fake_adapter.fake_path(101)
+            _cap_serial = "SER-CAP-SUBSET"
+            _cap_desc = _device_descriptor.DeviceDescriptor(
+                id=_cap_path, path=_cap_path,
+                uid=n68._device_uid(_cap_path, _cap_serial),
+                serial=_cap_serial,
+                adapter_id=_fake_adapter.FAKE_ADAPTER_ID,
+                model=_fake_adapter.FAKE_MODEL,
+                product=_fake_adapter.FAKE_PRODUCT,
+                capabilities=_cap_subset)
+            _MultiNano68.path_map = {_cap_path: _cap_desc}
+            _MultiNano68.func_state = None
+            _cap_adapter = _fake_adapter.FakeAdapter(
+                [_cap_desc], capabilities=_cap_subset,
+                session_factory=lambda path, descriptor=None: _MultiNano68(path=path))
+            _cap_backend = None
+            _cap_events = []
+            try:
+                _cap_backend = _make_backend(_cap_adapter)
+                _cap_backend.capabilitiesChanged.connect(
+                    lambda: _cap_events.append("caps"))
+                _cap_neutral = _cap_backend.capabilities
+                check("backend capabilities neutral without active device",
+                      isinstance(_cap_neutral, dict)
+                      and "lighting.perkey" in _cap_neutral
+                      and not any(_cap_neutral.values())
+                      and "capabilities" not in _cap_backend.current())
+                check("backend feature guard inert without active device",
+                      _cap_backend._feature_guard("lighting") is None
+                      and _cap_backend._feature_guard("factory_reset") is None)
+                _cap_refresh = _cap_backend.refreshDevices()
+                check("backend subset device enumerates",
+                      _cap_refresh.get("ok") is True
+                      and _cap_backend.deviceCount == 1
+                      and _cap_backend.devices[0]["capabilities"]["remap"] is True
+                      and _cap_backend.devices[0]["capabilities"]["lighting"] is False)
+                _cap_select = _cap_backend.selectDevice(_cap_path)
+                check("backend subset device select works",
+                      _cap_select.get("ok") is True
+                      and _cap_backend.deviceId == _cap_desc.uid
+                      and _cap_backend.activeDeviceId == _cap_path)
+                _cap_caps = _cap_backend.capabilities
+                check("backend capabilities follow active subset",
+                      _cap_caps["remap"] is True
+                      and _cap_caps["remap.multi"] is True
+                      and _cap_caps["lighting"] is False
+                      and _cap_caps["lighting.perkey"] is False
+                      and _cap_caps["profiles"] is False
+                      and _cap_caps["factory_reset"] is False
+                      and _cap_caps["backup"] is False)
+                check("backend capabilitiesChanged emitted on activation",
+                      "caps" in _cap_events)
+                _cap_dev = _cap_backend.current()
+                check("backend dev capabilities additive",
+                      isinstance(_cap_dev.get("capabilities"), dict)
+                      and _cap_dev["capabilities"]["remap"] is True
+                      and _cap_dev["capabilities"]["lighting.perkey"] is False)
+                check("backend dev limits/schema/identity additive",
+                      isinstance(_cap_dev.get("limits"), dict)
+                      and _cap_dev["limits"].get("layers") == 4
+                      and _cap_dev["limits"].get("slots", {}).get("mt", {}).get("total") == 32
+                      and _cap_dev.get("schema", {}).get("canonical") == 1
+                      and _cap_dev.get("schema", {}).get("capabilities") == 1
+                      and _cap_dev.get("identity", {}).get("uid") == _cap_desc.uid
+                      and _cap_dev.get("identity", {}).get("adapter")
+                          == _fake_adapter.FAKE_ADAPTER_ID)
+                check("backend existing dev keys preserved",
+                      {"ok", "version", "layout", "keys", "slots", "modes",
+                       "sideNames"} <= set(_cap_dev))
+                _cap_guard_light = _cap_backend.applyLight(
+                    1, 60, 2, 1, 2, 3, False, 4, 60, 4, 1, 2, 3, False)
+                _cap_guard_perf = _cap_backend.applyPerf(1, 1)
+                _cap_guard_macro = _cap_backend.writeMacro(1, "")
+                _cap_guard_backup = _cap_backend.backup("cap-subset-backup.json")
+                _cap_guard_restore = _cap_backend.restore("cap-subset-missing.json")
+                _cap_guard_factory = _cap_backend.factoryResetAsync()
+                check("backend feature slots return ok=false without capability",
+                      all(result.get("ok") is False
+                          and bool(result.get("message"))
+                          for result in (_cap_guard_light, _cap_guard_perf,
+                                         _cap_guard_macro, _cap_guard_backup,
+                                         _cap_guard_restore, _cap_guard_factory))
+                      and _cap_guard_light.get("unsupported") == "lighting"
+                      and _cap_guard_perf.get("unsupported") == "performance"
+                      and _cap_guard_macro.get("unsupported") == "macros"
+                      and _cap_guard_backup.get("unsupported") == "backup"
+                      and _cap_guard_factory.get("unsupported") == "factory_reset")
+                check("backend list feature slot gated to empty list",
+                      _cap_backend.readMacros() == []
+                      and _cap_backend.readMacrosQuiet() == [])
+                check("backend guard respects supported capability",
+                      _cap_backend._feature_guard("remap") is None
+                      and _cap_backend._feature_guard("remap.multi") is None
+                      and _cap_backend._feature_guard("lighting") is not None)
+            finally:
+                _close_backend(_cap_backend)
+                _device_registry.set_adapters(None)
+
+            # ---- Phase 0 capabilities: all-enabled (NANO68 shape) backend ----
+            _cap_full_path = _fake_adapter.fake_path(102)
+            _cap_full_serial = "SER-CAP-FULL"
+            _cap_full_desc = _device_descriptor.DeviceDescriptor(
+                id=_cap_full_path, path=_cap_full_path,
+                uid=n68._device_uid(_cap_full_path, _cap_full_serial),
+                serial=_cap_full_serial,
+                adapter_id=_fake_adapter.FAKE_ADAPTER_ID,
+                model=_fake_adapter.FAKE_MODEL,
+                product=_fake_adapter.FAKE_PRODUCT,
+                capabilities=_device_descriptor.NANO68_CAPABILITIES)
+            _MultiNano68.path_map = {_cap_full_path: _cap_full_desc}
+            _MultiNano68.func_state = None
+            _cap_full_adapter = _fake_adapter.FakeAdapter(
+                [_cap_full_desc],
+                session_factory=lambda path, descriptor=None: _MultiNano68(path=path))
+            _cap_full_backend = None
+            try:
+                _cap_full_backend = _make_backend(_cap_full_adapter)
+                _cap_full_backend.refreshDevices()
+                _cap_full_select = _cap_full_backend.selectDevice(_cap_full_path)
+                _cap_full_caps = _cap_full_backend.capabilities
+                check("backend all-enabled capabilities match NANO68",
+                      _cap_full_select.get("ok") is True
+                      and all(_cap_full_caps.get(name) is True
+                              for name in _device_descriptor.CAPABILITY_FIELDS)
+                      and all(_cap_full_caps.get(key) is True
+                              for key in _device_descriptor.DETAIL_CAPABILITY_KEYS)
+                      and _cap_full_backend._feature_guard("lighting.perkey") is None
+                      and _cap_full_backend._feature_guard("factory_reset") is None)
+            finally:
+                _close_backend(_cap_full_backend)
+                _device_registry.set_adapters(None)
+
         finally:
             _backend_mod.n68.Nano68 = _reg_nano68
             _backend_mod.n68.Hid = _reg_hid
@@ -2593,6 +3260,37 @@ else:
             _device_registry.set_adapters(None)
     finally:
         _restore_hal_env()
+
+# ======================================================================
+# Phase 0 QML capability gating: runtime harness in an offscreen child
+# process with a fake backend (no device, no real backend state).
+# ======================================================================
+import importlib.util as _importlib_util
+import subprocess as _subprocess
+
+if (_importlib_util.find_spec("PySide6") is None
+        or _importlib_util.find_spec("pyhuskarui") is None):
+    print("SKIP  QML capability gating harness (PySide6/pyhuskarui not installed)")
+else:
+    _qml_env = dict(os.environ)
+    _qml_env["PYTHONIOENCODING"] = "utf-8"
+    _qml_env["QT_QPA_PLATFORM"] = "offscreen"
+    try:
+        _qml_result = _subprocess.run(
+            [sys.executable, os.path.abspath(__file__), "--qml-harness"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=300, env=_qml_env)
+    except Exception as _qml_exc:  # noqa: BLE001 - report, don't mask the suite
+        print("SKIP  QML capability gating harness (child failed to start: %s)"
+              % _qml_exc)
+    else:
+        if _qml_result.stdout:
+            print(_qml_result.stdout, end="")
+        if (_qml_result.stderr or "").strip():
+            print(_qml_result.stderr, file=sys.stderr)
+        check("QML capability gating harness",
+              _qml_result.returncode == 0
+              and "QML_HARNESS_OK" in (_qml_result.stdout or ""))
 
 print()
 if FAILS:

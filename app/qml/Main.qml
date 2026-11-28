@@ -133,15 +133,86 @@ HusWindow {
     property var dev: ({ ok: false })
     property bool initialLoading: true
     property string nameDraft: ""
+    // cap：该导航项需要的 HAL 能力键（DeviceCapabilities，可带点号细分）。
+    // NANO68 全部为 true，导航与旧版完全一致；旧后端没有 dev.capabilities
+    // 时 capabilityEnabled() 也返回 true，保持“全部显示”的兼容行为。
     property var navItems: [
-        { key: "remap", label: qsTr("改键"), iconSource: HusIcon.IcoMoonKeyboard },
-        { key: "lighting", label: qsTr("灯效"), iconSource: HusIcon.BgColorsOutlined },
-        { key: "keys", label: qsTr("行程"), iconSource: HusIcon.ThunderboltOutlined },
-        { key: "advanced", label: qsTr("高级键"), iconSource: HusIcon.ExperimentOutlined },
-        { key: "macro", label: qsTr("宏"), iconSource: HusIcon.PlayCircleOutlined },
-        { key: "calibration", label: qsTr("校准"), iconSource: HusIcon.AimOutlined },
-        { key: "config", label: qsTr("配置"), iconSource: HusIcon.AppstoreOutlined }
+        { key: "remap", label: qsTr("改键"), iconSource: HusIcon.IcoMoonKeyboard, cap: "remap" },
+        { key: "lighting", label: qsTr("灯效"), iconSource: HusIcon.BgColorsOutlined, cap: "lighting" },
+        { key: "keys", label: qsTr("行程"), iconSource: HusIcon.ThunderboltOutlined, cap: "travel" },
+        { key: "advanced", label: qsTr("高级键"), iconSource: HusIcon.ExperimentOutlined, cap: "advanced" },
+        { key: "macro", label: qsTr("宏"), iconSource: HusIcon.PlayCircleOutlined, cap: "macros" },
+        { key: "calibration", label: qsTr("校准"), iconSource: HusIcon.AimOutlined, cap: "calibration" },
+        { key: "config", label: qsTr("配置"), iconSource: HusIcon.AppstoreOutlined, cap: "profiles" }
     ]
+
+    // 能力门控：caps 缺失（旧后端/未连接）时不算“不支持”，保持全部可见。
+    // 细分键缺失时回退到粗粒度能力（例如 lighting.perkey -> lighting）。
+    function capabilityEnabled(capKey) {
+        var caps = window.dev ? window.dev.capabilities : null;
+        if (!caps || typeof caps !== "object")
+            return true;
+        var value = caps[capKey];
+        if (value === undefined && typeof capKey === "string" && capKey.indexOf(".") > 0)
+            value = caps[capKey.split(".")[0]];
+        if (value === undefined)
+            return true;
+        return value === true;
+    }
+
+    // 过滤后的导航模型：只在可见项真正变化时替换数组，避免每次 dev 刷新
+    // （updated 信号）都重置 ListView；NANO68 全能力下数组内容恒等于 navItems，
+    // 因此与旧版视觉完全一致。
+    property var navItemsVisible: []
+    readonly property var visibleNavItems: navItemsVisible
+
+    function refreshVisibleNavItems() {
+        var next = [];
+        for (var i = 0; i < navItems.length; i++) {
+            if (capabilityEnabled(navItems[i].cap))
+                next.push(navItems[i]);
+        }
+        var same = next.length === navItemsVisible.length;
+        if (same) {
+            for (var j = 0; j < next.length; j++) {
+                if (next[j].key !== navItemsVisible[j].key) {
+                    same = false;
+                    break;
+                }
+            }
+        }
+        if (!same)
+            navItemsVisible = next;
+    }
+
+    Component.onCompleted: refreshVisibleNavItems()
+    onDevChanged: refreshVisibleNavItems()
+
+    function navCapability(key) {
+        for (var i = 0; i < navItems.length; i++) {
+            if (navItems[i].key === key)
+                return navItems[i].cap;
+        }
+        return "";
+    }
+
+    function firstVisibleNavKey() {
+        return visibleNavItems.length > 0 ? visibleNavItems[0].key : "config";
+    }
+
+    // 当前页不可用（切换设备后能力变少）时回退到第一个可见项；NANO68 全能力
+    // 下 capabilityEnabled 恒 true，这个函数是 no-op，视觉不变。
+    function ensureCurrentPageVisible() {
+        if (window.viewMode !== "config")
+            return;
+        if (window.capabilityEnabled(window.navCapability(window.currentKey)))
+            return;
+        var fallback = window.firstVisibleNavKey();
+        if (window.currentKey !== fallback)
+            window.currentKey = fallback;
+    }
+
+    onVisibleNavItemsChanged: Qt.callLater(function() { window.ensureCurrentPageVisible(); })
 
     function showToast(text) {
         messenger.info(text);
@@ -324,7 +395,11 @@ HusWindow {
         syncHomePolling();
         resetFocus();
     }
-    onCurrentKeyChanged: resetFocus()
+    onCurrentKeyChanged: {
+        resetFocus();
+        // 允许程序化切换 currentKey（设备能力变化/首页进入）；不可见时回退。
+        Qt.callLater(function() { window.ensureCurrentPageVisible(); });
+    }
     onLightingTabChanged: resetFocus()
     onKeysTabChanged: resetFocus()
 
@@ -523,7 +598,7 @@ HusWindow {
                         clip: true
                         spacing: 2
                         boundsBehavior: Flickable.StopAtBounds
-                        model: window.navItems
+                        model: window.visibleNavItems
                         ScrollBar.vertical: ScrollBar {}
 
                         delegate: Item {
@@ -710,7 +785,11 @@ HusWindow {
                     }
                     PerKeyPage { dev: window.dev }
                     RemapPage { dev: window.dev }
-                    KeysPage { dev: window.dev; onPerformanceRequested: window.keysTab = 1 }
+                    KeysPage {
+                        objectName: "keysPage"
+                        dev: window.dev
+                        onPerformanceRequested: window.keysTab = 1
+                    }
                     PerformancePage { dev: window.dev }
                     AdvancedPage { dev: window.dev }
                     MacroPage {
@@ -720,7 +799,10 @@ HusWindow {
                         onGuardNavigationRequested: (action) => window.requestGuardedNavigation(action)
                     }
                     CalibrationPage { dev: window.dev }
-                    ConfigPage { dev: window.dev }
+                    ConfigPage {
+                        objectName: "configPage"
+                        dev: window.dev
+                    }
                     }
                 }
                 }

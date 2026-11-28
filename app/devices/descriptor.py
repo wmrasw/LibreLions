@@ -22,13 +22,50 @@ CAPABILITY_FIELDS = (
     "factory_reset",
 )
 
+#: Fine-grained capability keys a model may report in addition to the eight
+#: coarse flags above.  They are dotted so the first segment names the coarse
+#: feature they belong to; a model that does not report a dotted key falls back
+#: to its coarse root (DeviceCapabilities.supports).
+DETAIL_CAPABILITY_KEYS = (
+    "remap.multi",
+    "lighting.perkey",
+    "lighting.side",
+    "lighting.custom_mode",
+    "travel.bulk",
+    "travel.shaft",
+    "travel.trigger",
+    "travel.deadzone",
+    "advanced.mt",
+    "advanced.dks",
+    "advanced.tgl",
+    "advanced.pair",
+    "advanced.macro_binding",
+    "macros.bind",
+    "macros.record",
+    "performance",
+    "calibration.live_monitor",
+    "calibration.begin",
+    "calibration.save",
+    "performance.bottom_optimize",
+    "backup",
+    "restore",
+)
+
 
 @dataclass(frozen=True)
 class DeviceCapabilities:
     """Feature flags a model adapter supports.
 
     The backend/QML can use these to hide unsupported features for a future
-    model without probing the device.  NANO68 exposes all of them.
+    model without probing the device.  NANO68 exposes every coarse and detail
+    capability (see NANO68_CAPABILITIES).
+
+    detail is additive on top of the eight coarse flags: it maps dotted
+    capability keys to bool.  to_dict() deliberately keeps returning only the
+    coarse flags (the stable backend/QML contract); use to_qml_dict() (flat
+    coarse + dotted keys) or supports() when a fine-grained gate is needed.  A
+    missing dotted key falls back to its coarse root, so an adapter that only
+    reports coarse flags keeps working.
     """
 
     remap: bool = False
@@ -39,28 +76,81 @@ class DeviceCapabilities:
     calibration: bool = False
     profiles: bool = False
     factory_reset: bool = False
+    #: Dotted capability keys -> bool; empty when the model only reports the
+    #: coarse flags.  Excluded from hash() (frozen dataclass) but part of
+    #: equality, so two adapters with the same flags compare equal only when
+    #: their detail maps also match.
+    detail: Mapping[str, bool] = field(default_factory=dict, hash=False)
 
     def to_dict(self) -> dict:
-        """Plain dict (JSON/QVariant friendly) of all capability flags."""
+        """Plain dict of the eight coarse flags (stable contract).
+
+        Do not add dotted keys here: existing tests and QML treat this as the
+        coarse capability set.  Use to_qml_dict() for the flat detail view.
+        """
         return {name: bool(getattr(self, name)) for name in CAPABILITY_FIELDS}
 
+    def to_qml_dict(self) -> dict:
+        """Flat QVariantMap view: coarse flags + every known dotted key.
+
+        Dotted keys are derived through supports(), so a model that only
+        declares coarse flags reports its dotted keys as supported too.  Any
+        extra detail keys a model declared are included verbatim.
+        """
+        out = self.to_dict()
+        for key in DETAIL_CAPABILITY_KEYS:
+            out[key] = self.supports(key)
+        for key, value in self.detail.items():
+            out[str(key)] = bool(value)
+        return out
+
     def supports(self, feature: str) -> bool:
-        """True when *feature* is enabled; unknown features are unsupported."""
-        return bool(getattr(self, str(feature), False))
+        """True when *feature* is enabled (coarse or dotted).
+
+        Resolution order: explicit detail entry, then the coarse root of a
+        dotted key, then a coarse field.  Unknown keys are unsupported.
+        """
+        wanted = str(feature or "").strip()
+        if not wanted:
+            return False
+        if wanted in self.detail:
+            return bool(self.detail[wanted])
+        root = wanted.split(".", 1)[0]
+        if root in CAPABILITY_FIELDS:
+            return bool(getattr(self, root))
+        return bool(getattr(self, wanted, False))
 
     @classmethod
     def all_enabled(cls) -> "DeviceCapabilities":
-        """Every capability on (used by the NANO68 adapter)."""
-        return cls(**{name: True for name in CAPABILITY_FIELDS})
+        """Every coarse and detail capability on (used by the NANO68 adapter)."""
+        return cls(
+            **{name: True for name in CAPABILITY_FIELDS},
+            detail={key: True for key in DETAIL_CAPABILITY_KEYS},
+        )
 
     @classmethod
     def from_mapping(cls, value: Any) -> "DeviceCapabilities":
-        """Build from a mapping (missing keys default to False); passthrough instances."""
+        """Build from a mapping; passthrough instances.
+
+        Missing coarse keys default to False.  detail may be supplied either
+        nested under a "detail" mapping or as flat dotted keys in the same
+        mapping (e.g. {"lighting": True, "lighting.perkey": False}).
+        """
         if isinstance(value, cls):
             return value
         if not isinstance(value, Mapping):
             return cls()
-        return cls(**{name: bool(value.get(name, False)) for name in CAPABILITY_FIELDS})
+        detail = {}
+        nested = value.get("detail")
+        if isinstance(nested, Mapping):
+            detail.update({str(key): bool(flag) for key, flag in nested.items()})
+        for key, flag in value.items():
+            if isinstance(key, str) and "." in key:
+                detail[key] = bool(flag)
+        return cls(
+            **{name: bool(value.get(name, False)) for name in CAPABILITY_FIELDS},
+            detail=detail,
+        )
 
 
 #: NANO68 supports the complete feature set of this application.

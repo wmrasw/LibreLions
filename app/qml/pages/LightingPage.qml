@@ -26,6 +26,22 @@ Item {
     property var modeOptions: []
     property var sideOptions: []
 
+    // Phase 0 能力门控：细分能力缺失时回退粗粒度能力；旧后端无 capabilities
+    // 映射时保持可见（NANO68 全能力 → 视觉完全不变）。
+    readonly property bool perkeyEnabled: featureEnabled("lighting.perkey")
+
+    function featureEnabled(capKey) {
+        var caps = root.dev ? root.dev.capabilities : null;
+        if (!caps || typeof caps !== "object")
+            return true;
+        var value = caps[capKey];
+        if (value === undefined && typeof capKey === "string" && capKey.indexOf(".") > 0)
+            value = caps[capKey.split(".")[0]];
+        if (value === undefined)
+            return true;
+        return value === true;
+    }
+
     // 未写入修改保护：dirty 由“当前表单 vs 上次从设备同步的快照”计算得出。
     property bool dirty: false
     property var deviceSnapshot: null
@@ -538,6 +554,7 @@ Item {
             HusText {
                 Layout.fillWidth: true
                 Layout.topMargin: 8
+                visible: root.perkeyEnabled
                 text: qsTr("相关设置")
                 color: HusTheme.Primary.colorTextTertiary
                 font.pixelSize: 12
@@ -546,6 +563,7 @@ Item {
             SettingsLinkCard {
                 objectName: "perkeyLink"
                 Layout.fillWidth: true
+                visible: root.perkeyEnabled
                 iconSource: HusIcon.BulbOutlined
                 label: qsTr("自定义键灯")
                 onClicked: root.perkeyRequested()

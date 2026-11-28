@@ -38,6 +38,7 @@ from contextlib import AbstractContextManager
 from typing import Optional
 
 from .descriptor import DeviceCapabilities, DeviceDescriptor
+from .features import DeviceFeatures
 
 
 class KeyboardAdapter(ABC):
@@ -108,6 +109,18 @@ class KeyboardAdapter(ABC):
         its own session type.
         """
         raise NotImplementedError
+
+    # -- feature facade (Phase 1 extension point) --------------------------
+    def features(self, path: str = "") -> DeviceFeatures | None:
+        """Feature facade for one device path, or None when not attached yet.
+
+        Phase 0 leaves this unimplemented: every adapter (including NANO68)
+        returns None and the backend keeps using its existing n68.Nano68 feature
+        slots.  Phase 1 returns a DeviceFeatures with one provider per feature
+        domain; the backend then routes feature operations through it instead of
+        probing the session directly.
+        """
+        return None
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return "<%s adapter_id=%r model=%r>" % (

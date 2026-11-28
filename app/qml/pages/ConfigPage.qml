@@ -18,6 +18,23 @@ Item {
     readonly property color factoryRedHover: "#F06A6A"
     readonly property color factoryRedActive: "#C93C42"
 
+    // Phase 0 能力门控：profiles 不可用隐藏本地配置区，factory_reset 不可用
+    // 隐藏恢复出厂区；旧后端无 capabilities 映射时全部保持可见（NANO68 不变）。
+    readonly property bool profilesEnabled: featureEnabled("profiles")
+    readonly property bool factoryResetEnabled: featureEnabled("factory_reset")
+
+    function featureEnabled(capKey) {
+        var caps = root.dev ? root.dev.capabilities : null;
+        if (!caps || typeof caps !== "object")
+            return true;
+        var value = caps[capKey];
+        if (value === undefined && typeof capKey === "string" && capKey.indexOf(".") > 0)
+            value = caps[capKey.split(".")[0]];
+        if (value === undefined)
+            return true;
+        return value === true;
+    }
+
     function reload() {
         profiles = backend.profileList();
         var active = false;
@@ -114,7 +131,9 @@ Item {
         spacing: 14
 
         RowLayout {
+            objectName: "profilesSection"
             Layout.fillWidth: true
+            visible: root.profilesEnabled
             spacing: 12
 
             ColumnLayout {
@@ -150,6 +169,7 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
+            visible: root.profilesEnabled
             spacing: 8
             HusText {
                 text: qsTr("我的配置")
@@ -171,8 +191,10 @@ Item {
         }
 
         Rectangle {
+            objectName: "profilesListCard"
             Layout.fillWidth: true
             Layout.fillHeight: true
+            visible: root.profilesEnabled
             radius: 10
             color: HusTheme.Primary.colorBgContainer
             clip: true
@@ -403,6 +425,7 @@ Item {
 
         HusText {
             Layout.fillWidth: true
+            visible: root.profilesEnabled
             text: qsTr("配置只保存在电脑本地；应用配置时会先读回当前键盘状态并做写入校验。")
             color: HusTheme.Primary.colorTextTertiary
             font.pixelSize: 11
@@ -412,6 +435,7 @@ Item {
         Rectangle {
             objectName: "factoryResetCard"
             Layout.fillWidth: true
+            visible: root.factoryResetEnabled
             implicitHeight: factoryCol.implicitHeight + 28
             radius: 8
             // 背景透明，只保留细边框。
