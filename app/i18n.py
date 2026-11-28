@@ -335,15 +335,43 @@ class I18n(QObject):
 
     @Slot(str, result="QVariantMap")
     def setLanguage(self, code: str) -> dict:
-        """保存语言选择并立即尽力安装 translator；返回状态（本版需重启完整生效）。"""
+        """Save the language selection for the next launch.
+
+        This intentionally does NOT install/retranslate the current QML scene:
+        switching language always restarts the app immediately.  Live
+        retranslation rebuilt QML models and could spuriously trigger other
+        settings callbacks (e.g. accent mode reverting to custom), and it made
+        re-selecting the already-active language do unnecessary work.
+        """
         canonical = _canonical_language(code)
         if canonical is None:
             logger.warning("忽略不支持的语言：{!r}", code)
             return {
                 "ok": False,
                 "changed": False,
+                "installed": False,
                 "restartRequired": False,
                 "message": T("不支持的语言：%s") % str(code),
+            }
+        if canonical == self._language:
+            # Same item selected again: no save, no translator churn, no restart.
+            return {
+                "ok": True,
+                "changed": False,
+                "installed": True,
+                "restartRequired": False,
+                "language": canonical,
+                "message": "",
+            }
+        available = canonical == DEFAULT_LANGUAGE or find_translation_file(canonical) is not None
+        if not available:
+            return {
+                "ok": False,
+                "changed": False,
+                "installed": False,
+                "restartRequired": False,
+                "language": canonical,
+                "message": T("语言已保存，但 %s 翻译文件加载失败，界面将保持中文。") % canonical,
             }
         try:
             save_ui_language(canonical)
@@ -352,32 +380,21 @@ class I18n(QObject):
             return {
                 "ok": False,
                 "changed": False,
+                "installed": False,
                 "restartRequired": False,
                 "message": T("保存语言设置失败：%s") % exc,
             }
-        changed = canonical != self._language
         _set_current_language(canonical)
-        if changed:
-            self._language = canonical
-            self.languageChanged.emit()
-        app = QCoreApplication.instance()
-        installed = True
-        if app is not None:
-            installed = install_translator(app, canonical, self._engine)
-        # qm 缺失时重启也仍是中文：此时提示文件问题而不是提示重启。
-        restart_required = bool(changed and installed and canonical != self._startup_language)
-        if self._restart_required != restart_required:
-            self._restart_required = restart_required
+        self._language = canonical
+        self.languageChanged.emit()
+        if not self._restart_required:
+            self._restart_required = True
             self.restartRequiredChanged.emit()
-        if not installed:
-            message = T("语言已保存，但 %s 翻译文件加载失败，界面将保持中文。") % canonical
-        else:
-            message = ""
         return {
-            "ok": bool(installed),
-            "changed": changed,
-            "installed": bool(installed),
-            "restartRequired": restart_required,
+            "ok": True,
+            "changed": True,
+            "installed": True,
+            "restartRequired": True,
             "language": canonical,
-            "message": message,
+            "message": "",
         }

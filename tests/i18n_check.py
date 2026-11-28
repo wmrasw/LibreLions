@@ -128,6 +128,29 @@ check("QML CJK literals all wrapped in qsTr", not unwrapped)
 if unwrapped:
     print("  unwrapped:", unwrapped[:10])
 
+# Same-language selection must be a true no-op; switching language must not
+# touch unrelated appearance settings (v1.110.3 regression).
+_settings_file = os.path.join(TMP, "LibreLions", "ui-settings.json")
+with open(_settings_file, encoding="utf-8") as _fh:
+    _before_same = _fh.read()
+_same_result = i18n.I18n().setLanguage("en_US")
+with open(_settings_file, encoding="utf-8") as _fh:
+    _after_same = _fh.read()
+check("same language selection is a no-op",
+      _same_result.get("changed") is False and _before_same == _after_same)
+
+with open(_settings_file, "r+", encoding="utf-8") as _fh:
+    _data = json.load(_fh)
+    _data["accentMode"] = "default"
+    _fh.seek(0)
+    _fh.truncate()
+    json.dump(_data, _fh)
+_switch_result = i18n.I18n().setLanguage("zh_CN")
+with open(_settings_file, encoding="utf-8") as _fh:
+    _after_switch = json.load(_fh)
+check("language switch preserves accent mode",
+      _switch_result.get("changed") is True and _after_switch.get("accentMode") == "default")
+
 print()
 if FAILS:
     print("%d i18n check(s) FAILED: %s" % (len(FAILS), ", ".join(FAILS)))

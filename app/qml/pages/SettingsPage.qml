@@ -23,7 +23,13 @@ Item {
         var languages = i18n.availableLanguages;
         if (index < 0 || index >= languages.length)
             return;
-        var result = i18n.setLanguage(languages[index].code);
+        var code = languages[index].code;
+        if (code === i18n.language) {
+            // 选择当前已生效语言：直接忽略，不保存、不重启、不闪加载框。
+            languageSelect.currentIndex = i18n.indexOfLanguage(i18n.language);
+            return;
+        }
+        var result = i18n.setLanguage(code);
         if (!result || result.ok !== true) {
             // 保存/装载失败：把下拉回退到实际生效的语言，并提示原因。
             languageSelect.currentIndex = i18n.indexOfLanguage(i18n.language);
