@@ -1,4 +1,4 @@
-> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.111.2 的修复状态见文末 §13。
+> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.111.3 的修复状态见文末 §13。
 
 # LibreLions 项目回顾与差距分析
 
@@ -214,7 +214,7 @@
 - 已完成官方式校准页：实时上报开关、开始/保存校准、键盘图实时按压深度（0xA0 调试帧，字段 keycode/ADC/行程/calibraCnt）；打开时按官方行为关背光，关闭时恢复。
 - 仍未处理：P0-3（GUI 可直接绑定 FN 0x08 长按恢复出厂，无确认）；P1 的 CLI 旧槽位释放、主线程 I/O、打包/CI、单实例锁等。
 
-## 13. 后续修复状态（截至 v1.111.2，2026-11-28）
+## 13. 后续修复状态（截至 v1.111.3，2026-11-28）
 
 | 原问题 | 当前状态 |
 |---|---|
@@ -225,11 +225,13 @@
 | P1 GUI 无单实例锁 | 已加 QLockFile 单实例锁；CLI/GUI/官方网页驱动并发仍靠文档约束 |
 | P1 restore 失败无自动回滚 | 已加 VID/PID 校验与失败自动回滚 pre-restore 快照 |
 | P1 qmldir 幽灵类型 | 已清理：components/qmldir 6 条 + pages/qmldir 11 条，与现有文件一致 |
-| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.111.2 |
+| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.111.3 |
+| 拔掉/选择失败被自动切到其他键盘 | 已修正（v1.111.3）：移除 `_auto_select_active`/`_select_failover_path`/`_failover_active_path`；active 被拔掉（2 次 poll，同 serial 重枚举可 rebind 除外）只清空并回首页，不自动选另一把；`_check_home_arrival`/refresh/refreshDevices 无 active 时不自动选、不读任意键盘；selectDevice 失败 previous 在则恢复、不在则清空（不切别的），QML 留主页 toast；30 项测试，总数 237 |
+| serial 不唯一时多设备身份/数据冲突 | 已处理（v1.111.3）：HID serial 只是 USB 描述符字符串（真机 2024-04-25 像批次/日期），多设备 present 同 serial 时用路径限定 effective uid `serial:<serial>#p:<sha1(path)[:8]>` 隔离卡片/名称/profile，并带 `identity_ambiguous`/`identityWarning`（每 serial warning 一次）；冲突出现/消失时 active 的 serial-only profile/名称往返迁移，历史共用目录无法拆分时保留+warning；无 serial 仍 path hash。限制：冲突身份会随出现/消失变化，历史共用数据无法拆分 |
 | 设备名/profile 目录随 USB 口变化、旧数据未迁移 | 已实现（v1.111.2）：n68 UID serial 非空 → `serial:<serial>`（换口/重枚举稳定），无 serial → `no-serial:<sha1(lower(path))[:12]>`；legacy_device_uid 仅供迁移；backend 首次识别 active 时自动迁移旧 profile 目录（`os.replace`，新目录已存在则保留新、旧不删）与 devices.json 旧 uid 名称（新已存在保留新）；每对每进程一次、重启后 no-op；失败 log 不影响连接；21 项 UID/迁移测试 → 207 PASS；真机单设备用临时 LOCALAPPDATA 副本验证（旧 uid→serial、目录迁移、二次启动不重复） |
 | 多设备共用全局产品级锁、无法并行 | 已实现（v1.111.1）：n68.py 按物理设备生成 named mutex（serial 优先；无 serial 用 path hash；名字 `Global\\LibreLions-NANO68-DeviceLock-v2-<hash>` 不泄露 path），多锁账本按名独立 handle/depth/owner；不同 key 跨线程/进程可并行、同 key 串行；Hid 开 handle/HidD 读 serial 后取锁，Nano68 重入同一把；`N68_DEVICE_LOCK_NAME` 可强制单锁，`device_lock()` 默认产品锁为 legacy/test helper；新增 18 项锁测试 → 186 PASS |
-| 单设备假设过强、无多设备首页/HAL | 部分实现（v1.111.0，实验性）：多设备首页（devices/activeDeviceId/selectDevice、DeviceCard、0/1/多台响应式 Flow）、每设备独立 profile（按 uid）、app/devices/ HAL（KeyboardAdapter discovery/identity/session + Nano68Adapter + FakeAdapter + registry）；selectDevice 失败回滚、active 拔出 failover、path 重枚举、同路径换机重 probe、断连卡 TTL；207 项测试（含 66 项 fake 多设备 + 18 项 per-device 锁 + 21 项 UID/迁移）/i18n 17/visual 39 图 PASS。**未完成**：feature facade（feature 层仍 NANO68-specific）、capabilities 驱动 QML 门控、真实第二把设备时序、同 serial 区分 |
-| 多设备热插拔/失败切换可靠性 | 已实现基础保障（v1.111.0，fake/patched 验证）：active 拔出 2 次 poll failover（无其它清空）、selectDevice 读状态失败回滚旧 active、USB path 重枚举按 serial（其次 uid）重绑定（applyPerf 回读/restore 等待跟随）、同路径换机 absent→present 清 identity 重 probe、非 active 断连卡 TTL 清理；v1.111.1 起锁按设备 serial/path 分（不同键盘可并行、同键盘串行；无 serial 重枚举会换锁），真机双设备时序未验证 |
+| 单设备假设过强、无多设备首页/HAL | 部分实现（v1.111.0，实验性）：多设备首页（devices/activeDeviceId/selectDevice、DeviceCard、0/1/多台响应式 Flow）、每设备独立 profile（按 uid）、app/devices/ HAL（KeyboardAdapter discovery/identity/session + Nano68Adapter + FakeAdapter + registry）；selectDevice 失败回滚、active 拔出 failover、path 重枚举、同路径换机重 probe、断连卡 TTL；237 项测试（含 66 项 fake 多设备 + 18 项 per-device 锁 + 21 项 UID/迁移 + 30 项选择/冲突）/i18n 17/visual 39 图 PASS。**未完成**：feature facade（feature 层仍 NANO68-specific）、capabilities 驱动 QML 门控、真实第二把设备时序、重复 serial 身份会随冲突出现/消失变化、历史共用数据无法拆分 |
+| 多设备热插拔/失败切换可靠性 | 已实现基础保障（v1.111.0，fake/patched 验证）：active 拔出 2 次 poll 后清空并回首页（v1.111.3 移除自动 failover）、selectDevice 读状态失败回滚旧 active/previous 不在则清空（v1.111.3 不切别的）、USB path 重枚举按 serial（其次 uid）重绑定、同路径换机 absent→present 清 identity 重 probe、非 active 断连卡 TTL 清理；v1.111.1 起锁按设备 serial/path 分；真机双设备时序未验证 |
 | 最小窗口下灯效页重进保留旧滚动位置 | 已修复（v1.110.4）：LightingPage.onVisibleChanged（visible=true）在 syncFromDev/清 dirty 后置 `if (pageFlick) pageFlick.contentY = 0`；无 UI/截图变化，102 + 17 检查全 PASS |
 | 选择当前语言出现加载/无谓动作 | 已修复（v1.110.3）：SettingsPage 比较 code===i18n.language 直接忽略；I18n.setLanguage 同语言返回 {changed:false}，不保存文件/不装 translator/不重启；i18n_check 新增「同语言选择是真正 no-op（文件字节不变）」 |
 | 切换语言后「默认紫」变成「自定义」 | 已修复（v1.110.3）：原 setLanguage 现场 install_translator+retranslate 触发 LSegmented 回调误存 accentMode=custom；现切换只保存 uiLanguage → 自动重启新进程加载，不现场 retranslate，配色字段保持；i18n_check 新增「切换语言保留 accentMode」（17 项 PASS）；用户当前已恢复 default |
@@ -269,5 +271,5 @@
 | P1-6 亮色模式逐页回归 | 已完成（v1.109.0）：--shots 浅色 14 页 + --shots-dark 暗色 14 页（设备选择 + 9 配置页 + 设置/关于/许可 + 键盘测试），visual_check.py 检查 39 图/14 组亮暗对（含 2 张 fake 多设备证据）PASS |
 | dump schema 校验 | 已完成（v1.82）：dump 带 `schema=1`，旧备份兼容、未来 schema 被拒绝；离线测试覆盖 |
 | 配置文件可靠性 | 已完成（v1.82）：本地配置档 JSON 原子写（临时文件 + `os.replace`）；后端用 loguru 记录写失败/回滚/清理 |
-| 测试 | 离线测试 207 项（含 66 项多设备/HAL fake + 18 项 per-device 锁 + 21 项 UID/迁移）+ i18n check 17 项，全通过（v1.109 新增 40 项 fuzz/帧边界/load_dump 12/orphan_slots 5/collect_all 5，另 3 项设备锁回归；v1.110 新增 i18n_check 15 项，v1.110.3 再加 2 项（同语言 no-op/切换保留 accentMode）→ 17 项；visual_check 37 图/14 对 PASS） |
-| 仍开放 | 多设备/HAL 实验性（无第二把真机、真机双设备时序未验证；feature 层/校准 0xA0 仍 NANO68-specific，adapter feature facade 未做；capabilities 未驱动 QML 门控；锁已按 serial/path 分设备（不同键盘可并行、同键盘串行；无 serial 重枚举会换锁；`N68_DEVICE_LOCK_NAME` 可强制单锁）；uid serial 已稳定并自动迁移旧 profile/名称（无 serial 仍按 path；升级前已换口可能反推不到旧 uid；新旧冲突旧不删不合并）；同 serial 多设备共享身份；failover 约 2 次 poll ≤5s）；普通 HID 短读写仍在主线程、backup/restore 仍同步（GUI 无入口）、官方网页驱动不参与设备锁、async 自动化覆盖仍限于 fake harness（设备锁有 3 项离线回归）、视觉检查为结构级 smoke 非 golden、i18n 只做 zh_CN/en_US 且切换语言立即重启回主页（同语言直接忽略；自动拉起失败时需手动）、n68 CLI/backend 日志/缺失许可证兜底文案仍中文、动态数量文案用 key(s)/slot(s) 简化、英文截图未入 docs、应答 cmd/addr 匹配、打包/CI（暂缓：用户明确暂不考虑发布打包） |
+| 测试 | 离线测试 237 项（含 66 项多设备/HAL fake + 18 项 per-device 锁 + 21 项 UID/迁移 + 30 项选择/冲突）+ i18n check 17 项，全通过（v1.109 新增 40 项 fuzz/帧边界/load_dump 12/orphan_slots 5/collect_all 5，另 3 项设备锁回归；v1.110 新增 i18n_check 15 项，v1.110.3 再加 2 项（同语言 no-op/切换保留 accentMode）→ 17 项；visual_check 37 图/14 对 PASS） |
+| 仍开放 | 多设备/HAL 实验性（无第二把真机、真机双设备时序未验证；feature 层/校准 0xA0 仍 NANO68-specific，adapter feature facade 未做；capabilities 未驱动 QML 门控；锁已按 serial/path 分设备（不同键盘可并行、同键盘串行；无 serial 重枚举会换锁；`N68_DEVICE_LOCK_NAME` 可强制单锁）；uid serial 已稳定并自动迁移旧 profile/名称（无 serial 仍按 path；升级前已换口可能反推不到旧 uid；新旧冲突旧不删不合并）；重复 serial 已用路径限定身份隔离（冲突出现/消失身份会变化，历史共用数据无法拆分时保留）；failover 约 2 次 poll ≤5s）；普通 HID 短读写仍在主线程、backup/restore 仍同步（GUI 无入口）、官方网页驱动不参与设备锁、async 自动化覆盖仍限于 fake harness（设备锁有 3 项离线回归）、视觉检查为结构级 smoke 非 golden、i18n 只做 zh_CN/en_US 且切换语言立即重启回主页（同语言直接忽略；自动拉起失败时需手动）、n68 CLI/backend 日志/缺失许可证兜底文案仍中文、动态数量文案用 key(s)/slot(s) 简化、英文截图未入 docs、应答 cmd/addr 匹配、打包/CI（暂缓：用户明确暂不考虑发布打包） |

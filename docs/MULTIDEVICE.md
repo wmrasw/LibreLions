@@ -1,4 +1,4 @@
-# 多键盘与硬件抽象层（实验性，v1.111.2）
+# 多键盘与硬件抽象层（实验性，v1.111.3）
 
 > 状态：**实验性**。已用单台真机 + fake/patched 多设备测试验证；没有第二把实体键盘，
 > 真机双设备并发/热插拔时序尚未验证。当前目标是先把单设备功能安全地放到多设备/HAL
@@ -58,8 +58,8 @@ connected, active, firmware, capabilities}`。
   - 成功才发布 active/updated/profilesChanged；QML 只有 `ok===true` 才进入配置页。
 - 扫描/探测：presence 定时器枚举所有适配器路径；probe 串号带缓存；扫描不拿设备锁，也不在
   busy 时 probe。
-- 热插拔：active 消失 2 次 poll 后，若有其它 present 设备则自动切到 path 排序第一台并读取；
-  无其它设备则清空 active。home arrival 会重新扫描/选择。
+- 热插拔（v1.111.3）：active 消失 2 次 poll 后清空 active 并回首页，**不自动切到其它键盘**；
+  同 serial 重枚举可 rebind，home/refresh 在无 active 时不自动选。用户点击卡片才 active。
 - USB 重枚举：`_resolve_active_path` 用 serial（其次 uid）在枚举中重新找路径；
   applyPerf 回读重试、restore 重连等待会使用新路径；读状态发现 session path 变化会重绑 active。
 - 同路径换机：路径 absent→present 时清 identity 缓存并重 probe；读状态同步 descriptor/meta/card；
@@ -71,8 +71,8 @@ connected, active, firmware, capabilities}`。
 
 - `DeviceLanding.qml` 由 `backend.devices` 驱动：0 台空状态；1 台保持 480×410 居中大卡；
   多台响应式 Flow（宽 2 列、窄 1 列，超出高度滚动）。
-- `DeviceCard.qml` 展示名称、型号、固件/序列、连接状态、active 高亮；点击非 active
-  卡先 `selectDevice(id)`，成功后 `enterRequested()`；失败 toast，不进入配置页。
+- `DeviceCard.qml` 展示名称、型号、固件/序列、连接状态、active 高亮；v1.111.3 起重复
+  serial 卡片带 `identityWarning`/`identity_ambiguous`；点击非 active 卡先 `selectDevice(id)`，成功才 `enterRequested()`；失败 toast，留主页不进入配置。
 - 配置页/profile 仍只针对 active 设备；切换设备后由 backend 的 `updated/profilesChanged`
   刷新现有页面。
 
@@ -91,12 +91,12 @@ connected, active, firmware, capabilities}`。
 
 **不建议**在没有第二套协议实现前声称“适配器即插即用全功能”。
 
-## 6. 已知限制（v1.111.2）
+## 6. 已知限制（v1.111.3）
 
 1. **按物理设备的跨进程锁**（v1.111.1）：不同键盘（serial 优先；无 serial 时不同 path hash）可并行；
    同一把键盘的两个会话仍串行。`N68_DEVICE_LOCK_NAME` 可强制所有设备映射到同一锁（测试/兼容）；无 serial 设备重枚举会换锁（锁 key 由 path 派生）。GUI 仍是单 active 门面，多键盘并发写入需应用层后续调度。
-2. **UID/迁移**（v1.111.2）：serial 设备 UID 已稳定为 `serial:<serial>` 并首次识别自动迁移旧
-   profile/名称；无 serial 仍按 `no-serial:<path hash>`（换口会变）；升级前已换过口可能反推不到旧 uid；同 serial 多把设备共享身份；旧/新目录冲突时保留新且旧不删不合并。
+2. **UID/迁移/重复 serial**（v1.111.2/3）：serial 设备 UID 稳定为 `serial:<serial>` 并首次识别自动迁移旧
+   profile/名称；多设备 present 同 serial 时用路径限定 `serial:<serial>#p:<path hash>` 隔离（冲突出现/消失身份会变、历史共用数据无法拆分时保留）；无 serial 仍按 path（换口会变）；旧/新目录冲突时保留新且旧不删不合并。
 3. **feature 层仍 NANO68-specific**（见 §5）；`_device_hid` 校准仍是 NANO68 0xA0 专用。
 4. **无第二把真机**：多设备/热插拔/路径重枚举只是 fake/patched 验证，真机双设备时序待验证。
 5. **能力位未消费**：QML 尚未按 capabilities 隐藏页面。
@@ -106,8 +106,8 @@ connected, active, firmware, capabilities}`。
 
 ## 7. 测试
 
-- `python tests/run_tests.py`：207 项离线测试（2227 行；含 HAL、fake 多设备、热插拔/failover、失败切换回滚、per-device 锁、UID/迁移、
+- `python tests/run_tests.py`：237 项离线测试（2601 行；含 HAL、fake 多设备、选择/失败回主页、duplicate serial 身份、per-device 锁、UID/迁移、
   path 重枚举、同路径换机、cache TTL、profile 按 uid 独立）。
 - `python tests/i18n_check.py`：17 项。
 - `python tests/visual_check.py`：docs 截图 39 张（37 张单设备 + 2 张多设备 fake 证据；均为 fake harness/常规截图流程，非真机双设备）。
-- 真机单设备只读：`python -m app --selftest`（0 QML warning/0 ERROR）。没有第二把键盘，禁止把 fake 结果当作真机多设备验证。规模（v1.111.2）：n68.py 3051 行；backend 4334 行（82 @Slot / 24 Signal / 10 Property）；app/devices/ 6 文件 728 行；QML 10276 行（Main 872 + 11 页面 6932 + 12 组件 2452 + qmldir 20）；tests/run_tests.py 2227 行/207 项；i18n_check 157/17。
+- 真机单设备只读：`python -m app --selftest`（0 QML warning/0 ERROR）。没有第二把键盘，禁止把 fake 结果当作真机多设备验证。规模（v1.111.3）：n68.py 3051 行；backend 4571 行（82 @Slot / 24 Signal / 10 Property）；app/devices/ 6 文件 728 行；QML 10276 行（Main 872 + 11 页面 6932 + 12 组件 2452 + qmldir 20）；tests/run_tests.py 2601 行/237 项；i18n_check 157/17。
