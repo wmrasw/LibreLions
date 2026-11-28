@@ -78,13 +78,13 @@ connected, active, firmware, capabilities}`。
 
 ## 5. 接入新键盘型号需要做什么
 
-**Phase 2 状态**（v1.115.0，必须诚实）：NANO68 9 域功能已迁入 `app/devices/features/nano68/`（约 2544 行）；CanonicalState 已完整投影（to_qml 旧扁平键集/值/顺序等价；**nested 视图仍未上 QML**，仅 provider/测试使用；limits 含 keys=68、matrixKeys=128（校准索引空间）、macroSlots=10、limits.lighting 语义数组 mainForcedFullColor[1,5]/mainNoSpeed[2,3]/sideSpectrum[1]/sideUsesSpeed[0,1,3]/sideUsesColor[0,2,3]），QML 主要 limits/catalogs 已去硬编码（MacroPage/CalibrationPage/LightingPage 分别取 macroSlots/matrixKeys/lighting）；backend 的 n68.RATE_NAMES/decode_action 迁到 catalogs.rate_name/decode_action（直接 n68 引用 34→31）；
+**Phase 2 状态**（v1.115.0，必须诚实）：NANO68 9 域功能已迁入 `app/devices/features/nano68/`（约 2544 行）；CanonicalState 已完整投影（to_qml 旧扁平键集/值/顺序等价；**nested 视图已做 LightingPage 单页试点**（backend canonicalState → LightingPage 优先读 canonical.lighting/catalogs/limits，旧/空回退扁平 dev；其余页面待迁移、flat fallback 保留）；limits 含 keys=68、matrixKeys=128（校准索引空间）、macroSlots=10、limits.lighting 语义数组 mainForcedFullColor[1,5]/mainNoSpeed[2,3]/sideSpectrum[1]/sideUsesSpeed[0,1,3]/sideUsesColor[0,2,3]），QML 主要 limits/catalogs 已去硬编码（MacroPage/CalibrationPage/LightingPage 分别取 macroSlots/matrixKeys/lighting）；backend 的 n68.RATE_NAMES/decode_action 迁到 catalogs.rate_name/decode_action（直接 n68 引用 34→31）；
 Pro/Plus 是 `NANO68_FAMILY` 实验性白名单（base 0x1064 + Pro 7 PID + Plus 0x1101，**无真机验证**，Ultra/LL 不加入）。新增并注册 `KeyboardAdapter` 后，主页可发现/选择/展示该型号并 open session，可参考 NANO68 provider 实现新协议；但第二型号全功能未完成，协议不同仍需自己实现 providers。需要继续做：
 
 1. 参考 `features/nano68/` 为新型号实现 providers（state/keymap/lighting/travel/advanced/macro/
    calibration），由 adapter.features() 返回；NANO68 与 Pro/Plus 实验性白名单已完成（v1.113/v1.114），新协议型号仍需做；
 2. `DeviceCapabilities` 已用于 QML 门控；后续把静态声明改为 provider 完整能力；
-3. CanonicalState 已完整投影（v1.115，见 api.py）；后续把 nested canonical 视图接给 QML，避免 raw func/keymap 结构泄漏到 UI；
+3. CanonicalState 已完整投影（v1.115，见 api.py）；LightingPage 已做 nested 单页试点，后续把其余页面的 nested canonical 视图接给 QML，避免 raw func/keymap 结构泄漏到 UI；
 4. uid 已 serial 优先并自动迁移（v1.111.2）；重复 serial 已路径限定（v1.111.3），仍待完善；
 5. 为该型号补 fake adapter + 离线测试，再接真机（Pro/Plus 尚无真机验证，写入前备份）；第二型号全功能未完成。
 
@@ -98,16 +98,16 @@ Pro/Plus 是 `NANO68_FAMILY` 实验性白名单（base 0x1064 + Pro 7 PID + Plus
    profile/名称；多设备 present 同 serial 时用路径限定 `serial:<serial>#p:<path hash>` 隔离（冲突出现/消失身份会变、历史共用数据无法拆分时保留）；无 serial 仍按 path（换口会变）；旧/新目录冲突时保留新且旧不删不合并。
 3. **feature 层仍 NANO68-specific**（见 §5）；`_device_hid` 校准仍是 NANO68 0xA0 专用。
 4. **无第二把真机**：多设备/热插拔/路径重枚举只是 fake/patched 验证，真机双设备时序待验证。
-5. **能力位已用于 QML 门控**：为代码/适配器静态声明而非设备上报；缺失 map 全显示、缺细分回退粗根；守卫消息已 T()/英文翻译，能力守卫只对非 NANO68 fake 子集可见。**Pro/Plus 实验性**：只白名单同厂 PID（base+Pro+Plus），协议证据来自官方 bundle、无真机验证；写入前备份；Ultra/LL 未发布不加入；QML 灯效语义数组/校准矩阵/宏槽数已由 dev.limits 数据驱动；剩余常量集中在 backend legacy 与 identity/family；nested canonical 未上 QML。
-6. **CanonicalState/QML limits（v1.115）**：canonical 完整投影（limits 含 keys=68/matrixKeys=128/macroSlots=10/lighting 语义数组）+ QML 主要 limits/catalogs 去硬编码（MacroPage/CalibrationPage/LightingPage 已数据驱动）；**nested 视图仍未上 QML**（仅 provider/测试），backend 仍有 legacy n68 接触点；像素回归 14 页最大差异 0.036%。
+5. **能力位已用于 QML 门控**：为代码/适配器静态声明而非设备上报；缺失 map 全显示、缺细分回退粗根；守卫消息已 T()/英文翻译，能力守卫只对非 NANO68 fake 子集可见。**Pro/Plus 实验性**：只白名单同厂 PID（base+Pro+Plus），协议证据来自官方 bundle、无真机验证；写入前备份；Ultra/LL 未发布不加入；QML 灯效语义数组/校准矩阵/宏槽数已由 dev.limits 数据驱动；剩余常量集中在 backend legacy 与 identity/family；nested canonical 仅 LightingPage 试点、其余页面待迁移。
+6. **CanonicalState/QML limits（v1.115）**：canonical 完整投影（limits 含 keys=68/matrixKeys=128/macroSlots=10/lighting 语义数组）+ QML 主要 limits/catalogs 去硬编码（MacroPage/CalibrationPage/LightingPage 已数据驱动）；**nested 视图仅 LightingPage 单页试点**（其余页面仍扁平 dev、flat fallback 保留），backend 仍有 legacy n68 接触点；像素回归 14 页最大差异 0.036%。
 6. **失败转移延迟**：2 次 presence poll（约 ≤5s）；切换读状态仍在主线程同步读取（沿用旧模型）。
 7. 同 serial 的多把同型号设备无法区分；无 serial 设备只能按 path 兜底。
 8. 已知断连卡按扫描次数 TTL 清理（非墙钟），频繁刷新会更快回收。
 
 ## 7. 测试
 
-- `python tests/run_tests.py`：434 项离线测试（5795 行；含 HAL、fake 多设备、选择/失败回主页、duplicate serial 身份、per-device 锁、UID/迁移、Phase 0 契约/门控、Phase 1 provider/路由/golden、
+- `python tests/run_tests.py`：434 项离线测试（5799 行；含 HAL、fake 多设备、选择/失败回主页、duplicate serial 身份、per-device 锁、UID/迁移、Phase 0 契约/门控、Phase 1 provider/路由/golden、
   path 重枚举、同路径换机、cache TTL、profile 按 uid 独立）。
 - `python tests/i18n_check.py`：17 项。
 - `python tests/visual_check.py`：docs 截图 44 张（42 张单设备/状态证据 + 2 张多设备 fake 证据；均为 fake harness/常规截图流程，非真机双设备）。
-- 真机单设备只读：`python -m app --selftest`（0 QML warning/0 ERROR）。没有第二把键盘，禁止把 fake 结果当作真机多设备验证。规模（v1.115.0）：n68.py 3156 行；backend 4421 行（89 @Slot / 25 Signal / 11 Property；直接 n68 引用 31）；app/devices/ 4265 行（features/nano68 2544、catalogs 483、api 708）；QML 11071 行（Main 956 + 11 页面 7355 + 12 组件 2740 + qmldir 20）；tests/run_tests.py 5795 行/434 项；i18n_check 157/17；TS 4439/794、QM 96387。
+- 真机单设备只读：`python -m app --selftest`（0 QML warning/0 ERROR）。没有第二把键盘，禁止把 fake 结果当作真机多设备验证。规模（v1.115.0）：n68.py 3156 行；backend 4439 行（89 @Slot / 25 Signal / 11 Property；直接 n68 引用 31）；app/devices/ 4265 行（features/nano68 2544、catalogs 483、api 708）；QML 11115 行（Main 959 + 11 页面 7396（LightingPage 703）+ 12 组件 2740 + qmldir 20）；tests/run_tests.py 5799 行/434 项；i18n_check 157/17；TS 4439/794、QM 96387。
