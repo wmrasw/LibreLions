@@ -387,7 +387,9 @@ Item {
             macroLoaded = false;
             return;
         }
-        if (!macroLoaded) loadMacros();
+        // 只加载当前可见页面；隐藏页面在进入时由 onVisibleChanged 再读，
+        // 避免首次进入配置页时为不可见的宏页额外开一次设备会话。
+        if (root.visible && !macroLoaded) loadMacros();
     }
 
 

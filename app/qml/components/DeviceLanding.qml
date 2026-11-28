@@ -224,10 +224,11 @@ Item {
                 Layout.alignment: Qt.AlignVCenter
             }
 
-            // 有设备但全部处于未连接（异常/待重连）时提供手动刷新。
+            // 多设备全部未连接时在页头提供手动刷新；单设备保持卡片下方
+            // 的原位置（见 singleDeviceColumn），避免首页入口被挪到右上角。
             HusButton {
                 objectName: "landingRefreshButton"
-                visible: root.deviceTotal > 0 && !root.anyConnected
+                visible: root.deviceTotal > 0 && !root.anyConnected && !root.singleDevice
                 text: qsTr("刷新设备")
                 sizeHint: "small"
                 onClicked: root.refreshDevices()
@@ -236,26 +237,55 @@ Item {
     }
 
     // ---------------- 单设备：居中大卡（保持旧观感） ----------------
-    DeviceCard {
-        id: singleCardView
-        objectName: "singleDeviceCard"
+    ColumnLayout {
+        id: singleDeviceColumn
+        objectName: "singleDeviceColumn"
         visible: !root.emptyState && root.singleDevice
-        width: 480
-        height: 410
         anchors.centerIn: parent
-        compact: false
-        active: false
-        showActiveBadge: false
-        imageSource: root.officialImageSource
-        displayName: root.deviceTitle(root.firstDevice)
-        modelText: root.deviceModelText(root.firstDevice)
-        firmwareText: root.deviceFirmware(root.firstDevice)
-        serialText: root.deviceSerial(root.firstDevice)
-        identityWarning: root.deviceIdentityWarning(root.firstDevice)
-        connected: root.deviceConnected(root.firstDevice)
-        interactive: root.deviceConnected(root.firstDevice) && !backend.busy && root.switchingId === ""
-        switching: root.switchingId === root.deviceId(root.firstDevice)
-        onClicked: root.activateDevice(root.firstDevice)
+        spacing: 16
+
+        DeviceCard {
+            id: singleCardView
+            objectName: "singleDeviceCard"
+            Layout.alignment: Qt.AlignHCenter
+            width: 480
+            height: 410
+            compact: false
+            active: false
+            showActiveBadge: false
+            imageSource: root.officialImageSource
+            displayName: root.deviceTitle(root.firstDevice)
+            modelText: root.deviceModelText(root.firstDevice)
+            firmwareText: root.deviceFirmware(root.firstDevice)
+            serialText: root.deviceSerial(root.firstDevice)
+            identityWarning: root.deviceIdentityWarning(root.firstDevice)
+            connected: root.deviceConnected(root.firstDevice)
+            interactive: root.deviceConnected(root.firstDevice) && !backend.busy && root.switchingId === ""
+            switching: root.switchingId === root.deviceId(root.firstDevice)
+            onClicked: root.activateDevice(root.firstDevice)
+        }
+
+        // 旧版单设备布局：断连时在卡片下方提示并刷新，而不是把按钮放到页头。
+        RowLayout {
+            id: singleRefreshRow
+            Layout.alignment: Qt.AlignHCenter
+            visible: !root.deviceConnected(root.firstDevice)
+            spacing: 8
+
+            HusText {
+                text: qsTr("未识别到设备？请点击")
+                color: HusTheme.Primary.colorTextTertiary
+                font.pixelSize: 13
+                Layout.alignment: Qt.AlignVCenter
+            }
+
+            HusButton {
+                objectName: "landingCardRefreshButton"
+                text: qsTr("刷新设备")
+                sizeHint: "small"
+                onClicked: root.refreshDevices()
+            }
+        }
     }
 
     // ---------------- 多设备：响应式两列/单列 + 滚动 ----------------

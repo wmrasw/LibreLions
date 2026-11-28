@@ -1747,7 +1747,8 @@ class Backend(QObject):
         # _apply_io is the busy-mask plumbing frame, not the user operation.
         # Without skipping it every stack walker matched apply_io and said
         # 正在应用修改… even for a pure device read.
-        skip = {'_on_io', '_action_label', '_apply_io'}
+        skip = {'_on_io', '_action_label', '_apply_io',
+                '_device_session', '_open_hal_session'}
         while frame is not None:
             if os.path.abspath(frame.f_code.co_filename) == os.path.abspath(__file__):
                 name = frame.f_code.co_name
@@ -1755,21 +1756,6 @@ class Backend(QObject):
                     return self._busy_label_for(name)
             frame = frame.f_back
         return T('正在与设备通信…')
-
-    def _read_state_quietly(self, path=None) -> dict:
-        """Read a state snapshot without the full-screen busy mask.
-
-        Used by selectDevice: the clicked card already shows its own
-        switching spinner, so a full-screen mask only flashes for a read
-        that writes nothing.  The read itself is still required to verify
-        the device and populate the config page.
-        """
-        previous = self._quiet_io
-        self._quiet_io = True
-        try:
-            return self._read_state(path)
-        finally:
-            self._quiet_io = previous
 
     def _quick_read(self) -> bool:
         """Targeted key reads should not flash the full-screen busy mask."""
@@ -2607,7 +2593,7 @@ class Backend(QObject):
             previous = self._snapshot_active_binding()
             try:
                 self._refresh_active_path()
-                self._info = self._read_state_quietly()
+                self._info = self._read_state()
                 self._mark_device_seen()
                 self.updated.emit()
                 self.profilesChanged.emit()
@@ -2628,7 +2614,7 @@ class Backend(QObject):
         previous = self._snapshot_active_binding()
         self._set_active_path(target)
         try:
-            self._info = self._read_state_quietly()
+            self._info = self._read_state()
             self._mark_device_seen()
         except Exception as exc:  # noqa: BLE001
             logger.warning("切换设备失败（{}）：{}", target, exc)
