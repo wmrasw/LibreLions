@@ -1,4 +1,4 @@
-# 多键盘与硬件抽象层（实验性，v1.114.0）
+# 多键盘与硬件抽象层（实验性，v1.115.0）
 
 > 状态：**实验性**。已用单台真机 + fake/patched 多设备测试验证；没有第二把实体键盘，
 > 真机双设备并发/热插拔时序尚未验证。当前目标是先把单设备功能安全地放到多设备/HAL
@@ -78,20 +78,19 @@ connected, active, firmware, capabilities}`。
 
 ## 5. 接入新键盘型号需要做什么
 
-**Phase 1 状态**（v1.114.0，必须诚实）：NANO68 的 9 域功能已迁入 `app/devices/features/nano68/`（约 2476 行）；v1.114.0 另按官方 bundle 证据
-把同厂的 Pro/Plus 加入 `NANO68_FAMILY` 实验性白名单（base 0x1064 + Pro 7 PID + Plus 0x1101），但**无 Pro/Plus 真机验证**，Ultra/LL 不加入。
-在 `app/devices/` 新增并注册 `KeyboardAdapter` 后，主页可发现/选择/展示该型号并 open session，可参考 NANO68 provider 实现新协议；但第二型号全功能未完成，协议不同仍需自己实现 providers。需要继续做：
+**Phase 2 状态**（v1.115.0，必须诚实）：NANO68 9 域功能已迁入 `app/devices/features/nano68/`（约 2520 行）；CanonicalState 已完整投影（to_qml 旧扁平键集/值/顺序等价，nested 视图待 QML 消费），QML 主要 limits/catalogs 已去硬编码；
+Pro/Plus 是 `NANO68_FAMILY` 实验性白名单（base 0x1064 + Pro 7 PID + Plus 0x1101，**无真机验证**，Ultra/LL 不加入）。新增并注册 `KeyboardAdapter` 后，主页可发现/选择/展示该型号并 open session，可参考 NANO68 provider 实现新协议；但第二型号全功能未完成，协议不同仍需自己实现 providers。需要继续做：
 
 1. 参考 `features/nano68/` 为新型号实现 providers（state/keymap/lighting/travel/advanced/macro/
    calibration），由 adapter.features() 返回；NANO68 与 Pro/Plus 实验性白名单已完成（v1.113/v1.114），新协议型号仍需做；
 2. `DeviceCapabilities` 已用于 QML 门控；后续把静态声明改为 provider 完整能力；
-3. 把 CanonicalState 从骨架落地（避免 raw func/keymap 结构泄漏到 UI）；
+3. CanonicalState 已完整投影（v1.115，见 api.py）；后续把 nested canonical 视图接给 QML，避免 raw func/keymap 结构泄漏到 UI；
 4. uid 已 serial 优先并自动迁移（v1.111.2）；重复 serial 已路径限定（v1.111.3），仍待完善；
 5. 为该型号补 fake adapter + 离线测试，再接真机（Pro/Plus 尚无真机验证，写入前备份）；第二型号全功能未完成。
 
 **不建议**在没有第二套协议实现前声称“适配器即插即用全功能”。
 
-## 6. 已知限制（v1.114.0）
+## 6. 已知限制（v1.115.0）
 
 1. **按物理设备的跨进程锁**（v1.111.1）：不同键盘（serial 优先；无 serial 时不同 path hash）可并行；
    同一把键盘的两个会话仍串行。`N68_DEVICE_LOCK_NAME` 可强制所有设备映射到同一锁（测试/兼容）；无 serial 设备重枚举会换锁（锁 key 由 path 派生）。GUI 仍是单 active 门面，多键盘并发写入需应用层后续调度。
@@ -99,15 +98,16 @@ connected, active, firmware, capabilities}`。
    profile/名称；多设备 present 同 serial 时用路径限定 `serial:<serial>#p:<path hash>` 隔离（冲突出现/消失身份会变、历史共用数据无法拆分时保留）；无 serial 仍按 path（换口会变）；旧/新目录冲突时保留新且旧不删不合并。
 3. **feature 层仍 NANO68-specific**（见 §5）；`_device_hid` 校准仍是 NANO68 0xA0 专用。
 4. **无第二把真机**：多设备/热插拔/路径重枚举只是 fake/patched 验证，真机双设备时序待验证。
-5. **能力位已用于 QML 门控**：为代码/适配器静态声明而非设备上报；缺失 map 全显示、缺细分回退粗根；守卫消息已 T()/英文翻译，能力守卫只对非 NANO68 fake 子集可见。**Pro/Plus 实验性**：只白名单同厂 PID（base+Pro+Plus），协议证据来自官方 bundle、无真机验证；写入前备份；Ultra/LL 未发布不加入；QML 型号硬编码仍在。
+5. **能力位已用于 QML 门控**：为代码/适配器静态声明而非设备上报；缺失 map 全显示、缺细分回退粗根；守卫消息已 T()/英文翻译，能力守卫只对非 NANO68 fake 子集可见。**Pro/Plus 实验性**：只白名单同厂 PID（base+Pro+Plus），协议证据来自官方 bundle、无真机验证；写入前备份；Ultra/LL 未发布不加入；QML 灯效语义/校准 128/宏 M1-M10 等型号常量仍在。
+6. **CanonicalState/QML limits（v1.115）**：canonical 完整投影 + QML 主要 limits/catalogs 去硬编码；但 nested 视图未被 QML 直接消费，backend 仍有 legacy n68 接触点；像素回归 14 页最大差异 0.036%。
 6. **失败转移延迟**：2 次 presence poll（约 ≤5s）；切换读状态仍在主线程同步读取（沿用旧模型）。
 7. 同 serial 的多把同型号设备无法区分；无 serial 设备只能按 path 兜底。
 8. 已知断连卡按扫描次数 TTL 清理（非墙钟），频繁刷新会更快回收。
 
 ## 7. 测试
 
-- `python tests/run_tests.py`：400 项离线测试（5290 行；含 HAL、fake 多设备、选择/失败回主页、duplicate serial 身份、per-device 锁、UID/迁移、Phase 0 契约/门控、Phase 1 provider/路由/golden、
+- `python tests/run_tests.py`：433 项离线测试（5741 行；含 HAL、fake 多设备、选择/失败回主页、duplicate serial 身份、per-device 锁、UID/迁移、Phase 0 契约/门控、Phase 1 provider/路由/golden、
   path 重枚举、同路径换机、cache TTL、profile 按 uid 独立）。
 - `python tests/i18n_check.py`：17 项。
-- `python tests/visual_check.py`：docs 截图 39 张（37 张单设备 + 2 张多设备 fake 证据；均为 fake harness/常规截图流程，非真机双设备）。
-- 真机单设备只读：`python -m app --selftest`（0 QML warning/0 ERROR）。没有第二把键盘，禁止把 fake 结果当作真机多设备验证。规模（v1.114.0）：n68.py 3138 行；backend 4340 行（85 @Slot / 25 Signal / 11 Property）；app/devices/ 4072 行（features/nano68 2476）；QML 10621 行（Main 954 + 11 页面 6994 + 12 组件 2653 + qmldir 20）；tests/run_tests.py 5290 行/400 项；i18n_check 157/17；TS 4363/780、QM 93597。
+- `python tests/visual_check.py`：docs 截图 44 张（42 张单设备/状态证据 + 2 张多设备 fake 证据；均为 fake harness/常规截图流程，非真机双设备）。
+- 真机单设备只读：`python -m app --selftest`（0 QML warning/0 ERROR）。没有第二把键盘，禁止把 fake 结果当作真机多设备验证。规模（v1.115.0）：n68.py 3156 行；backend 4421 行（89 @Slot / 25 Signal / 11 Property）；app/devices/ 4241 行（features/nano68 2520、api 708）；QML 11042 行（Main 956 + 11 页面 7326 + 12 组件 2740 + qmldir 20）；tests/run_tests.py 5741 行/433 项；i18n_check 157/17；TS 4439/794、QM 96387。
