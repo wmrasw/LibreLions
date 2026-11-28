@@ -36,6 +36,8 @@ Rectangle {
     property string imageSource: ""
     // 身份提醒（重复 HID serial 等），空串表示正常
     property string identityWarning: ""
+    // 未充分验证的型号（Pro/Plus）：左上角「实验性」角标，始终显示
+    property bool experimental: false
 
     signal clicked()
     // 断连占位卡右上角 ×；已连接设备不显示也不允许移除
@@ -228,6 +230,40 @@ Rectangle {
                     color: HusTheme.Primary.colorTextSecondary
                     font.pixelSize: card.compact ? 15 : 17
                 }
+            }
+        }
+    }
+
+    // 实验性型号角标：左上角，避免与右上角 active 角标 / × 冲突
+    Rectangle {
+        id: experimentalBadge
+        objectName: "experimentalBadge"
+        visible: card.experimental
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.topMargin: 12
+        anchors.leftMargin: 12
+        height: 22
+        width: experimentalRow.implicitWidth + 16
+        radius: 11
+        z: 2
+        color: HusTheme.isDark ? "#3b2a12" : HusTheme.Primary.colorWarningBg
+
+        RowLayout {
+            id: experimentalRow
+            anchors.centerIn: parent
+            spacing: 4
+
+            HusIconText {
+                iconSource: HusIcon.ExclamationCircleFilled
+                iconSize: 12
+                color: HusTheme.isDark ? "#ffd8a8" : HusTheme.Primary.colorWarningText
+            }
+
+            HusText {
+                text: qsTr("实验性")
+                font.pixelSize: 11
+                color: HusTheme.isDark ? "#ffd8a8" : HusTheme.Primary.colorWarningText
             }
         }
     }

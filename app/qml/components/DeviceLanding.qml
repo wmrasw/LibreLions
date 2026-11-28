@@ -49,6 +49,11 @@ Item {
     // 正在 selectDevice 的设备 id（"" = 空闲）；用于禁用点击并给该卡显示"正在切换…"。
     property string switchingId: ""
 
+    // 实验性型号提示：勾选「不再提示」后持久化，角标不受影响。
+    property string pendingExperimentalKey: ""
+    property string pendingExperimentalName: ""
+    property bool experimentalDontShow: false
+
     function deviceId(dev) {
         if (!dev)
             return "";
@@ -122,6 +127,31 @@ Item {
         return String(dev.identityWarning);
     }
 
+    function deviceExperimental(dev) {
+        return !!(dev && dev.experimental === true);
+    }
+
+    function deviceExperimentalKey(dev) {
+        if (!dev || dev.experimentalKey === undefined || dev.experimentalKey === null)
+            return "";
+        return String(dev.experimentalKey);
+    }
+
+    function requestEnter(dev) {
+        var key = root.deviceExperimentalKey(dev);
+        if (root.deviceExperimental(dev) && key !== ""
+                && (typeof backend.experimentalAcknowledged !== "function"
+                    || !backend.experimentalAcknowledged(key))) {
+            root.pendingExperimentalKey = key;
+            var model = root.deviceModelText(dev);
+            root.pendingExperimentalName = model !== "" ? model : root.deviceTitle(dev);
+            root.experimentalDontShow = false;
+            experimentalDeviceDialog.open();
+            return;
+        }
+        root.enterRequested();
+    }
+
     function connectedDeviceCount() {
         var count = 0;
         for (var i = 0; i < root.deviceTotal; i++) {
@@ -178,7 +208,7 @@ Item {
             return;
         var id = root.deviceId(dev);
         if (root.deviceActive(dev) || id === "") {
-            root.enterRequested();
+            root.requestEnter(dev);
             return;
         }
         if (typeof backend.selectDevice !== "function") {
@@ -195,7 +225,7 @@ Item {
         }
         root.switchingId = "";
         if (result && result.ok === true)
-            root.enterRequested();
+            root.requestEnter(dev);
         else if (result && result.message)
             backend.showToast(result.message);
     }
@@ -284,6 +314,7 @@ Item {
         firmwareText: root.deviceFirmware(root.firstDevice)
         serialText: root.deviceSerial(root.firstDevice)
         identityWarning: root.deviceIdentityWarning(root.firstDevice)
+        experimental: root.deviceExperimental(root.firstDevice)
         connected: root.deviceConnected(root.firstDevice)
         interactive: root.deviceConnected(root.firstDevice) && !backend.busy && root.switchingId === ""
         switching: root.switchingId === root.deviceId(root.firstDevice)
@@ -356,6 +387,7 @@ Item {
                         firmwareText: root.deviceFirmware(modelData)
                         serialText: root.deviceSerial(modelData)
                         identityWarning: root.deviceIdentityWarning(modelData)
+                        experimental: root.deviceExperimental(modelData)
                         connected: root.deviceConnected(modelData)
                         switching: root.switchingId === root.deviceId(modelData)
                         interactive: root.deviceConnected(modelData)
@@ -579,6 +611,48 @@ Item {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
             onClicked: root.settingsRequested()
+        }
+    }
+
+    // 实验性型号首次/每次进入提示；勾选「不再提示」才持久化，角标不受影响。
+    LModal {
+        id: experimentalDeviceDialog
+        objectName: "experimentalDeviceDialog"
+        modal: true
+        closable: true
+        maskClosable: true
+        tone: "warning"
+        title: qsTr("实验性设备")
+        description: qsTr("%1 尚未经过充分测试，部分功能可能无法正常工作，请知悉。")
+                     .arg(root.pendingExperimentalName !== ""
+                          ? root.pendingExperimentalName : qsTr("该设备"))
+        cancelText: qsTr("取消")
+        confirmText: qsTr("继续")
+        onConfirm: {
+            var key = root.pendingExperimentalKey;
+            if (root.experimentalDontShow && key !== ""
+                    && typeof backend.acknowledgeExperimental === "function")
+                backend.acknowledgeExperimental(key);
+            root.pendingExperimentalKey = "";
+            root.pendingExperimentalName = "";
+            close();
+            root.enterRequested();
+        }
+        onCancel: {
+            root.pendingExperimentalKey = "";
+            root.pendingExperimentalName = "";
+            close();
+        }
+
+        bodyDelegate: ColumnLayout {
+            width: 420
+
+            HusCheckBox {
+                objectName: "experimentalDontShowCheck"
+                text: qsTr("不再提示")
+                checked: root.experimentalDontShow
+                onToggled: root.experimentalDontShow = checked
+            }
         }
     }
 }

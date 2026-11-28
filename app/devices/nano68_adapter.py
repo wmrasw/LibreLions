@@ -1,4 +1,4 @@
-"""NANO68 (MADLIONS, USB 373B:1064) hardware adapter.
+"""NANO68 family (MADLIONS, USB 373B:1064 base + experimental 106B..1101) adapter.
 
 Discovery uses :func:`n68.enumerate_device_paths` (the vendor collection
 "mi_01" interface).  ``probe()`` only reads the HID serial string - it does
@@ -17,6 +17,7 @@ single-active-device facade for now.
 """
 from __future__ import annotations
 
+import re
 from contextlib import contextmanager
 
 import n68
@@ -42,16 +43,19 @@ class Nano68Adapter(KeyboardAdapter):
 
     def matches(self, vid: int, pid: int, product: str | None = None) -> bool:
         try:
-            return int(vid) == n68.VID and int(pid) == n68.PID
+            return int(vid) == n68.VID and int(pid) in n68.NANO68_FAMILY
         except (TypeError, ValueError):
             return False
 
     def handles_path(self, path: str) -> bool:
         """Cheap path-ownership check (no SetupAPI enumeration needed)."""
         text = str(path or "").lower()
-        if not text:
+        if not text or "mi_01" not in text:
             return False
-        return ("vid_%04x&pid_%04x" % (n68.VID, n68.PID)) in text and "mi_01" in text
+        match = re.search(r"vid_([0-9a-f]{4})&pid_([0-9a-f]{4})", text)
+        return bool(match
+                    and int(match.group(1), 16) == n68.VID
+                    and int(match.group(2), 16) in n68.NANO68_FAMILY)
 
     def enumerate(self) -> list:
         """All attached NANO68 interfaces as descriptors (no device session)."""
@@ -118,11 +122,12 @@ class Nano68Adapter(KeyboardAdapter):
         return n68.Hid(path=target) if target else n68.Hid()
 
     def _descriptor(self, path: str) -> DeviceDescriptor:
+        info = n68.family_info(path)
         return DeviceDescriptor(
             id=str(path),
             path=str(path),
             adapter_id=self.adapter_id,
-            model=self.model,
-            product=self.product,
+            model=str(info.get("model") or self.model),
+            product=str(info.get("product") or self.product),
             capabilities=self.capabilities,
         )

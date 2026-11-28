@@ -42,6 +42,29 @@ def save_ui_settings(values: dict) -> None:
         raise
 
 
+def load_experimental_acknowledged() -> list:
+    """Return the model keys whose experimental warning was acknowledged."""
+    value = load_ui_settings().get("experimentalAcknowledged", [])
+    if not isinstance(value, (list, tuple)):
+        return []
+    return sorted({str(item).strip() for item in value if str(item).strip()})
+
+
+def save_experimental_acknowledged(key: str, acknowledged: bool = True) -> list:
+    """Persist (or clear) one model's experimental warning acknowledgement."""
+    wanted = str(key or "").strip()
+    current = set(load_experimental_acknowledged())
+    if not wanted:
+        return sorted(current)
+    if acknowledged:
+        current.add(wanted)
+    else:
+        current.discard(wanted)
+    values = sorted(current)
+    save_ui_settings({"experimentalAcknowledged": values})
+    return values
+
+
 def load_theme_mode() -> int:
     value = load_ui_settings().get("themeMode", _DEFAULT_THEME_MODE)
     try:

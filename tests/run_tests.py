@@ -693,6 +693,13 @@ _dump_blocks = {
 }
 _dump = n68.dump_to_dict(_dump_blocks, {"version": "1.10", "build": "test"})
 check("dump schema", _dump.get("schema") == 1)
+check("dump base PID default",
+      _dump.get("device", {}).get("pid") == hex(n68.PID))
+_dump_pro = n68.dump_to_dict(
+    _dump_blocks, {"version": "1.10", "build": "test"},
+    path="x\\vid_373b&pid_106b&mi_01")
+check("dump Pro PID follows family path",
+      _dump_pro.get("device", {}).get("pid") == hex(0x106B))
 _dump_dir = tempfile.mkdtemp(prefix="librelions-dump-")
 try:
     _dump_path = os.path.join(_dump_dir, "dump.json")
@@ -2483,6 +2490,31 @@ check("HAL descriptor card keys",
       set(_desc_full.to_dict()) == {"id", "path", "uid", "adapter", "model", "product",
                                     "serial", "firmware", "connected", "active", "capabilities"}
       and _desc_full.connected and not _desc_full.active)
+_fam_base = n68.family_info("vid_373b&pid_1064&mi_01")
+_fam_pro = n68.family_info("vid_373b&pid_106b&mi_01")
+_fam_plus = n68.family_info("vid_373b&pid_1101&mi_01")
+check("NANO68 family whitelists base/Pro/Plus",
+      n68.is_family_pid("vid_373b&pid_1064&mi_01")
+      and n68.is_family_pid("vid_373b&pid_106b&mi_01")
+      and n68.is_family_pid("vid_373b&pid_1101&mi_01")
+      and not _fam_base["experimental"]
+      and _fam_pro["experimental"] and _fam_pro["experimental_key"] == "NANO68 Pro"
+      and _fam_plus["experimental"] and _fam_plus["experimental_key"] == "NANO68 Plus")
+check("NANO68 family excludes unreleased Ultra/LL",
+      not n68.is_family_pid("vid_373b&pid_11a1&mi_01")
+      and not n68.is_family_pid("vid_373b&pid_11a2&mi_01"))
+_fam_adapter = _nano68_adapter.Nano68Adapter()
+check("NANO68 adapter recognizes family PIDs",
+      _fam_adapter.handles_path("x\\vid_373b&pid_106b&mi_01")
+      and _fam_adapter.handles_path("x\\vid_373b&pid_1101&mi_01")
+      and not _fam_adapter.handles_path("x\\vid_373b&pid_11a1&mi_01")
+      and _fam_adapter.matches(0x373B, 0x106B)
+      and _fam_adapter.matches(0x373B, 0x1101)
+      and not _fam_adapter.matches(0x373B, 0x11A1))
+_fam_desc = _fam_adapter._descriptor("x\\vid_373b&pid_106b&mi_01")
+check("NANO68 adapter family descriptor model",
+      _fam_desc.model == "NANO68 Pro"
+      and _fam_desc.product == "MADLIONS NANO68 Pro")
 
 # ---- Phase 0 feature contract / capability detail ----
 _cap_empty = _device_descriptor.DeviceCapabilities()
@@ -2985,6 +3017,21 @@ else:
             check("HAL backend refreshDevices opens no sessions",
                   _hal_refresh.get("ok") is True
                   and len(_PathNano68.opened) == _hal_opened_before)
+            _pro_card = _hal_backend._card_dict("x\\vid_373b&pid_106b&mi_01")
+            _plus_card = _hal_backend._card_dict("x\\vid_373b&pid_1101&mi_01")
+            _ultra_card = _hal_backend._card_dict("x\\vid_373b&pid_11a1&mi_01")
+            check("experimental card metadata for Pro/Plus only",
+                  _pro_card.get("experimental") is True
+                  and _pro_card.get("experimentalKey") == "NANO68 Pro"
+                  and _plus_card.get("experimental") is True
+                  and _plus_card.get("experimentalKey") == "NANO68 Plus"
+                  and _ultra_card.get("experimental") is False)
+            check("experimental acknowledgement defaults off",
+                  _hal_backend.experimentalAcknowledged("NANO68 Pro") is False)
+            check("experimental acknowledgement persists per model",
+                  _hal_backend.acknowledgeExperimental("NANO68 Pro") is True
+                  and _hal_backend.experimentalAcknowledged("NANO68 Pro") is True
+                  and _hal_backend.experimentalAcknowledged("NANO68 Plus") is False)
         finally:
             if _hal_backend is not None:
                 _hal_backend._presence_timer.stop()

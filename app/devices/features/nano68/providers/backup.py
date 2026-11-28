@@ -41,7 +41,9 @@ class Nano68BackupProvider(BackupFeature):
         """Read every configurable block + info and build the dump mapping."""
         info = session.get_info() or {}
         data = n68.collect_all(session)
-        return {"info": info, "data": data, "dump": n68.dump_to_dict(data, info)}
+        path = str(getattr(getattr(session, "hid", None), "path", "") or "")
+        return {"info": info, "data": data,
+                "dump": n68.dump_to_dict(data, info, path=path)}
 
     def read_config(self, session) -> dict:
         """Alias of collect() for the restore pre-snapshot read."""

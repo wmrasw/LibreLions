@@ -9,7 +9,8 @@ iteration narrow:
   (coarse flags + additive dotted capability detail),
 * :mod:`base` - the :class:`KeyboardAdapter` interface (matcher,
   enumeration, probe, session boundary and the feature-facade hook),
-* :mod:`nano68_adapter` - the NANO68 (373B:1064) adapter used in production,
+* :mod:`nano68_adapter` - the NANO68 family (373B:1064 base + experimental
+  Pro/Plus PIDs) adapter used in production,
 * :mod:`registry` - default adapter list plus enumeration/probe helpers,
 * :mod:`fake_adapter` - in-memory adapter for offline tests/demos only
   (never registered by default),

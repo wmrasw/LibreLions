@@ -58,7 +58,12 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 import n68  # noqa: E402
-from .ui_settings import load_theme_mode, save_theme_mode  # noqa: E402
+from .ui_settings import (  # noqa: E402
+    load_experimental_acknowledged,
+    load_theme_mode,
+    save_experimental_acknowledged,
+    save_theme_mode,
+)
 from .i18n import T  # noqa: E402
 from .devices import registry as device_registry  # noqa: E402
 from .devices.descriptor import (  # noqa: E402
@@ -1008,6 +1013,8 @@ class Backend(QObject):
             # these cards cannot be told apart by serial alone.
             "identity_ambiguous": bool(meta.get("identity_ambiguous")),
             "identityWarning": str(meta.get("identityWarning") or ""),
+            "experimental": bool(n68.is_experimental(path)),
+            "experimentalKey": str(n68.experimental_key(path)),
         }
 
     def _rebuild_cards(self) -> bool:
@@ -1712,6 +1719,25 @@ class Backend(QObject):
             self.deviceSeenChanged.emit()
         return {"ok": True}
 
+    @Slot(str, result=bool)
+    def experimentalAcknowledged(self, model_key) -> bool:
+        """True when the user chose "don't warn again" for this experimental model."""
+        key = str(model_key or "").strip()
+        return bool(key and key in load_experimental_acknowledged())
+
+    @Slot(str, result=bool)
+    def acknowledgeExperimental(self, model_key) -> bool:
+        """Persist "don't warn again" for one experimental model (badge remains)."""
+        key = str(model_key or "").strip()
+        if not key:
+            return False
+        try:
+            save_experimental_acknowledged(key)
+        except OSError as exc:
+            logger.warning("保存实验性提示设置失败：{}", exc)
+            return False
+        return True
+
     @Slot(str, result="QVariantMap")
     def renameDevice(self, name) -> dict:
         if not self._device_uid:
@@ -2179,8 +2205,13 @@ class Backend(QObject):
             if meta.get("firmware"):
                 changes["firmware"] = meta["firmware"]
             if adapter is not None:
-                changes.update(adapter_id=adapter.adapter_id, model=adapter.model,
-                               product=adapter.product)
+                model, product = adapter.model, adapter.product
+                if adapter.adapter_id == "nano68" and meta_path:
+                    family = n68.family_info(meta_path)
+                    model = str(family.get("model") or model)
+                    product = str(family.get("product") or product)
+                changes.update(adapter_id=adapter.adapter_id, model=model,
+                               product=product)
                 # Keep per-device capabilities a probe may have provided
                 # instead of overwriting them with the family defaults.
                 if descriptor is None or not any(
@@ -3454,7 +3485,8 @@ class Backend(QObject):
                     if dev:
                         vid = str(dev.get("vid", "")).lower()
                         pid = str(dev.get("pid", "")).lower()
-                        if vid != hex(n68.VID).lower() or pid != hex(n68.PID).lower():
+                        family_pids = {hex(value).lower() for value in n68.NANO68_FAMILY}
+                        if vid != hex(n68.VID).lower() or pid not in family_pids:
                             raise ValueError(T("备份来自其他设备（%s:%s），拒绝写入") % (vid, pid))
                     provider = self._feature_provider("backup")
                     with self._device_session() as kb:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""n68.py - NANO68 (MADLIONS, 373B:1064) native offline driver, arbiter protocol.
+"""n68.py - NANO68 family (MADLIONS 373B:1064/106B/106D/10FF/1100/110C/113A/1143/1101) driver.
 
 Read-only by default. Writes are implemented but only run with explicit flags.
 Protocol derived from the vendor's own web driver bundle (see REPORT.md).
@@ -17,11 +17,86 @@ Reply payload is 64 bytes: [0]=0xAA, [1]=cmd echo, [2]=key echo, [3]=checksum,
 [4]=len, [5:7]=addr echo (little endian), [7]=0, [8:8+len]=data.
 """
 from __future__ import annotations
-import sys, os, json, time, argparse, hashlib, glob, shutil, threading, atexit
+import sys, os, json, time, argparse, hashlib, glob, shutil, threading, atexit, re
 import ctypes
 from ctypes import wintypes as wt
 
 VID, PID = 0x373B, 0x1064
+
+#: NANO68 family product IDs found in the official web-driver bundle.
+#: All members share the official `Fire` controller/profile implementation;
+#: only the product ID and model metadata differ.  Pro/Plus are deliberately
+#: whitelisted as experimental (no hardware verification yet); unreleased
+#: entries (NANO68 Ultra / LL) are intentionally NOT included.
+NANO68_FAMILY = {
+    0x1064: {"model": "NANO68", "product": "MADLIONS NANO68",
+             "experimental": False, "experimental_key": ""},
+    0x106B: {"model": "NANO68 Pro", "product": "MADLIONS NANO68 Pro",
+             "experimental": True, "experimental_key": "NANO68 Pro"},
+    0x106D: {"model": "NANO68 Pro", "product": "MADLIONS NANO68 Pro",
+             "experimental": True, "experimental_key": "NANO68 Pro"},
+    0x10FF: {"model": "NANO68 Pro", "product": "MADLIONS NANO68 Pro",
+             "experimental": True, "experimental_key": "NANO68 Pro"},
+    0x1100: {"model": "NANO68 Pro", "product": "MADLIONS NANO68 Pro",
+             "experimental": True, "experimental_key": "NANO68 Pro"},
+    0x110C: {"model": "NANO68 Pro", "product": "MADLIONS NANO68 Pro",
+             "experimental": True, "experimental_key": "NANO68 Pro"},
+    0x113A: {"model": "NANO68 Pro", "product": "MADLIONS NANO68 Pro",
+             "experimental": True, "experimental_key": "NANO68 Pro"},
+    0x1143: {"model": "NANO68 Pro", "product": "MADLIONS NANO68 Pro",
+             "experimental": True, "experimental_key": "NANO68 Pro"},
+    0x1101: {"model": "NANO68 Plus", "product": "MADLIONS NANO68 Plus",
+             "experimental": True, "experimental_key": "NANO68 Plus"},
+}
+FAMILY_PIDS = tuple(sorted(NANO68_FAMILY))
+
+
+def _family_pid(value=None) -> int:
+    """Resolve a PID int/hex string/HID path to the NANO68 family PID.
+
+    Unknown paths fall back to the base NANO68 PID so callers that only need
+    a display model never crash on a fake/test path.
+    """
+    if value is None or value == "":
+        return PID
+    if isinstance(value, bool):
+        return PID
+    if isinstance(value, int):
+        return value
+    text = str(value).strip().lower()
+    match = re.search(r"pid_([0-9a-f]{4})", text)
+    if match:
+        return int(match.group(1), 16)
+    try:
+        return int(text, 16) if text.startswith("0x") else int(text)
+    except (TypeError, ValueError):
+        return PID
+
+
+def family_info(value=None) -> dict:
+    """Model/product/experimental metadata for a PID or HID path."""
+    pid = _family_pid(value)
+    info = dict(NANO68_FAMILY.get(pid, NANO68_FAMILY[PID]))
+    info["pid"] = pid
+    return info
+
+
+def is_family_pid(value=None) -> bool:
+    return _family_pid(value) in NANO68_FAMILY
+
+
+def is_experimental(value=None) -> bool:
+    return bool(family_info(value).get("experimental"))
+
+
+def experimental_key(value=None) -> str:
+    return str(family_info(value).get("experimental_key") or "")
+
+
+def product_id_for_path(path: str) -> int:
+    return _family_pid(path)
+
+
 MAGIC, REPLY = 0x55, 0xAA
 REPORT_LEN = 65          # payload 64 + report id byte
 PAYLOAD_OFF = 8
@@ -154,8 +229,14 @@ def device_paths():
     "first" device deterministically.  This function only enumerates SetupAPI
     interfaces; it never opens a handle or takes the device mutex.
     """
-    hits = [p for p in _hid_paths()
-            if ("vid_%04x&pid_%04x" % (VID, PID)) in p.lower() and "mi_01" in p.lower()]
+    hits = []
+    for path in _hid_paths():
+        low = path.lower()
+        if "vid_%04x" % VID not in low or "mi_01" not in low:
+            continue
+        match = re.search(r"pid_([0-9a-f]{4})", low)
+        if match and int(match.group(1), 16) in FAMILY_PIDS:
+            hits.append(path)
     return sorted(set(hits), key=lambda value: value.lower())
 
 
@@ -220,7 +301,9 @@ def is_device_present(path=None) -> bool:
 def find_device_path():
     hits = device_paths()
     if not hits:
-        raise RuntimeError("NANO68 not found (373B:1064 collection mi_01 / usage 0x01:0x00)")
+        raise RuntimeError(
+            "NANO68 family not found (373B:1064/106B/106D/10FF/1100/110C/113A/1143/1101 "
+            "collection mi_01 / usage 0x01:0x00)")
     return hits[0]
 
 _io_observer = None
@@ -751,6 +834,8 @@ class Nano68:
         self.version = None
         self._lock_held = False
         self.device_serial = getattr(self.hid, "serial", "")
+        self.product_id = product_id_for_path(self.hid.path)
+        self.family = family_info(self.product_id)
         self.device_uid = _device_uid(self.hid.path, self.device_serial)
         self.lock_name = self._lock_name_from_hid()
 
@@ -1605,13 +1690,14 @@ def collect_all(kb):
 
 DUMP_SCHEMA = 1
 
-def dump_to_dict(data, info=None):
+def dump_to_dict(data, info=None, path=""):
+    pid = product_id_for_path(path) if path else PID
     out = {"schema": DUMP_SCHEMA,
            "func": {"raw": data["func"].hex()}, "app": data["app"].hex(),
            "travel": {"raw": data["travel"].hex()},
            "keymap_layers": [{"raw": b.hex()} for b in data["keymap_layers"]],
            "macro": data["macro"].hex(),
-           "device": {"vid": hex(VID), "pid": hex(PID)},
+           "device": {"vid": hex(VID), "pid": hex(pid)},
            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S")}
     for name, cmd, size in ALL_BLOCKS:
         out[name] = data[name].hex()
@@ -1835,7 +1921,8 @@ def cmd_dump(a):
         data = collect_all(kb)
         kb.stop()
     out = {
-        "device": {"vid": hex(VID), "pid": hex(PID), "path": kb.hid.path},
+        "device": {"vid": hex(VID), "pid": hex(product_id_for_path(kb.hid.path)),
+                   "path": kb.hid.path},
         "info": {"version": info.get("version"), "build": info.get("build"), "raw": info["raw"].hex()} if info else None,
         "base": base["raw"].hex() if base else None,
         "func": {"raw": data["func"].hex(), "parsed": parse_func(data["func"])},
