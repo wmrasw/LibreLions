@@ -108,6 +108,19 @@ Item {
         color: HusTheme.Primary.colorBgBase
     }
 
+    // 设置层是盖在主页上的不透明全屏层：背景 Rectangle 本身不参与输入，
+    // 不拦截时下面的 DeviceCard HoverHandler 仍会收到 hover，导致鼠标在
+    // 卡片位置显示手型光标。这里吞掉空白区域的 hover/click/wheel。
+    MouseArea {
+        objectName: "settingsInputBlocker"
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        cursorShape: Qt.ArrowCursor
+        onWheel: (wheel) => wheel.accepted = true
+        onPressed: (mouse) => mouse.accepted = true
+    }
+
     Shortcut {
         sequence: "Escape"
         enabled: root.visible && !licenseDialog.visible

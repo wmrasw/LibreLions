@@ -510,6 +510,8 @@ HusWindow {
             objectName: "landingView"
             anchors.fill: parent
             visible: window.viewMode === "devices"
+            // 设置/测试层打开时主页不可交互，避免底层卡片 hover 光标穿透。
+            enabled: !window.settingsOpen && !window.testOpen
             dev: window.dev
             onEnterRequested: window.enterDevice()
             onSettingsRequested: window.openSettings()
