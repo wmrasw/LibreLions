@@ -1,4 +1,4 @@
-# 多键盘与硬件抽象层（实验性，v1.111.1）
+# 多键盘与硬件抽象层（实验性，v1.111.2）
 
 > 状态：**实验性**。已用单台真机 + fake/patched 多设备测试验证；没有第二把实体键盘，
 > 真机双设备并发/热插拔时序尚未验证。当前目标是先把单设备功能安全地放到多设备/HAL
@@ -64,8 +64,8 @@ connected, active, firmware, capabilities}`。
   applyPerf 回读重试、restore 重连等待会使用新路径；读状态发现 session path 变化会重绑 active。
 - 同路径换机：路径 absent→present 时清 identity 缓存并重 probe；读状态同步 descriptor/meta/card；
   长时间不在的非 active 卡按 TTL 清理。
-- Profile/设备名：仍按真实 `_device_uid` 分目录/命名，切换 active 后自然独立；配置页现有
-  `profileList/applyProfile` 不需要额外设备参数。
+- Profile/设备名/UID：按 `_device_uid` 分目录/命名；v1.111.2 起 UID serial 优先（`serial:<serial>`，换口/重枚举稳定），无 serial 用 `no-serial:<sha1(lower(path))[:12]>`（path 依赖）；`legacy_device_uid` 旧格式仅供迁移。首次识别 active 时自动迁移旧 profile 目录（`os.replace`，新目录已存在则保留新、旧不删）与 devices.json 名称（冲突保留新），每对每进程一次、重启后 no-op、失败不影响连接；
+  配置页现有 `profileList/applyProfile` 不需要额外设备参数。
 
 ## 4. QML 多设备首页
 
@@ -91,12 +91,12 @@ connected, active, firmware, capabilities}`。
 
 **不建议**在没有第二套协议实现前声称“适配器即插即用全功能”。
 
-## 6. 已知限制（v1.111.1）
+## 6. 已知限制（v1.111.2）
 
 1. **按物理设备的跨进程锁**（v1.111.1）：不同键盘（serial 优先；无 serial 时不同 path hash）可并行；
    同一把键盘的两个会话仍串行。`N68_DEVICE_LOCK_NAME` 可强制所有设备映射到同一锁（测试/兼容）；无 serial 设备重枚举会换锁（锁 key 由 path 派生）。GUI 仍是单 active 门面，多键盘并发写入需应用层后续调度。
-2. **uid 含 path hash**（`n68._device_uid = serial:sha1(path)`）：换 USB 口后设备名/profile
-   目录可能变化；失败转移按 serial 兜底，但 profile 迁移尚未做。
+2. **UID/迁移**（v1.111.2）：serial 设备 UID 已稳定为 `serial:<serial>` 并首次识别自动迁移旧
+   profile/名称；无 serial 仍按 `no-serial:<path hash>`（换口会变）；升级前已换过口可能反推不到旧 uid；同 serial 多把设备共享身份；旧/新目录冲突时保留新且旧不删不合并。
 3. **feature 层仍 NANO68-specific**（见 §5）；`_device_hid` 校准仍是 NANO68 0xA0 专用。
 4. **无第二把真机**：多设备/热插拔/路径重枚举只是 fake/patched 验证，真机双设备时序待验证。
 5. **能力位未消费**：QML 尚未按 capabilities 隐藏页面。
@@ -106,8 +106,8 @@ connected, active, firmware, capabilities}`。
 
 ## 7. 测试
 
-- `python tests/run_tests.py`：186 项离线测试（1934 行；含 HAL、fake 多设备、热插拔/failover、失败切换回滚、per-device 锁、
+- `python tests/run_tests.py`：207 项离线测试（2227 行；含 HAL、fake 多设备、热插拔/failover、失败切换回滚、per-device 锁、UID/迁移、
   path 重枚举、同路径换机、cache TTL、profile 按 uid 独立）。
 - `python tests/i18n_check.py`：17 项。
 - `python tests/visual_check.py`：docs 截图 39 张（37 张单设备 + 2 张多设备 fake 证据；均为 fake harness/常规截图流程，非真机双设备）。
-- 真机单设备只读：`python -m app --selftest`（0 QML warning/0 ERROR）。没有第二把键盘，禁止把 fake 结果当作真机多设备验证。规模（v1.111.1）：n68.py 3035 行；backend 4250 行（82 @Slot / 24 Signal / 10 Property）；app/devices/ 6 文件 728 行；QML 10276 行（Main 872 + 11 页面 6932 + 12 组件 2452 + qmldir 20）；tests/run_tests.py 1934 行/186 项；i18n_check 157/17。
+- 真机单设备只读：`python -m app --selftest`（0 QML warning/0 ERROR）。没有第二把键盘，禁止把 fake 结果当作真机多设备验证。规模（v1.111.2）：n68.py 3051 行；backend 4334 行（82 @Slot / 24 Signal / 10 Property）；app/devices/ 6 文件 728 行；QML 10276 行（Main 872 + 11 页面 6932 + 12 组件 2452 + qmldir 20）；tests/run_tests.py 2227 行/207 项；i18n_check 157/17。

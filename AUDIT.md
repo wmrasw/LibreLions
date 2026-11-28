@@ -1,6 +1,6 @@
-# LibreLions / NANO68 项目审计（v1.111.1）
+# LibreLions / NANO68 项目审计（v1.111.2）
 
-审计日期：2026-11-25（v1.80），2026-11-28 同步到 v1.111.1
+审计日期：2026-11-25（v1.80），2026-11-28 同步到 v1.111.2
 设备：Madlions NANO68，VID:PID 373B:1064，固件 1.10（build Apr  7 2025,18:22:58）
 基线：**2026-11-27 按用户授权执行恢复出厂设置（0xEE）后已建立新基准** `backups/BASELINE-FACTORY.json`（时间戳副本 `BASELINE-FACTORY-20261127.json` / `FULL-BACKUP7-20261127-202903.json`），配置指纹 `e548b78f3bc5723765c9504beacbb196e1569dd4bc03a505f0b4bd240e1eb08f`；两次独立 dump 逐块一致，MT/TGL/DKS 孤儿槽位为 0。校准数据不在此备份内；复位后校准状态未验证（0xAA 不可读，`cal status` 需按键采样）。复位前历史基线 FULL-BACKUP6 及孤儿槽位清理记录见 HANDOFF §5。
 
@@ -18,7 +18,7 @@
 ### 1.2 证据来源
 
 - 静态审计：n68.py、app/backend.py、QML 页面、CLI 参数、测试。
-- 动态审计：python tests/run_tests.py（186 项，含 3 项兼容锁回归 + 66 项多设备/HAL fake 测试 + 18 项 per-device 锁测试）、python tests/i18n_check.py（17 项）、python tests/visual_check.py（39 图/14 组亮暗对）、python -m app --shots / --shots-dark、单真机 --selftest（0 QML warning/0 ERROR）、真实鼠标拖拽与弹窗操作。
+- 动态审计：python tests/run_tests.py（207 项，含 3 项兼容锁回归 + 66 项多设备/HAL + 18 项 per-device 锁 + 21 项 UID/迁移）、python tests/i18n_check.py（17 项）、python tests/visual_check.py（39 图/14 组亮暗对）、python -m app --shots / --shots-dark、单真机 --selftest（0 QML warning/0 ERROR）、真实鼠标拖拽与弹窗操作。
 - 设备审计：全量 dump 比对、写后回读、restore-all 回基线。
 - 功能对比：官方 bundle、Wootility / Keychron Launcher / VIA / Vial 的公开功能说明。
 
@@ -30,12 +30,12 @@
 
 | 项目 | 数值 |
 |---|---|
-| n68.py | 3035 行，Python 标准库；29 个 CLI 子命令（CMD 表 27 项）；v1.111.1 按物理设备 serial/path 的跨进程锁（多 named mutex 账本、N68_DEVICE_LOCK_NAME 可强制单锁）；v1.111 新增 uid/串号辅助 |
-| app/backend.py | 4250 行，82 个 @Slot / 24 个 Signal / 10 个 @Property；后台 QThread + _HidOpWorker；多设备门面 devices/activeDeviceId/deviceCount/selectDevice/refreshDevices；v1.111.1 注释同步 per-device 锁；用户可见文案包 T() |
+| n68.py | 3051 行，Python 标准库；29 个 CLI 子命令（CMD 表 27 项）；v1.111.1 按物理设备 serial/path 的跨进程锁；v1.111.2 serial 优先 UID（legacy_device_uid 仅供迁移） |
+| app/backend.py | 4334 行，82 个 @Slot / 24 个 Signal / 10 个 @Property；后台 QThread + _HidOpWorker；多设备门面；v1.111.1 per-device 锁；v1.111.2 UID 首次识别 + 旧 profile/名称迁移；用户可见文案包 T() |
 | app/devices/ | HAL 实验性：base 114 / descriptor 118 / nano68_adapter 97 / registry 194 / fake_adapter 173 / __init__ 32，共 728 行；KeyboardAdapter 统一 discovery/identity/session |
 | app/main.py | 323 行（入口、启动按 uiLanguage 安装 QTranslator、语言切换自动重启 handler、aboutToQuit 的 teardown_qml（先销毁 QML 引擎再 shutdown）、单实例锁、--selftest / --shots / --shots-dark；GUI 设 N68_DEVICE_LOCK_TIMEOUT=1.0） |
 | QML | 10276 行：设备选择页 + 7 个主导航页（灯效/行程含子页）+ 设置层 + 键盘测试覆盖层；11 个页面文件 6932 行 + 12 个组件 2452 行（含 DeviceCard 272、DeviceLanding 542）+ Main.qml 872 行 + qmldir 20 行；app/layout.json 447 行 |
-| 离线测试 | tests/run_tests.py 1934 行，186 项 check（含 3 项兼容锁回归 + 66 项多设备/HAL + 18 项 per-device 锁：serial 优先/path fallback/per-device 并发/递归/跨进程）；tests/i18n_check.py 157 行，17 项；tests/visual_check.py 186 行（39 图/14 组亮暗对结构检查） |
+| 离线测试 | tests/run_tests.py 2227 行，207 项 check（含 3 项兼容锁回归 + 66 项多设备/HAL + 18 项 per-device 锁 + 21 项 UID/迁移：serial 跨 path 稳定/无 serial fallback/legacy 格式/adapter probe/旧 profile 与名称迁移/冲突/失败/幂等）；tests/i18n_check.py 157 行，17 项；tests/visual_check.py 186 行（39 图/14 组亮暗对结构检查） |
 | i18n | app/i18n.py 400 行（T() + QML i18n 桥 + QTranslator + restartApplication；同语言 no-op / 切换只保存+重启不现场 retranslate）；tools/build_i18n.py 326 行；app/translations/librelions_en_US.ts 4293 行/767 条（0 unfinished）、.qm 91904 字节 |
 | GUI | PySide6 6.11+（实测 6.12）+ PyHuskarUI 0.7 |
 
@@ -109,7 +109,7 @@
 
 ## 7. 结论
 
-单机日常配置已经可用，数据写入有回读保护；v1.82 补上高级键事务化回滚、孤儿槽位工具、dump schema 与配置档原子写后，数据安全一项明显改善；v1.83 补上键盘测试页与孤儿清理 GUI 入口，ROADMAP 的 P1-3/P1-8 均已关闭；v1.84 将键盘测试页重构为本地按键事件实现（放弃 0xA0 实时上报方案，不再产生设备 I/O）；v1.85 又对测试页做固定布局/无设备可用/统计与文案细节调整；v1.86 调整测试页入口位置、重进清空、提示文案与标题排版；v1.87 修复数字键改键 token 被当作十进制键码的 bug（裸数字 0-9 → KC_0..KC_9，55→59 项离线测试）；v1.89 为灯效/宏页加入未保存修改保护（进入重置、离开拦截、保存并离开）；v1.90 将宏页进入重读改为静默读取（不闪全屏加载遮罩，显式重新读取仍显示加载）；v1.91 统一全软件弹窗外壳（LModal：tone 图标/description 副标题/按钮顺序/NoFocus，16 个弹窗迁移）；v1.92 修复「保存并离开」弹窗与忙碌遮罩重叠（LModal.closeForWork + 确认后先关闭再执行写入，10 个确认弹窗统一该模式）；v1.93 将忙碌遮罩改为 Overlay 层 Popup，覆盖整个窗口（含自绘标题栏）并拦截标题栏 QML 点击；v1.94 新增关于页「开源许可声明」窗口与 backend 只读 licenseCatalog()（离线读取仓库许可证文本，无设备 IO）；v1.95 按 LGPLv3 §4 要点补齐 Qt/PySide6 动态链接合规标注（关于页声明、许可窗口合规提示块、THIRD_PARTY_NOTICES 分发要点）；v1.96 补充 PySide6/shiboken6 三选一许可说明（LGPL-3.0/GPL-2.0/GPL-3.0，本项目选 LGPL-3.0），许可窗口附 LGPL/GPL-3.0/GPL-2.0 全文并新增 GPL-2.0.txt；v1.97 修正版权措辞为「版权归各自的著作权人所有」、精简许可列表 license 字段并给许可文本区加右键菜单（复制/全选）；v1.98 微调许可文本区选中文字与边框配色（亮色选中文字 #ffffff、暗色保持主题默认，边框恒为主题灰色）；v1.99 修复许可文本滚动后切换条目显示不全/空白（复位内部 ScrollView contentY、同文本不同条目也复位、首项从顶部展示，但真实窗口仍复现）；v1.100 改为切换条目时用 Loader 销毁并重建 HusTextArea（新实例 contentY=0、无滚动/渲染残留），彻底修复白屏；v1.101 为重建加「加载中…」占位（≥80ms）与 160ms OutCubic 淡入（代次校验丢弃旧 Timer），消除重建白闪/空白；v1.102 审计 16 个下拉框清除规则（8 保留 × / 8 clearEnabled:false）并修复 AdvancedPage 下拉绑定断开，设置页主题/配色改为 HusSegmented 分段选择器；v1.103 加 LSelect 清除命中区、去掉 DKS 区间常驻外框、宏页进入重置 M1、分段选择器改用 LSegmented 配色；v1.104 恢复 DKS 浅灰底、配色改 3 段（默认紫/跟随系统/自定义，default 模式 #722ED1）、取色器关闭后提交、主题/配色切换加「应用中…」遮罩；v1.105 修正 BusyOverlay 转圈范围（仅「应用中…」无转圈，常规设备忙碌与初始加载保留转圈）；v1.106 修复宏页最小窗口拖拽（固定命中层）、拖拽后定位插入点、清空列表只清编辑不写设备；v1.107 优化「清空列表」toast 文案（「已清空编辑列表（未写入设备），点「保存宏」后生效」），语义不变；v1.108 新增恢复出厂设置（协议 0xEE：CLI 默认 dry-run/--apply 先备份；backend factoryReset；GUI 危险操作卡 danger 二次确认）并完成一次授权真机验证，确认配置被重置；校准状态未验证（`cal status` 需按键采样）；v1.108.1 调整恢复出厂 UI（普通卡片、固定红 #E5484D、两步确认，第二弹明确校准不可从备份应用）；v1.108.2 微调卡片透明背景与小号全称按钮；v1.109.0 完成 P1 工程化：HID 长操作后台线程化（单 QThread + worker、applyPerfAsync/factoryResetAsync、operation signals）、跨进程设备锁（命名 mutex，原 P2 提前做；GUI 设 1.0s 锁超时）、离线测试 59→102（含 3 项锁回归）、亮/暗各 14 页截图 + visual_check 结构检查；v1.109.1 修正键盘底行布局（SPACE 7u、16 列无洞）与设备页空状态提示上移 24px；v1.110.0 新增 English i18n（设置页语言下拉 zh_CN/en_US、uiLanguage 持久化、Qt qsTr/QTranslator、QML 493 处 qsTr + backend 426 处 T()、TS 762 条 0 unfinished、tools/build_i18n.py、tests/i18n_check.py 15 项）；v1.110.1 修复英文 Travel/Remap 布局与语言切换自动重启（释放单实例锁 + 新进程，失败保留手动提示）；v1.110.2 修正退出/重启顺序（先销毁 QML 引擎再 shutdown backend，关闭期 QML null 警告降 DEBUG，日志不再刷 WARNING）；v1.110.3 修复同语言重复选择的无谓动作与切换语言误把「默认紫」变「自定义」（切换只保存+重启、不现场 retranslate，i18n_check 15→17）；v1.110.4 修复最小窗口下灯效页重进保留旧滚动位置（onVisibleChanged 重置 pageFlick.contentY=0）；v1.111.0 新增实验性多设备与 HAL（多设备首页/DeviceCard、每设备 profile、app/devices 适配器、failover/回滚/path 重枚举；fake/patched 验证，无第二把真机；feature 层仍 NANO68-specific）。下一阶段重点为 feature facade/capabilities、真实双设备验证与稳定 uid（P1-5 打包/CI 仍暂缓）。详细排期见 [ROADMAP.md](ROADMAP.md)。
+单机日常配置已经可用，数据写入有回读保护；v1.82 补上高级键事务化回滚、孤儿槽位工具、dump schema 与配置档原子写后，数据安全一项明显改善；v1.83 补上键盘测试页与孤儿清理 GUI 入口，ROADMAP 的 P1-3/P1-8 均已关闭；v1.84 将键盘测试页重构为本地按键事件实现（放弃 0xA0 实时上报方案，不再产生设备 I/O）；v1.85 又对测试页做固定布局/无设备可用/统计与文案细节调整；v1.86 调整测试页入口位置、重进清空、提示文案与标题排版；v1.87 修复数字键改键 token 被当作十进制键码的 bug（裸数字 0-9 → KC_0..KC_9，55→59 项离线测试）；v1.89 为灯效/宏页加入未保存修改保护（进入重置、离开拦截、保存并离开）；v1.90 将宏页进入重读改为静默读取（不闪全屏加载遮罩，显式重新读取仍显示加载）；v1.91 统一全软件弹窗外壳（LModal：tone 图标/description 副标题/按钮顺序/NoFocus，16 个弹窗迁移）；v1.92 修复「保存并离开」弹窗与忙碌遮罩重叠（LModal.closeForWork + 确认后先关闭再执行写入，10 个确认弹窗统一该模式）；v1.93 将忙碌遮罩改为 Overlay 层 Popup，覆盖整个窗口（含自绘标题栏）并拦截标题栏 QML 点击；v1.94 新增关于页「开源许可声明」窗口与 backend 只读 licenseCatalog()（离线读取仓库许可证文本，无设备 IO）；v1.95 按 LGPLv3 §4 要点补齐 Qt/PySide6 动态链接合规标注（关于页声明、许可窗口合规提示块、THIRD_PARTY_NOTICES 分发要点）；v1.96 补充 PySide6/shiboken6 三选一许可说明（LGPL-3.0/GPL-2.0/GPL-3.0，本项目选 LGPL-3.0），许可窗口附 LGPL/GPL-3.0/GPL-2.0 全文并新增 GPL-2.0.txt；v1.97 修正版权措辞为「版权归各自的著作权人所有」、精简许可列表 license 字段并给许可文本区加右键菜单（复制/全选）；v1.98 微调许可文本区选中文字与边框配色（亮色选中文字 #ffffff、暗色保持主题默认，边框恒为主题灰色）；v1.99 修复许可文本滚动后切换条目显示不全/空白（复位内部 ScrollView contentY、同文本不同条目也复位、首项从顶部展示，但真实窗口仍复现）；v1.100 改为切换条目时用 Loader 销毁并重建 HusTextArea（新实例 contentY=0、无滚动/渲染残留），彻底修复白屏；v1.101 为重建加「加载中…」占位（≥80ms）与 160ms OutCubic 淡入（代次校验丢弃旧 Timer），消除重建白闪/空白；v1.102 审计 16 个下拉框清除规则（8 保留 × / 8 clearEnabled:false）并修复 AdvancedPage 下拉绑定断开，设置页主题/配色改为 HusSegmented 分段选择器；v1.103 加 LSelect 清除命中区、去掉 DKS 区间常驻外框、宏页进入重置 M1、分段选择器改用 LSegmented 配色；v1.104 恢复 DKS 浅灰底、配色改 3 段（默认紫/跟随系统/自定义，default 模式 #722ED1）、取色器关闭后提交、主题/配色切换加「应用中…」遮罩；v1.105 修正 BusyOverlay 转圈范围（仅「应用中…」无转圈，常规设备忙碌与初始加载保留转圈）；v1.106 修复宏页最小窗口拖拽（固定命中层）、拖拽后定位插入点、清空列表只清编辑不写设备；v1.107 优化「清空列表」toast 文案（「已清空编辑列表（未写入设备），点「保存宏」后生效」），语义不变；v1.108 新增恢复出厂设置（协议 0xEE：CLI 默认 dry-run/--apply 先备份；backend factoryReset；GUI 危险操作卡 danger 二次确认）并完成一次授权真机验证，确认配置被重置；校准状态未验证（`cal status` 需按键采样）；v1.108.1 调整恢复出厂 UI（普通卡片、固定红 #E5484D、两步确认，第二弹明确校准不可从备份应用）；v1.108.2 微调卡片透明背景与小号全称按钮；v1.109.0 完成 P1 工程化：HID 长操作后台线程化（单 QThread + worker、applyPerfAsync/factoryResetAsync、operation signals）、跨进程设备锁（命名 mutex，原 P2 提前做；GUI 设 1.0s 锁超时）、离线测试 59→102（含 3 项锁回归）、亮/暗各 14 页截图 + visual_check 结构检查；v1.109.1 修正键盘底行布局（SPACE 7u、16 列无洞）与设备页空状态提示上移 24px；v1.110.0 新增 English i18n（设置页语言下拉 zh_CN/en_US、uiLanguage 持久化、Qt qsTr/QTranslator、QML 493 处 qsTr + backend 426 处 T()、TS 762 条 0 unfinished、tools/build_i18n.py、tests/i18n_check.py 15 项）；v1.110.1 修复英文 Travel/Remap 布局与语言切换自动重启（释放单实例锁 + 新进程，失败保留手动提示）；v1.110.2 修正退出/重启顺序（先销毁 QML 引擎再 shutdown backend，关闭期 QML null 警告降 DEBUG，日志不再刷 WARNING）；v1.110.3 修复同语言重复选择的无谓动作与切换语言误把「默认紫」变「自定义」（切换只保存+重启、不现场 retranslate，i18n_check 15→17）；v1.110.4 修复最小窗口下灯效页重进保留旧滚动位置（onVisibleChanged 重置 pageFlick.contentY=0）；v1.111.0 新增实验性多设备与 HAL（多设备首页/DeviceCard、每设备 profile、app/devices 适配器、failover/回滚/path 重枚举；fake/patched 验证，无第二把真机；feature 层仍 NANO68-specific）。v1.111.1 按设备 per-device 锁（serial 优先、无 serial 用 path；不同键盘并行、同键盘串行）；v1.111.2 稳定 serial UID（serial:<serial>；无 serial 用 no-serial:<path hash>）并在首次识别时自动迁移旧 profile 目录与 devices.json 名称（冲突保留新、旧不删、失败不阻塞；207 项测试）。下一阶段重点为 feature facade/capabilities 与真实双设备验证（P1-5 打包/CI 仍暂缓）。详细排期见 [ROADMAP.md](ROADMAP.md)。
 
 ## 8. v1.81 变更（2026-11-26）
 
@@ -483,3 +483,13 @@
 - 规模：n68.py 3035 行（原 2878）；tests/run_tests.py 1934 行/186 项；app/backend.py 4250 行（仅注释同步 per-device 锁）；docs/MULTIDEVICE.md 113 行；其它规模不变（QML 10276、Main 872、pages 6932、components 2452、TS 4293/767、QM 91904、docs/ui 39）。
 - 行为/限制（覆盖旧「全局产品级锁串行」说法）：锁已按 serial/path 分设备——不同键盘可并行、同键盘串行；GUI 仍是单 active 门面；无第二真机、真机双设备时序未验证；无 serial 设备重枚举会换锁；N68_DEVICE_LOCK_NAME 可强制单锁；device_lock() 默认产品锁仅 legacy/test helper；校准 0xA0 仍是 NANO68-only。
 - 186 项离线测试 + 17 项 i18n check 全通过；版本入口 1.111.1。
+
+## 47. v1.111.2 变更（2026-11-28，稳定 serial 身份与旧数据迁移）
+
+- UID 稳定化（n68.py）：serial 非空 → serial:<serial>（换 USB 口/重枚举不变）；serial 为空 → no-serial:<sha1(lower(path))[:12]>（预期 path 依赖）；保留 legacy_device_uid(path, serial) 旧格式仅供迁移；Nano68Adapter.probe 自动使用新 UID。
+- 首次识别 active 设备（backend._apply_device_identity）执行旧身份迁移：profiles 旧目录在新不存在时 os.replace 原子移动；新旧都存在时保留新、log warning、旧目录不删（安全优先）；devices.json 中旧 uid key 在新不存在时改名，冲突保留新；迁移后更新 _device_name、按需 emit profilesChanged/devicesChanged；每个 (legacy,new) 每进程一次，重启后旧目录不在即 no-op；失败捕获 log，连接继续，旧数据不丢。
+- 测试：serial 跨 path 相同、无 serial fallback、legacy 格式、adapter probe；迁移目录/内容/_active.json、名称改名、信号、profileList 新 uid、幂等/重启 no-op、新旧冲突、rename 失败不崩溃、无 serial 不迁移；总 207 PASS（原 186 全保留）。i18n 17；visual 39 不变。
+- 真机单设备：用临时 LOCALAPPDATA 副本 selftest exit0/0 QML warning；实测旧 uid 2024-04-25:f03e929a57fe → serial:2024-04-25，profile 目录 a798…→a692…，二次启动不重复迁移；真实用户目录未被脚本改动，用户下次启动应用时会自动迁移。
+- 规模：n68.py 3051 行、app/backend.py 4334 行、tests/run_tests.py 2227 行/207 项；app/main.py 323 行、docs/MULTIDEVICE.md 113 行；其它不变（QML 10276、TS 4293/767、QM 91904、docs/ui 39）。
+- 已知限制（覆盖旧「uid 含 path hash，迁移未做」）：serial 设备 UID 已稳定并首次识别自动迁移旧 profile/名称；无 serial 设备仍按 path（换口会变）；同 serial 多把设备共享身份；升级前已换过口可能反推不到旧 uid；旧/新目录冲突时旧不删不合并；device_lock() legacy 产品锁、GUI 单 active、无第二真机、feature 层仍 NANO68-specific、capabilities 未驱动 UI 保持不变。
+- 207 项离线测试 + 17 项 i18n check 全通过；版本入口 1.111.2。

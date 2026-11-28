@@ -1,6 +1,6 @@
 # LibreLions — NANO68 控制中心
 
-> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.111.1（2026-11-28）** 的架构与现状。
+> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.111.2（2026-11-28）** 的架构与现状。
 
 Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软件，包含命令行 `n68.py` 与 PySide6 + QML 图形界面 `app/`。协议由官方网页驱动逆向并实机验证，完全离线运行、不需要管理员权限。本项目为非官方工具，与 Madlions（美加狮）无关联。
 
@@ -10,8 +10,8 @@ Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软
 - **GUI**：PySide6 6.11+（Qt for Python，LGPLv3；本机实测 6.12）+ QML
 - **组件库**：PyHuskarUI 0.7（Ant Design for QML，Apache-2.0）/ HuskarUI（MIT）
 - **键盘图**：68 键 65% 物理布局（16×5 单位；底行 SPACE 7u、RAlt/@FN/RCtrl x10/11/12、方向键 x13/14/15，16 列无空洞），自绘 QML 键帽，支持 4 层切换、多选、参数小字与悬浮提示
-- **驱动核心**：`n68.py`，**3035** 行，仅 Python 标准库（ctypes Win32 HID）；CLI 29 个子命令、CMD 表 27 项、改键选项 149 个；含 Windows 命名互斥、**按物理设备（serial/path）的跨进程锁**
-- **测试**：`tests/run_tests.py` **1934** 行、**186** 项离线 check，不需要连接键盘（含多设备/HAL 66 项 + 18 项 per-device 锁，fake adapter）；`tests/i18n_check.py` 157 行、17 项 i18n 检查；`tests/visual_check.py` 186 行做 39 图/14 组亮暗对结构检查
+- **驱动核心**：`n68.py`，**3051** 行，仅 Python 标准库（ctypes Win32 HID）；CLI 29 个子命令、CMD 表 27 项、改键选项 149 个；含 Windows 命名互斥、**按物理设备（serial/path）的跨进程锁**；v1.111.2 稳定 serial UID + 旧数据迁移
+- **测试**：`tests/run_tests.py` **2227** 行、**207** 项离线 check，不需要连接键盘（含多设备/HAL 66 项 + 18 项 per-device 锁 + 21 项 UID/迁移，fake adapter）；`tests/i18n_check.py` 157 行、17 项 i18n 检查；`tests/visual_check.py` 186 行做 39 图/14 组亮暗对结构检查
 - **i18n**：Qt 标准 qsTr/QTranslator/lupdate/lrelease；`app/i18n.py`（400 行）提供 `T()`（Backend 上下文）与 QML i18n 桥（language/availableLanguages/setLanguage/restartApplication）；选当前语言直接忽略（no-op），切换语言只保存 uiLanguage 并自动重启（不现场 retranslate，避免 LSegmented 回调误存 accentMode；释放单实例锁 + QProcess.startDetached，失败保留手动提示）；`app/translations/librelions_en_US.ts`（767 条、4293 行）/`.qm`（91904 字节）；`tools/build_i18n.py` 提取/编译
 
 ## 目录结构
@@ -20,7 +20,7 @@ Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软
 nano68/
 ├─ app/                     # PySide6 + QML 图形界面（QML 共 10276 行）
 │  ├─ main.py               # 入口（323 行；启动按 uiLanguage 安装 QTranslator；语言切换自动重启 handler：释放 QLockFile + QProcess.startDetached + 退出；aboutToQuit 的 teardown_qml：先销毁 QML 引擎再 shutdown backend，关闭期 QML 警告降 DEBUG；GUI 设 N68_DEVICE_LOCK_TIMEOUT=1.0）
-│  ├─ backend.py            # QObject 桥接：QML <-> n68.py（4250 行，82 个 @Slot / 24 个 Signal / 10 个 @Property；v1.109 后台 QThread/worker、applyPerfAsync/factoryResetAsync；v1.111 devices/activeDeviceId/deviceCount/selectDevice/refreshDevices 多设备门面；v1.111.1 注释同步 per-device 锁；用户可见文案包 T()）
+│  ├─ backend.py            # QObject 桥接：QML <-> n68.py（4334 行，82 个 @Slot / 24 个 Signal / 10 个 @Property；v1.109 后台 QThread/worker；v1.111 多设备门面；v1.111.1 per-device 锁；v1.111.2 UID 首次识别 + 旧 profile/名称迁移；用户可见文案包 T()）
 │  ├─ devices/              # HAL（实验性）：base.py（KeyboardAdapter 114）/ descriptor.py（118）/ nano68_adapter.py（97）/ registry.py（194）/ fake_adapter.py（173）/ __init__.py（32），共 728 行
 │  ├─ theme_bridge.py       # 强调色桥接与持久化（v1.104 新增 default 模式 #722ED1；setAccentMode 允许 default/system/custom）
 │  ├─ ui_settings.py        # ui-settings.json 读写（themeMode/accentMode/customAccent；v1.104 起 accentMode 校验允许 default/system/custom）
@@ -31,11 +31,11 @@ nano68/
 │     ├─ Main.qml           # HusWindow（无边框标题栏）+ HusMenu 侧边栏 + 页面栈 + 设置层/键盘测试覆盖层 + 未保存拦截 + 外观应用遮罩（872 行）
 │     ├─ pages/             # 11 个页面文件，共 6932 行（7 主导航页 + 2 子页 + 设置页（836 行，语言下拉自动重启/同语言忽略）+ 键盘测试页；KeysPage 868、LightingPage 555）
 │     └─ components/        # 12 个组件文件，共 2452 行（KeyboardView、DeviceLanding 542（多设备 Flow）、DeviceCard 272（v1.111 新增）、LModal、BusyOverlay、LSelect、LSegmented、LColorPicker 等）
-├─ n68.py                   # 驱动核心 + CLI（3035 行，仅标准库；含按设备 serial/path 的跨进程锁（v1.111.1）、clean-orphans / factory-reset 等维护子命令；v1.111 新增 uid/串号辅助）
+├─ n68.py                   # 驱动核心 + CLI（3051 行，仅标准库；含按设备 serial/path 的跨进程锁（v1.111.1）、clean-orphans / factory-reset 等维护子命令；v1.111.2 serial 优先 UID（legacy_device_uid 仅供迁移））
 ├─ run_app.py / start.bat   # 图形界面启动
 ├─ install.bat              # 一次性安装依赖
 ├─ requirements.txt         # PySide6-Essentials / PyHuskarUI / loguru
-├─ tests/run_tests.py       # 离线协议与 GUI 后端测试（186 项，含 3 项兼容锁回归 + 66 项多设备/HAL + 18 项 per-device 锁）
+├─ tests/run_tests.py       # 离线协议与 GUI 后端测试（207 项，含 3 项兼容锁回归 + 66 项多设备/HAL + 18 项 per-device 锁 + 21 项 UID/迁移）
 ├─ tests/i18n_check.py      # i18n 检查（17 项：语言隔离/T()/TS 767 条/QML CJK qsTr/同语言 no-op/切换保留 accent 等）
 ├─ tests/visual_check.py    # 截图结构检查（39 图 / 14 组亮暗对，尺寸/非空白/差异）
 ├─ tools/build_i18n.py      # 翻译提取/编译工具（lupdate + Python T() / lrelease）
@@ -70,7 +70,7 @@ NANO68 键盘
 
 - 长操作（applyPerf / factoryReset）已放到单后台 QThread + worker：QML 调 applyPerfAsync/factoryResetAsync 立即返回 pending，主线程 busy 遮罩/阶段文案持续更新，operationFinished 统一收尾（成功 reload/updated，失败 toast）；普通读取/写入仍主线程同步（单次约 0.3-1s）；backup/restore 仍同步（GUI 暂无入口）。n68 observer 跨线程经 ioActivityChanged 队列信号回主线程。
 - 跨进程设备锁（v1.111.1 起按物理设备）：n68.py 用 `_device_lock_key(path, serial)` 生成 key（有 serial 用 `serial:<serial>`，USB 重枚举仍同一把；无 serial 用 `path:<sha1(lower(path))[:16]>`），`_device_lock_name_for_key` 映射到 `Global\\LibreLions-NANO68-DeviceLock-v2-<hash>`；多 named mutex 账本按锁名独立 handle/depth/owner，不同 key 可并行（跨线程/进程）、同 key 串行；默认 4s 超时抛 DeviceBusyError（含等待秒数与设备提示），崩溃 WAIT_ABANDONED 自动释放。Hid 先开 handle、HidD 读 serial（零协议）后取对应锁；Nano68.__enter__ 重入同一 per-device 锁、close 释放两层；同线程递归保留。`N68_DEVICE_LOCK_NAME` 可强制所有设备映射到同一把锁（测试/兼容）；公共 `device_lock()` 默认产品级锁仅保留为 legacy/test helper。GUI 进程设 `N68_DEVICE_LOCK_TIMEOUT=1.0`。官方网页驱动/其它 HID 工具不经过该锁，无法自动检测。
-- 多设备/HAL（v1.111，实验性）：backend 暴露 devices/activeDeviceId/deviceCount/selectDevice/refreshDevices；DeviceLanding 按 0/1/多台渲染（多台响应式 Flow 2→1 列 + 滚动，`DeviceCard.qml`），非 active 卡先 selectDevice 成功才进入配置。切 active 时 backend 重新读取该设备状态；profile 目录/设备名仍按真实 `_device_uid`（`serial:sha1(path)`）独立。`_device_session` 走 `app/devices/registry.adapter_for(path).open(path)`，HAL 统一 discovery/identity/session（matches/enumerate/probe/open/capabilities）；feature 层（remap/lighting/travel/advanced/macro/calibration）仍 NANO68-specific、capabilities 只上报未驱动 UI，**新增型号不能仅靠 adapter 获得全功能**。可靠性：selectDevice 读失败回滚旧 active；active 拔出 2 次 poll failover（无其它则清空）；USB path 重枚举用 serial（其次 uid）重绑；同路径换机 absent→present 清 identity 重 probe；非 active 断连卡按扫描 TTL 清理。
+- 多设备/HAL（v1.111，实验性）：backend 暴露 devices/activeDeviceId/deviceCount/selectDevice/refreshDevices；DeviceLanding 按 0/1/多台渲染（多台响应式 Flow 2→1 列 + 滚动，`DeviceCard.qml`），非 active 卡先 selectDevice 成功才进入配置。切 active 时 backend 重新读取该设备状态；profile 目录/设备名按 `_device_uid` 独立。**UID（v1.111.2）**：serial 非空 → `serial:<serial>`（换口/重枚举稳定）；无 serial → `no-serial:<sha1(lower(path))[:12]>`（path 依赖）；首次识别 active 时 `_apply_device_identity` 自动迁移旧格式 profile 目录（os.replace）与 devices.json 名称（冲突保留新、旧不删；失败 log 不阻塞连接；每进程每对一次，重启后 no-op）。`_device_session` 走 `app/devices/registry.adapter_for(path).open(path)`，HAL 统一 discovery/identity/session（matches/enumerate/probe/open/capabilities）；feature 层（remap/lighting/travel/advanced/macro/calibration）仍 NANO68-specific、capabilities 只上报未驱动 UI，**新增型号不能仅靠 adapter 获得全功能**。可靠性：selectDevice 读失败回滚旧 active；active 拔出 2 次 poll failover（无其它则清空）；USB path 重枚举用 serial（其次 uid）重绑；同路径换机 absent→present 清 identity 重 probe；非 active 断连卡按扫描 TTL 清理。
 - 所有写操作：读当前值 → 写入 → 回读校验 → 失败用 BottomMessage/HusMessage 提示；高级键绑定（bindMT/bindDKS/bindTGL/bindPair）失败时自动回滚旧 keymap、旧槽位与旧 travel，回滚失败则自动清理无引用的孤儿槽位。
 - backend 通过 `@Slot` 暴露设备读写、备份/还原、本地配置档、主题设置等接口；QML 只依赖 dev 快照与 `backend.*`，不直接碰 HID。
 - 离线测试直接 import `n68` 与（有 PySide6 时）backend 的纯逻辑部分，不访问设备。
@@ -107,7 +107,7 @@ python n68.py -h                  :: CLI 帮助（29 个子命令，默认 dry-r
 python -m app --selftest          :: 启动并截图到 docs/ui-main.png 后退出
 python -m app --shots             :: 浅色截图 14 页（设备选择 + 9 配置页 + 设置/关于/许可 + 键盘测试）到 docs/ui-*.png，需设备
 python -m app --shots-dark        :: 暗色截图 14 页（输出 *-dark.png），需设备
-python tests/run_tests.py         :: 186 项离线测试（无需设备，含 3 项兼容锁回归 + 66 项多设备/HAL + 18 项 per-device 锁），当前全通过
+python tests/run_tests.py         :: 207 项离线测试（无需设备，含 3 项兼容锁回归 + 66 项多设备/HAL + 18 项 per-device 锁 + 21 项 UID/迁移），当前全通过
 python tests/i18n_check.py       :: 17 项 i18n 检查（语言隔离/翻译完整性/QML qsTr 覆盖/同语言 no-op/切换保留 accent），当前全通过
 python tools/build_i18n.py        :: 提取 QML+Python 翻译并编译 .qm（--extract / --compile 可分开）
 python tests/visual_check.py      :: 39 图 / 14 组亮暗对的结构检查（尺寸/非空白/亮暗差异），当前 PASS
@@ -148,7 +148,7 @@ python n68.py clean-orphans --apply  # 写 0 清理并回读校验
 - 校准数据固件不可读取/备份，误校准只能重新校准；校准原始数据不可导出。恢复出厂设置会清空全部配置并可能清除校准数据；复位后校准状态未验证（0xAA 不可读，`cal status` 需按键采样），校准不可备份。
 - 整机恢复出厂（0xEE）提供显式入口（CLI `factory-reset` 默认 dry-run；GUI 配置页「恢复出厂」卡片两步确认；执行前自动备份），不随普通操作隐式触发；固件刷写（bootloader PID 0x202B）不提供。FN 0x08「长按恢复出厂」只是可绑定的功能键，绑定需二次确认（CLI 需 `--force`），与整机复位命令不同。
 - 无设备侧多配置档，配置档以本地文件模拟。
-- 多设备/HAL 为实验性：仅单真机 + fake/patched 验证（真机双设备时序未验证）；锁已按 serial/path 分设备（不同键盘可并行、同键盘串行），但 GUI 仍是单 active 门面；无 serial 设备重枚举会换锁；uid 含 path hash（换 USB 口可能改设备名/profile 目录，failover 按 serial 兜底、profile 迁移未做）；feature 层与校准 0xA0 仍 NANO68-only；capabilities 未驱动 UI；同 serial 多把设备无法区分；failover 约 2 次 poll（≤5s）；断连卡 TTL 按扫描次数。
+- 多设备/HAL 为实验性：仅单真机 + fake/patched 验证（真机双设备时序未验证）；锁已按 serial/path 分设备（不同键盘可并行、同键盘串行），但 GUI 仍是单 active 门面；无 serial 设备重枚举会换锁；UID 已 serial 优先并首次识别自动迁移旧 profile/名称，但无 serial 设备仍按 path（换口会变）、同 serial 多把设备共享身份、升级前已换过口可能反推不到旧 uid、旧/新目录冲突时旧不删不合并；feature 层与校准 0xA0 仍 NANO68-only；capabilities 未驱动 UI；failover 约 2 次 poll（≤5s）；断连卡 TTL 按扫描次数。
 - GUI 与 CLI 的设备级互斥只有 GUI 单实例锁 + 文档约束，仍可能与官方网页驱动/HID 工具抢占。
 - 键盘测试页只捕获窗口前台的本机按键，键盘图为固定物理布局（不依赖设备连接）：部分按键可能由硬件处理或改键后无法被正常捕获；窗口失焦/切后台时按下态会自动清空；重进页面会清空上次统计。
 - i18n 只做 zh_CN/en_US；选择当前语言直接忽略（无保存/无重启）；切换语言保存 uiLanguage 后立即自动重启（回到主页，不保留当前页；不现场 retranslate、配色字段保持；自动拉起失败时保留手动重启提示）；n68 CLI 仍为中文；backend 日志与缺失许可证兜底文案仍中文（非主 UI）；动态数量文案暂用 `key(s)`/`slot(s)` 简化；英文截图未入 docs（截图保持中文默认）。
@@ -157,7 +157,7 @@ python n68.py clean-orphans --apply  # 写 0 清理并回读校验
 
 - git 已初始化（基线提交 `5e9e50a`）；`git status` 不应包含本地材料：`archive/`（官方 bundle、探针脚本）、`backups/`（设备备份）、`captures/`（抓包）、`__pycache__/`、`*.bin`、`pre-cal-*.json`、`.cal-session.json`、可选官方产品图等（`.gitignore` 已覆盖）。
 - 确认 LICENSE / NOTICE / THIRD_PARTY_NOTICES.md / licenses/ 齐全；分发包必须携带 `LICENSE`、`licenses/`、`THIRD_PARTY_NOTICES.md`。
-- 运行 `python tests/run_tests.py`（186 项）、`python tests/i18n_check.py`（17 项）、`python tests/visual_check.py`（截图结构检查）与 `python -m app --selftest`（单真机）。
+- 运行 `python tests/run_tests.py`（207 项）、`python tests/i18n_check.py`（17 项）、`python tests/visual_check.py`（截图结构检查）与 `python -m app --selftest`（单真机）。
 - （发布暂缓）若将来二进制分发，使用 PyInstaller `--onedir`，保留可替换的 Qt/PySide6 库文件（LGPLv3 要求），不要单文件隐藏 Qt；应用内关于页/「开源许可声明」窗口需可见 LGPL-3.0 声明（版权、许可证全文、源码获取方式），不得添加限制用户修改/替换 Qt 库或反向调试这些修改的条款。
 
 ## 许可证与合规
