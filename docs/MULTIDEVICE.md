@@ -1,4 +1,4 @@
-# 多键盘与硬件抽象层（实验性，v1.112.0）
+# 多键盘与硬件抽象层（实验性，v1.113.0）
 
 > 状态：**实验性**。已用单台真机 + fake/patched 多设备测试验证；没有第二把实体键盘，
 > 真机双设备并发/热插拔时序尚未验证。当前目标是先把单设备功能安全地放到多设备/HAL
@@ -78,20 +78,20 @@ connected, active, firmware, capabilities}`。
 
 ## 5. 接入新键盘型号需要做什么
 
-**Phase 0 状态**（v1.112.0，必须诚实）：`app/devices/features/` 已有契约骨架（FeatureProvider、9 个领域 ABC 全 NotImplemented、
-DeviceFeatures、CanonicalState 骨架、KeyboardSession），`DeviceCapabilities` 已驱动 QML 门控；但 backend 的真实功能槽仍直连 n68、
-Nano68Adapter.features(path) 返回 None。所以在 `app/devices/` 新增并注册 `KeyboardAdapter` 后，主页可以发现/选择/展示该型号并 open session，但键位/灯效/行程等若协议不同仍不可用。需要继续做：
+**Phase 1 状态**（v1.113.0，必须诚实）：NANO68 的 9 域功能已迁入 `app/devices/features/nano68/`（约 2476 行，Nano68Features + providers + catalogs），
+`Nano68Adapter.features(path)` 返回真实 facade；但 backend 仍保留 legacy n68 fallback/旧 shim/路径回滚编排，`CanonicalState` 仍骨架。
+所以在 `app/devices/` 新增并注册 `KeyboardAdapter` 后，主页可以发现/选择/展示该型号并 open session，且可参考 NANO68 provider 实现新协议；但第二型号全功能未完成，若协议不同仍需自己实现 providers。需要继续做：
 
-1. Phase 1+：实现该型号的 feature providers（read_state/keymap/lighting/travel/advanced/macro/
-   calibration），把 backend 约 45 个功能槽/2400 行迁入 provider 并保留兼容行为；
-2. `DeviceCapabilities` 已用于 QML 门控（Phase 0）；后续把静态声明改为完整 provider 能力；
-3. 把 CanonicalState 从骨架落地（避免 NANO68 raw func/keymap 结构泄漏到 UI）；
+1. 参考 `features/nano68/` 为新型号实现 providers（state/keymap/lighting/travel/advanced/macro/
+   calibration），由 adapter.features() 返回；NANO68 迁移已完成（v1.113.0），新型号第二套协议仍需做；
+2. `DeviceCapabilities` 已用于 QML 门控；后续把静态声明改为 provider 完整能力；
+3. 把 CanonicalState 从骨架落地（避免 raw func/keymap 结构泄漏到 UI）；
 4. uid 已 serial 优先并自动迁移（v1.111.2）；重复 serial 已路径限定（v1.111.3），仍待完善；
 5. 为该型号补 fake adapter + 离线测试，再接真机；第二型号全功能未完成。
 
 **不建议**在没有第二套协议实现前声称“适配器即插即用全功能”。
 
-## 6. 已知限制（v1.112.0）
+## 6. 已知限制（v1.113.0）
 
 1. **按物理设备的跨进程锁**（v1.111.1）：不同键盘（serial 优先；无 serial 时不同 path hash）可并行；
    同一把键盘的两个会话仍串行。`N68_DEVICE_LOCK_NAME` 可强制所有设备映射到同一锁（测试/兼容）；无 serial 设备重枚举会换锁（锁 key 由 path 派生）。GUI 仍是单 active 门面，多键盘并发写入需应用层后续调度。
@@ -99,15 +99,15 @@ Nano68Adapter.features(path) 返回 None。所以在 `app/devices/` 新增并注
    profile/名称；多设备 present 同 serial 时用路径限定 `serial:<serial>#p:<path hash>` 隔离（冲突出现/消失身份会变、历史共用数据无法拆分时保留）；无 serial 仍按 path（换口会变）；旧/新目录冲突时保留新且旧不删不合并。
 3. **feature 层仍 NANO68-specific**（见 §5）；`_device_hid` 校准仍是 NANO68 0xA0 专用。
 4. **无第二把真机**：多设备/热插拔/路径重枚举只是 fake/patched 验证，真机双设备时序待验证。
-5. **能力位已用于 QML 门控（Phase 0）**：为代码/适配器静态声明而非设备上报；缺失 map 全显示、缺细分回退粗根；守卫消息暂英文未 i18n。
+5. **能力位已用于 QML 门控**：为代码/适配器静态声明而非设备上报；缺失 map 全显示、缺细分回退粗根；守卫消息已 T()/英文翻译，能力守卫只对非 NANO68 fake 子集可见。
 6. **失败转移延迟**：2 次 presence poll（约 ≤5s）；切换读状态仍在主线程同步读取（沿用旧模型）。
 7. 同 serial 的多把同型号设备无法区分；无 serial 设备只能按 path 兜底。
 8. 已知断连卡按扫描次数 TTL 清理（非墙钟），频繁刷新会更快回收。
 
 ## 7. 测试
 
-- `python tests/run_tests.py`：283 项离线测试（3299 行；含 HAL、fake 多设备、选择/失败回主页、duplicate serial 身份、per-device 锁、UID/迁移、Phase 0 契约/门控、
+- `python tests/run_tests.py`：384 项离线测试（5219 行；含 HAL、fake 多设备、选择/失败回主页、duplicate serial 身份、per-device 锁、UID/迁移、Phase 0 契约/门控、Phase 1 provider/路由/golden、
   path 重枚举、同路径换机、cache TTL、profile 按 uid 独立）。
 - `python tests/i18n_check.py`：17 项。
 - `python tests/visual_check.py`：docs 截图 39 张（37 张单设备 + 2 张多设备 fake 证据；均为 fake harness/常规截图流程，非真机双设备）。
-- 真机单设备只读：`python -m app --selftest`（0 QML warning/0 ERROR）。没有第二把键盘，禁止把 fake 结果当作真机多设备验证。规模（v1.112.0）：n68.py 3051 行；backend 4837 行（82 @Slot / 25 Signal / 11 Property）；app/devices/ 1520 行（含 features api 581+init 53）；QML 10418 行（Main 954 + 11 页面 6992 + 12 组件 2452 + qmldir 20）；tests/run_tests.py 3299 行/283 项；i18n_check 157/17。
+- 真机单设备只读：`python -m app --selftest`（0 QML warning/0 ERROR）。没有第二把键盘，禁止把 fake 结果当作真机多设备验证。规模（v1.113.0）：n68.py 3051 行；backend 4270 行（82 @Slot / 25 Signal / 11 Property）；app/devices/ 4064 行（features/nano68 2476）；QML 10440 行（Main 954 + 11 页面 6992 + 12 组件 2474 + qmldir 20）；tests/run_tests.py 5219 行/384 项；i18n_check 157/17。

@@ -1,4 +1,4 @@
-# LibreLions 路线图（v1.112.0，2026-11-28）
+# LibreLions 路线图（v1.113.0，2026-11-28）
 
 基于 AUDIT.md 的审计结果。原则：先保证配置不丢/不写坏，再增加功能，最后才碰固件升级。
 
@@ -64,7 +64,8 @@
 - v1.111.2 稳定 serial 身份 + 旧数据迁移：n68 UID serial 非空用 serial:<serial>（换口/重枚举稳定），无 serial 用 no-serial:<path hash>，legacy_device_uid 仅供迁移；backend 首次识别 active 时自动迁移旧 profile 目录（os.replace）与 devices.json 名称（冲突保留新、旧不删、失败不阻塞、每进程一次/重启 no-op）；新增 21 项 UID/迁移测试 → 207 PASS；真机单设备用临时 LOCALAPPDATA 副本验证迁移（旧 uid→serial，profile 目录迁移，二次启动不重复）。
 - v1.111.3 移除自动选择/自动 failover + 重复 serial 身份：active 拔出（2 次 poll，同 serial rebind 除外）只清空并回首页，不自动选；refresh/home 无 active 不自动选不读键盘；selectDevice 失败 previous 在则恢复、不在则清空（不切别的）；删除 auto-select/failover 代码；重复 serial 用路径限定 effective uid serial:<serial>#p:<path hash> 隔离 profile/名称并带 identityWarning（每 serial warning 一次），冲突出现/消失往返迁移、历史共用目录无法拆分保留；新增 30 项测试 → 237 PASS；截图按新行为重新生成。
 - v1.112.0 功能抽象 Phase 0：新增 features 契约骨架（api.py 581+init 53；FeatureProvider/9 领域 ABC 全 NotImplemented/DeviceFeatures/CanonicalState 骨架/KeyboardSession）；DeviceCapabilities detail/点号 supports/to_qml_dict（to_dict 仍 8 粗键）；backend capabilities Property + dev.capabilities/limits/schema/identity + 47 槽 _feature_guard；QML Main/Lighting/Keys/Config 按 caps 显隐（旧后端全显示）；tests 237→283（+46 契约/门控，含 QML harness）。明确未完成：真实功能仍 backend 直连 n68、Nano68Adapter.features 返回 None、CanonicalState 仅骨架、第二型号未全功能；Phase 1+ 迁移 45 槽/2400 行。
-- 283 项离线测试全通过。
+- v1.113.0 Phase 1：NANO68 9 域 provider 迁入 app/devices/features/nano68/（约 2476 行：Nano68Features + state/lighting/perkey/performance/remap/travel+shaft/advanced/macros+monitor/calibration/backup+restore+factory；catalogs 467 迁出；adapter.features 返回真实 facade，fake 支持 features/raw_hid）；backend 4837→4270（协议实现迁走，保留 busy/异步/path 重绑/回读/回滚/profile/消息编排与 legacy shim）；QML identityWarning、守卫消息 T()+英文翻译（TS 4311/770）；tests 283→384（+101 provider/路由/golden）。
+- 384 项离线测试全通过。
 
 ## P1：下一步优先做
 
@@ -77,9 +78,9 @@
 | P1-4 | HID I/O 移后台线程 | 已完成（v1.109.0）：单 QThread + _HidOpWorker 承载 applyPerf/factoryReset 长操作；applyPerfAsync/factoryResetAsync 立即返回 pending；operationStarted/Finished 回主线程收尾；fake 慢操作期间主线程心跳 40/57 次、最大间隔 <60ms，无跨线程警告；普通短读写仍在主线程 | 已完成 |
 | P1-5 | 打包与 CI | 暂缓：用户明确暂不考虑发布打包；将来发布再评估 PyInstaller onedir + CI | 暂缓 |
 | P1-6 | 亮色模式逐页回归 | 已完成（v1.109.0）：--shots 浅色 14 页 + --shots-dark 暗色 14 页（设备选择 + 9 配置页 + 设置/关于/许可 + 键盘测试），visual_check.py 检查 39 图/14 组亮暗对（尺寸/非空白/亮暗差异）PASS | 已完成 |
-| P1-7 | 文档同步 | 已完成（v1.81，v1.82/v1.83/v1.84/v1.85/v1.86/v1.87/v1.88/v1.89/v1.90/v1.91/v1.92/v1.93/v1.94/v1.95/v1.96/v1.97/v1.98/v1.99/v1.100/v1.101/v1.102/v1.103/v1.104/v1.105/v1.106/v1.107/v1.108/v1.108.1/v1.108.2/v1.109.0/v1.109.1/v1.110.0/v1.110.1/v1.110.2/v1.110.3/v1.110.4/v1.111.0/v1.111.1/v1.111.2/v1.111.3/v1.112.0 再次同步）：PROJECT/REVIEW/AUDIT/README/HANDOFF/ROADMAP 的页数、行数、版本一致 | 已完成 |
+| P1-7 | 文档同步 | 已完成（v1.81，v1.82/v1.83/v1.84/v1.85/v1.86/v1.87/v1.88/v1.89/v1.90/v1.91/v1.92/v1.93/v1.94/v1.95/v1.96/v1.97/v1.98/v1.99/v1.100/v1.101/v1.102/v1.103/v1.104/v1.105/v1.106/v1.107/v1.108/v1.108.1/v1.108.2/v1.109.0/v1.109.1/v1.110.0/v1.110.1/v1.110.2/v1.110.3/v1.110.4/v1.111.0/v1.111.1/v1.111.2/v1.111.3/v1.112.0/v1.113.0 再次同步）：PROJECT/REVIEW/AUDIT/README/HANDOFF/ROADMAP 的页数、行数、版本一致 | 已完成 |
 | P1-8 | 高级键写入事务化 + 孤儿槽位清理 | 已完成（v1.82 后端 + v1.83 GUI）：失败自动回滚、孤儿槽位检测/清理、高级键页检测 warning +「清理」按钮；离线测试覆盖 | 已完成 |
-| P1-9 | 多设备/HAL 后续 | 实验版已完成（v1.111.0：多设备首页/独立 profile/HAL discovery-identity-session/failover/回滚/fake 测试；v1.111.1：按设备 serial/path 的 per-device 锁）。Phase 0 已完成（v1.112.0：features 契约骨架/capabilities/QML 门控）。下一步 Phase 1+：把约 45 个功能槽/约 2400 行从 backend 迁入 providers（NANO68 provider 先行），Nano68Adapter.features(path) 提供实例、CanonicalState 落地；随后第二型号全功能、真实第二把设备双设备时序验证。重复 serial 已由 v1.111.3 用路径限定身份隔离（冲突身份会随出现/消失变化、历史共用数据无法拆分）。 | 部分完成 |
+| P1-9 | 多设备/HAL 后续 | 实验版已完成（v1.111.0：多设备首页/独立 profile/HAL discovery-identity-session/failover/回滚/fake 测试；v1.111.1：按设备 serial/path 的 per-device 锁）。Phase 0 已完成（v1.112.0），Phase 1 已完成（v1.113.0：NANO68 9 域 provider/约 2476 行迁入，backend 只编排）。下一步：清理 backend 残余 n68 接触点与旧 shim/路径回滚编排、CanonicalState 全量投影、第二型号全功能、真实第二把设备双设备时序验证；QML 型号常量与守卫 i18n 收尾。重复 serial 已由 v1.111.3 用路径限定身份隔离（冲突身份会随出现/消失变化、历史共用数据无法拆分）。 | 部分完成 |
 
 ## P2：之后考虑
 

@@ -2,7 +2,7 @@
 
 美加狮 MADLIONS NANO68（USB 373B:1064）的原生离线配置工具，包含命令行 n68.py 与图形界面 app/（PySide6 + HuskarUI/QML，Ant Design 风格）。不依赖官方网页驱动、不需要联网、不需要管理员权限。协议由官方 WebHID 驱动的 bundle 逆向，并用实体键盘逐项验证，完整逆向记录见 [REPORT.md](REPORT.md)。
 
-- 文档版本：v1.112.0（2026-11-28，功能抽象 Phase 0：契约/capabilities/QML 门控）
+- 文档版本：v1.113.0（2026-11-28，功能 provider 完整迁移 + identityWarning + 守卫 i18n）
 - 审计与路线：[AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)
 - 当前状态与交接：[HANDOFF.md](HANDOFF.md)
 - 多设备与 HAL（实验性）：[docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)
@@ -25,7 +25,7 @@
 - Windows 10/11，Python 3.10+。
 - 命令行 n68.py 只用 Python 标准库，无需 pip 安装。
 - 图形界面（app/，PySide6 6.11+ + PyHuskarUI/QML）依赖安装：双击 install.bat（或 pip install -r requirements.txt）。启动：双击 start.bat，或 python run_app.py。
-- 自测：`python tests/run_tests.py`（**283** 项离线测试，无需设备，含 3 项兼容锁回归 + 多设备/HAL 66 项 + 18 项 per-device 锁 + 21 项 UID/迁移 + 30 项选择/冲突 + 46 项 Phase 0 契约/门控：能力契约 16、backend 门控 13、QML gating harness 16 子检查 + 1 汇总）、`python tests/i18n_check.py`（**17** 项 i18n 检查）与 `python tests/visual_check.py`（**39** 图 / **14** 组亮暗对的结构检查，需先有截图）。
+- 自测：`python tests/run_tests.py`（**384** 项离线测试，无需设备，含 3 项兼容锁回归 + 多设备/HAL 66 项 + 18 项 per-device 锁 + 21 项 UID/迁移 + 30 项选择/冲突 + 46 项 Phase 0 契约/门控 + 101 项 Phase 1 provider/golden/路由/契约：9 域 provider、catalogs、adapter.features、backend 编排、黄金向量）、`python tests/i18n_check.py`（**17** 项 i18n 检查）与 `python tests/visual_check.py`（**39** 图 / **14** 组亮暗对的结构检查，需先有截图）。
 - 日志：loguru 写到 `%LOCALAPPDATA%\LibreLions\logs\librelions.log`（1MB 轮转，保留 3 份）。v1.110.2 起退出/重启顺序修正：先关闭根窗口并销毁 QML 引擎（此时 backend/themeBridge/i18n 仍存活），再执行 backend.shutdown；关闭期的 QML 警告降级为 DEBUG，日志文件不再出现成批 `Cannot read property 'xxx' of null` 的 WARNING。
 - 界面截图：docs/ui-*.png 共 **39** 张（14 个页面浅色 + 14 个页面暗色 + ui-main/ui-empty/ui-backup 等状态图 + 2 张多设备 fake 证据 ui-devices-multi.png / ui-devices-multi-dark.png，后者来自 fake 多设备 harness、非真机）；`python -m app --shots` / `--shots-dark` 生成，ui-main.png 由 `--selftest` 重生成，`python tests/visual_check.py` 检查 39 图 / 14 组亮暗对（尺寸/非空白/亮暗差异，结构级检查）。
 - 键盘图：改键页按 68 键物理布局显示，支持 4 层切换、单键改键与「恢复默认键值」；行程页、自定义键灯页复用同一键盘图，多选后批量调参。底部行真实排列无空洞：SPACE 占 7u（x3），RAlt/@FN/RCtrl 在 x10/11/12，方向键在 x13/14/15，16 列全部覆盖；所有键盘形象（KeysPage/RemapPage/TestPage/DeviceLanding）统一由 `app/layout.json` 驱动。
@@ -501,21 +501,22 @@ start.bat         :: 启动 LibreLions
 
 - 多设备首页：`backend.devices` / `deviceCount` / `activeDeviceId` / `selectDevice` / `refreshDevices`；DeviceLanding 由设备列表驱动（0 台空状态 / 1 台 480×410 居中大卡 / 多台响应式 Flow 2 列→1 列 + 滚动），新增 `DeviceCard.qml`；点击非 active 卡仅当 `selectDevice` 成功才进入配置页，active 高亮 +「当前设备」角标，断连卡变暗不可点；页头按真实 connectedCount 显示连接数（全断「未连接设备」）。
 - 每设备独立配置/profile：切换 active 时 backend 重新读取该设备状态；profile 目录与设备名仍按真实 `_device_uid`（`serial:sha1(path)`）区分；现有页面/面包屑只使用 active backend，不需要额外设备参数。
-- HAL/适配器（`app/devices/`）：`descriptor.py`（DeviceDescriptor/DeviceCapabilities）、`base.py`（KeyboardAdapter：matches/enumerate/probe/open）、`nano68_adapter.py`（NANO68 量产实现）、`registry.py`（注册表/enumerate/probe/adapter_for）、`fake_adapter.py`（离线 fake，仅测试）；backend `_device_session` 走 `registry.adapter_for(path).open(path)`，n68.py 只在 session 内部处理 HID 协议。**当前统一的是 discovery/identity/session 边界**：remap/lighting/travel/advanced/macro/calibration 等功能语义仍由 backend 按 NANO68 实现；v1.112.0 Phase 0 起 capabilities 已驱动 QML 门控（旧后端全显示、缺失细分回退粗根），但**真实 feature 实现未迁入 providers**；新增型号目前可被发现/选择/打开 session，但**不能说「无需改 backend 即可全功能支持」**，还需要 Phase 1+ feature providers/按能力路由。
+- HAL/适配器（`app/devices/`）：`descriptor.py`（DeviceDescriptor/DeviceCapabilities）、`base.py`（KeyboardAdapter：matches/enumerate/probe/open）、`nano68_adapter.py`（NANO68 量产实现）、`registry.py`（注册表/enumerate/probe/adapter_for）、`fake_adapter.py`（离线 fake，仅测试）；backend `_device_session` 走 `registry.adapter_for(path).open(path)`，n68.py 只在 session 内部处理 HID 协议。**当前统一的是 discovery/identity/session 边界**：NANO68 的 remap/lighting/travel/advanced/macro/calibration 等功能语义已在 v1.113.0 迁入 `features/nano68/` providers（backend 只编排）；capabilities 自 v1.112 起驱动 QML 门控（旧后端全显示、缺失细分回退粗根）。新增型号目前可被发现/选择/打开 session，并已有 NANO68 provider 可参考，但第二型号全功能未完成、**仍不能说「适配器即插即用全功能支持」**，需要为该型号实现 providers。
 - 可靠性（评审后已修）：`selectDevice` 读状态失败回滚旧 active；active 拔出后 2 次 poll 触发 failover 到其它 present 设备（无其它则清空）；USB path 重枚举用 serial（其次 uid）重新绑定，applyPerf 回读/restore 等待跟随新 path；同路径换机在 absent→present 时清 identity 重 probe；非 active 长期不在卡按扫描 TTL 清理。设备锁已改为**按物理设备**（v1.111.1）：per-device named mutex（serial 优先，无 serial 用 path hash），不同键盘可并行、同一把键盘串行；`N68_DEVICE_LOCK_NAME` 可强制所有设备共用一把锁（测试/兼容），`device_lock()` 默认产品级锁仅保留为 legacy/test helper。**UID 稳定化（v1.111.2）**：serial 非空时 uid = `serial:<serial>`（换 USB 口/重枚举不变）；serial 为空时用 `no-serial:<sha1(lower(path))[:12]>`（预期 path 依赖）；首次识别 active 设备时自动迁移旧格式数据——旧 profile 目录在新不存在时 `os.replace` 原子移动、`devices.json` 旧 uid 名称在新无名称时改名；新旧冲突保留新、旧目录/键不删，失败仅记日志不影响连接，重启后无旧目录即 no-op。**选择语义（v1.111.3）**：不再自动 failover/自动选设备——active 被拔掉（2 次 poll，同 serial 重枚举可 rebind 除外）只清空 active 并回首页，用户自己点卡片；`refresh`/`refreshDevices`/启动/回首页在无 active 时不自动选、不读任意键盘；`selectDevice` 失败时 previous 仍在则恢复 previous、previous 也不在则清空（绝不切到别的），QML 留在主页并 toast。**重复 serial（v1.111.3）**：HID serial 只是 USB 描述符字符串，不保证唯一（真机 observed `2024-04-25` 像批次/日期）；多设备 present 检测到同 serial 时该设备使用路径限定 effective uid `serial:<serial>#p:<sha1(path)[:8]>`，卡片 uid/名称/profile 目录互相隔离并带 `identity_ambiguous` / `identityWarning`，每个重复 serial 只 warning 一次；冲突出现/消失时 active 的 serial-only profile/名称往返迁移，历史共用目录无法拆分时保留并 warning。
 - 验证方式：tests/run_tests.py 的 66 项多设备/HAL 测试全部用 fake adapter/patched registry（不是真机双设备）；单真机 `--selftest` 通过（0 QML warning/0 ERROR）。多设备截图 ui-devices-multi*.png 来自 fake harness，docs 共 39 张。
 
-### 功能抽象 Phase 0（契约 / capabilities / QML 门控，v1.112.0）
+### 功能抽象 Phase 1（NANO68 9 域 provider 已迁移，v1.113.0）
 
-> 状态：**Phase 0（只做契约与门控，不是完整迁移）**。NANO68 的真实功能实现仍在 backend 直连 n68.py；第二型号全功能尚未完成。
+> 状态：**Phase 1（NANO68 功能实现已迁入 providers）**。backend 只保留编排/策略；第二型号全功能、真实双设备与 CanonicalState 全量投影仍未完成。
 
-- 契约骨架：新增 `app/devices/features/api.py`（581 行）与 `__init__.py`（53 行）——`FeatureUnavailable` / `FeatureResult`、`FeatureProvider` ABC（key/capability_keys/capabilities）、9 个领域 ABC 骨架（State/Remap/Lighting/Travel/Advanced/Macro/Performance/Calibration/Backup，方法签名覆盖域但全部 `NotImplemented`）、`DeviceFeatures`（providers/合并能力/supports/require）、`CanonicalState` 骨架（identity/limits/layout/travel/lighting/performance/perkey/slots/capabilities + to_qml）与 `KeyboardSession` Protocol。
-- capabilities：`DeviceCapabilities` 增 `detail` / 点号 `supports()` / `to_qml_dict()`；`to_dict()` **仍是 8 个粗键**（稳定契约）。NANO68 detail 全支持；backend 新增 `capabilities` Property 与 `dev.capabilities/limits/schema/identity` 附加字段；47 个公开功能槽接入 `_feature_guard`（NANO68 全能力行为不变；fake 子集能力返回 `ok=false/unsupported`）。
-- QML 门控：Main 导航按 cap 过滤（remap/lighting/travel/advanced/macros/calibration/profiles），Lighting 的 perkey 入口、Keys 的 performance 入口、Config 的 profiles/factory 区域按细分/粗能力显隐；旧后端或无 capabilities 映射时全部显示；明细键缺失回退粗根；NANO68 全 true 视觉不变。
-- 测试 283（原 237 + 46：能力契约 16、backend 门控 13、QML 子进程 fake backend gating harness 16 子检查 + 1 汇总）。i18n 17、visual 39 不变；单真机 selftest 0 QML warning；qmllint 0 syntax。
-- **明确未完成**：NANO68 真实 feature 实现仍在 backend 直连 n68，`Nano68Adapter.features(path)` 仍返回 None；CanonicalState 只是骨架；第二型号全功能未完成；Phase 1+ 才把约 45 个功能槽/约 2400 行迁入 providers。capabilities 来源是适配器/代码静态声明，不是设备上报；缺 capabilities 视作全显示、存在 map 时缺失细分键回退粗根；守卫消息暂为英文常量、未 i18n。
-- 规模：backend 4837 行、tests/run_tests.py 3299 行/283 项、features api 581 + init 53、app/devices/ 共 1520 行；n68 3051、main 323、QML 10418（Main 954 + 11 页面 6992 + 12 组件 2452 + qmldir 20）、TS 4293/767、QM 91904、docs/ui 39。
-- 已知限制：无第二把真机（fake/patched 验证，真机双设备时序未验证）；锁按 serial/path 分设备后不同键盘可并行、同键盘串行，但 GUI 仍是单 active 门面；无 serial 设备重枚举会换锁（`N68_DEVICE_LOCK_NAME` 可强制单锁）；`device_lock()` 默认产品锁仅 legacy/test helper；serial 设备 UID 稳定并自动迁移旧 profile/名称，但重复 serial 无法完美区分——冲突出现/消失时 effective uid 会变化、历史共用数据无法拆分时保留（仅 warning）；无 serial 设备仍按 path（换口会变）、升级前已换过口可能反推不到旧 uid、旧/新目录冲突时旧不删不合并；feature 层与校准 0xA0 仍 NANO68-only（Phase 0 仅契约/门控，真实实现未迁入 providers）；capabilities 已开始驱动 QML 门控；断连卡 TTL 按扫描次数而非墙钟；设备丢失检测约 2 次 poll（≤5s，只清空不自动切）。
+- providers：新增 `app/devices/features/nano68/`（约 2476 行）——`Nano68Features`（DeviceFeatures 注册表 + session/raw-HID 工厂）+ 9 域 provider（state/lighting/perkey/performance/remap/travel+shaft/advanced/macros+monitor/calibration/backup+restore+factory，均为 stateless，session 由 backend 传入）；catalogs（mode/side/shaft/key-option/label/layout）从 backend 迁出；`Nano68Adapter.features(path)` 返回真实 facade，FakeAdapter 支持 features/raw_hid。
+- backend 4837→4270 行：`_read_state_data`/applyLight/perkey/applyPerf/setKey/travel/shaft/advanced bind/macros/calibration/backup/restore/factory 的协议/字节实现迁走；保留 busy/异步/路径重绑/回读校验/事务回滚重试/本地 profile/阈值/消息编排，旧私有 helper 保留同名 shim（委托 provider/catalogs）。
+- 仍保留的 n68 接触点（诚实）：无 adapter 时 `Nano68/Hid` legacy fallback、`_device_hid` legacy、n68.decode_action/RATE_NAMES 文案、load_dump/save_pre_restore/dump_to_dict/config_fingerprint 本地数据工具、set_io_observer；高级键/restore 极端失败回滚与路径重绑编排仍在 backend；CanonicalState 仍骨架、未全量替代 dev flat map。
+- QML/i18n：DeviceCard 显示 identityWarning（重复 HID serial 路径限定身份提示），DeviceLanding 传入；能力守卫消息改为 `T("当前型号不支持该功能")` 并有英文翻译；新增「未连接请先选键盘」「多台设备共用 HID serial」等 3 条翻译（TS 4311 行/770 条、qm 92533 字节）。
+- 测试 384（原 283 + 101：provider/路由/契约/golden 黄金向量）。i18n 17、visual 39 不变；单真机 selftest 0 QML warning；qmllint 0 syntax。
+- 规模：backend 4270 行、features/nano68 2476 行（catalogs 467、providers 1844、features+init 165）、tests/run_tests.py 5219 行/384 项、app/devices 共 4064 行；n68 3051、main 323、QML 10440（Main 954 + 11 页面 6992 + 12 组件 2474 + qmldir 20）、TS 4311/770、QM 92533、docs/ui 39。
+- 剩余/风险：无第二型号/第二真机；真机双设备/热插拔时序未验证；CanonicalState 全量投影未做；backend 旧 shim/路径回滚编排仍在；QML 仍有型号常量硬编码；能力守卫只对非 NANO68 fake 子集可见；锁/GUI 单 active/重复 serial 冲突身份等限制延续 v1.111.x。
+- 已知限制：无第二把真机（fake/patched 验证，真机双设备时序未验证）；锁按 serial/path 分设备后不同键盘可并行、同键盘串行，但 GUI 仍是单 active 门面；无 serial 设备重枚举会换锁（`N68_DEVICE_LOCK_NAME` 可强制单锁）；`device_lock()` 默认产品锁仅 legacy/test helper；serial 设备 UID 稳定并自动迁移旧 profile/名称，但重复 serial 无法完美区分——冲突出现/消失时 effective uid 会变化、历史共用数据无法拆分时保留（仅 warning）；无 serial 设备仍按 path（换口会变）、升级前已换过口可能反推不到旧 uid、旧/新目录冲突时旧不删不合并；NANO68 9 域 provider 已迁移（Phase 1），但 backend 仍保留 legacy n68 fallback/旧 shim/路径回滚编排、CanonicalState 未全量投影、第二型号全功能未做；capabilities 已驱动 QML 门控，来源仍是适配器/代码静态声明而非设备上报；断连卡 TTL 按扫描次数而非墙钟；设备丢失检测约 2 次 poll（≤5s，只清空不自动切）。
 
 ## 18. 安全提示与已知限制
 
@@ -536,7 +537,7 @@ start.bat         :: 启动 LibreLions
 - 跨进程设备锁只覆盖 LibreLions CLI/GUI；官方网页驱动/其它 HID 工具不参与，仍可能抢占设备。
 - async 的自动化覆盖仍限于 fake harness；设备锁有 3 项离线回归（同线程重入、跨进程争用超时、子进程退出后获取），尚未做真实设备端到端。
 - 视觉检查为结构级 smoke（尺寸/非空白/亮暗差异），不做像素级 golden 比对。
-- 多设备/HAL 为实验性：仅单真机 + fake/patched 验证，真机双设备时序未验证；锁已按 serial/path 分设备（不同键盘可并行、同键盘串行），但 GUI 仍是单 active 门面；无 serial 设备重枚举会换锁；不自动 failover/选设备（active 拔出或选择失败→回首页卡片，用户自己点）；重复 serial 设备用路径限定 effective uid 隔离 profile/名称，但冲突出现/消失时身份会变化、历史共用目录无法拆分时保留；无 serial 按 path、升级前已换口可能反推不到旧 uid、新旧目录冲突时旧不删不合并；feature 层/校准仍 NANO68-specific（Phase 0 仅契约/门控），capabilities 已开始驱动 QML 门控。
+- 多设备/HAL 为实验性：仅单真机 + fake/patched 验证，真机双设备时序未验证；锁已按 serial/path 分设备（不同键盘可并行、同键盘串行），但 GUI 仍是单 active 门面；无 serial 设备重枚举会换锁；不自动 failover/选设备（active 拔出或选择失败→回首页卡片，用户自己点）；重复 serial 设备用路径限定 effective uid 隔离 profile/名称，但冲突出现/消失时身份会变化、历史共用目录无法拆分时保留；无 serial 按 path、升级前已换口可能反推不到旧 uid、新旧目录冲突时旧不删不合并；NANO68 9 域 provider 已迁移（Phase 1），但 backend 仍保留 legacy fallback/旧 shim/路径回滚编排，CanonicalState 未全量投影、第二型号全功能未做；capabilities 已驱动 QML 门控。
 - i18n 只做 zh_CN/en_US；语言切换立即自动重启（回到主页，不保留当前页；自动拉起失败时保留手动重启提示）；n68 CLI 仍中文；backend 日志与缺失许可证兜底文案仍中文（非主 UI）；动态数量文案暂用 `key(s)`/`slot(s)` 简化；英文截图未入 docs（截图保持中文默认）。
 - 未打包发布（用户明确暂不考虑发布打包；若将来发布需 PyInstaller --onedir，分发包携带 `LICENSE`、`licenses/`、`THIRD_PARTY_NOTICES.md`，并保留应用内 LGPL 声明（关于页/「开源许可声明」窗口可见），满足 LGPL 可替换库要求）。
 
@@ -2273,3 +2274,13 @@ payload:
 - 未完成（明确）：NANO68 真实 feature 仍在 backend 直连 n68、Nano68Adapter.features(path) 仍返回 None、CanonicalState 只是骨架、第二型号全功能未完成、Phase 1+ 才迁移 45 功能槽/2400 行；capabilities 是代码/适配器静态声明而非设备上报；缺 map 全显示/缺细分回退粗根；守卫消息暂英文常量未 i18n。
 - 规模：backend 4837 行、tests/run_tests.py 3299 行/283 项、features 581+53、app/devices 1520 行、QML 10418（Main 954 + 页面 6992 + 组件 2452 + qmldir 20）；其它不变（n68 3051、main 323、TS 4293/767、QM 91904、docs/ui 39）。
 - 版本入口 app/main.py 的 setApplicationVersion 设为 1.112.0。
+
+### v1.113.0 NANO68 功能 provider 完整迁移（2026-11-28）
+
+- providers：新增 app/devices/features/nano68/（约 2476 行）——Nano68Features + 9 域 provider（state/lighting/perkey/performance/remap/travel+shaft/advanced/macros+monitor/calibration/backup+restore+factory，stateless、session 由 backend 传入）；catalogs 从 backend 迁出；Nano68Adapter.features(path) 返回真实 facade，FakeAdapter 支持 features/raw_hid。
+- backend 4837→4270 行：协议/字节实现迁入 providers；保留 busy/异步/path 重绑/回读校验/事务回滚重试/本地 profile/阈值/消息编排；旧私有 helper 保留同名 shim。仍保留 n68 接触点：无 adapter 时 Nano68/Hid legacy fallback、_device_hid legacy、n68.decode_action/RATE_NAMES、load_dump/save_pre_restore/dump_to_dict/config_fingerprint、set_io_observer；高级键/restore 极端失败回滚与路径重绑仍在 backend；CanonicalState 仍骨架。
+- QML/i18n：DeviceCard 显示 identityWarning（重复 HID serial）；守卫消息改 T("当前型号不支持该功能") 并有英文翻译；新增 3 条翻译（TS 4311 行/770 条、qm 92533 字节）。
+- 测试 384（283 + 101：provider/路由/契约/golden）；i18n 17；visual 39；单真机 selftest 0 QML warning；qmllint 0。
+- 规模：backend 4270、features/nano68 2476（catalogs 467/providers 1844/features+init 165）、tests 5219/384、app/devices 4064、QML 10440（Main 954 + 页面 6992 + 组件 2474 + qmldir 20）、TS 4311/770、QM 92533；n68 3051、main 323。
+- 剩余/风险：无第二型号/第二真机；真机双设备/热插拔时序未验证；CanonicalState 全量投影未做；backend 旧 shim/路径回滚编排仍在；QML 仍有型号常量硬编码；能力守卫只对非 NANO68 fake 子集可见。
+- 版本入口 app/main.py 的 setApplicationVersion 设为 1.113.0。
