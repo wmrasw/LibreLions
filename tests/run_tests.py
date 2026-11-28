@@ -231,6 +231,10 @@ def _qml_capability_harness() -> int:
         def capabilities(self):
             return dict(self._caps or {})
 
+        @Property("QVariantMap", constant=True)
+        def canonicalState(self):
+            return {}
+
         # ---- fake state ----
         def _card(self):
             card = {

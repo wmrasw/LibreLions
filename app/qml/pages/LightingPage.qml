@@ -7,6 +7,9 @@ import "../components"
 Item {
     id: root
     property var dev: ({})
+    // Nested CanonicalState.to_dict() view (pilot).  Empty/old backend ->
+    // the page falls back to the existing flat dev map.
+    property var canonical: ({})
     signal perkeyRequested()
 
     property int modeIndex: 0
@@ -53,7 +56,10 @@ Item {
     }
     readonly property var modeOptions: {
         var names = [];
-        var src = root.dev ? root.dev.modes : null;
+        var catalog = canonicalSection("catalogs");
+        var src = catalog ? catalog.modes : null;
+        if (!src || typeof src === "string" || typeof src.length !== "number")
+            src = root.dev ? root.dev.modes : null;
         if (src && typeof src !== "string" && typeof src.length === "number") {
             for (var i = 0; i < src.length; i++)
                 names.push(String(src[i]));
@@ -72,7 +78,10 @@ Item {
     }
     readonly property var sideOptions: {
         var names = [];
-        var src = root.dev ? root.dev.sideNames : null;
+        var catalog = canonicalSection("catalogs");
+        var src = catalog ? catalog.sideNames : null;
+        if (!src || typeof src === "string" || typeof src.length !== "number")
+            src = root.dev ? root.dev.sideNames : null;
         if (src && typeof src !== "string" && typeof src.length === "number") {
             for (var i = 0; i < src.length; i++)
                 names.push(String(src[i]));
@@ -90,8 +99,18 @@ Item {
         return out;
     }
 
+    function canonicalSection(name) {
+        var canonical = root.canonical;
+        if (!canonical || typeof canonical !== "object")
+            return null;
+        var section = canonical[name];
+        return (section && typeof section === "object") ? section : null;
+    }
+
     function lightingLimitValue(key) {
-        var limits = root.dev ? root.dev.limits : null;
+        var limits = canonicalSection("limits");
+        if (!limits || typeof limits !== "object")
+            limits = root.dev ? root.dev.limits : null;
         if (!limits || typeof limits !== "object") return undefined;
         var lighting = limits.lighting;
         if (!lighting || typeof lighting !== "object") return undefined;
@@ -99,7 +118,9 @@ Item {
     }
 
     function limitRange(name) {
-        var limits = root.dev ? root.dev.limits : null;
+        var limits = canonicalSection("limits");
+        if (!limits || typeof limits !== "object")
+            limits = root.dev ? root.dev.limits : null;
         if (!limits || typeof limits !== "object") return null;
         var range = limits[name];
         if (!range || typeof range !== "object") return null;
@@ -159,20 +180,40 @@ Item {
 
     function syncFromDev() {
         if (!dev || dev.ok !== true) return;
-        modeIndex = (dev.mode === 255 ? root.offIndex : dev.mode);
-        brightness = dev.brightness;
-        speed = dev.speed;
-        colorR = dev.color[0];
-        colorG = dev.color[1];
-        colorB = dev.color[2];
-        fullColor = dev.fullColor;
-        sideIndex = dev.sideMode;
-        sideBrightness = dev.sideBrightness;
-        sideSpeed = dev.sideSpeed;
-        sideR = dev.sideColor[0];
-        sideG = dev.sideColor[1];
-        sideB = dev.sideColor[2];
-        sideFullColor = dev.sideFullColor === true;
+        var lighting = canonicalSection("lighting");
+        if (lighting && typeof lighting === "object") {
+            var color = lighting.color || [114, 46, 209];
+            var sideColor = lighting.sideColor || [255, 0, 0];
+            modeIndex = (lighting.mode === 255 ? root.offIndex : lighting.mode);
+            brightness = lighting.brightness;
+            speed = lighting.speed;
+            colorR = color[0];
+            colorG = color[1];
+            colorB = color[2];
+            fullColor = lighting.fullColor === true;
+            sideIndex = lighting.sideMode;
+            sideBrightness = lighting.sideBrightness;
+            sideSpeed = lighting.sideSpeed;
+            sideR = sideColor[0];
+            sideG = sideColor[1];
+            sideB = sideColor[2];
+            sideFullColor = lighting.sideFullColor === true;
+        } else {
+            modeIndex = (dev.mode === 255 ? root.offIndex : dev.mode);
+            brightness = dev.brightness;
+            speed = dev.speed;
+            colorR = dev.color[0];
+            colorG = dev.color[1];
+            colorB = dev.color[2];
+            fullColor = dev.fullColor;
+            sideIndex = dev.sideMode;
+            sideBrightness = dev.sideBrightness;
+            sideSpeed = dev.sideSpeed;
+            sideR = dev.sideColor[0];
+            sideG = dev.sideColor[1];
+            sideB = dev.sideColor[2];
+            sideFullColor = dev.sideFullColor === true;
+        }
         // 设备快照是“已写入”的基准，表单与它不同即视为有未保存修改。
         deviceSnapshot = formSnapshot();
         refreshDirty();

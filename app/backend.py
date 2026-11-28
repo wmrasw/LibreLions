@@ -629,6 +629,9 @@ class Backend(QObject):
         super().__init__()
         self._message = ""
         self._info: dict = {}
+        #: Latest nested CanonicalState.to_dict() projection (pilot QML path;
+        #: the flat dev map remains available for pages not migrated yet).
+        self._canonical_state: dict = {}
         self._cal_snapshot = None
         self._cal_snapshot_path = None
         self._cal_keymap: dict = {}
@@ -751,6 +754,16 @@ class Backend(QObject):
     @Property(bool, notify=deviceSeenChanged)
     def deviceSeenThisSession(self) -> bool:
         return self._device_seen
+
+    @Property("QVariantMap", notify=updated)
+    def canonicalState(self):
+        """Nested canonical state for the QML migration pilot.
+
+        Empty without an active/read device.  Pages can prefer this structured
+        view and fall back to the legacy flat current() map while the migration
+        is in progress.
+        """
+        return self._canonical_state
 
     @Property("QVariantMap", notify=capabilitiesChanged)
     def capabilities(self):
@@ -1203,6 +1216,7 @@ class Backend(QObject):
         self._device_serial = ""
         self._device_name = DEFAULT_DEVICE_NAME
         self._info = {"ok": False}
+        self._canonical_state = {}
         self._current_config_fp = ""
         self._cal_keymap = {}
         self._cal_key_state = {}
@@ -2296,6 +2310,10 @@ class Backend(QObject):
         info = snapshot.get("info")
         if info:
             self._info = info
+        # Additive nested projection for the QML pilot.  No flat dev key is
+        # changed; every not-yet-migrated page keeps reading _info.
+        canonical = snapshot.get("canonical")
+        self._canonical_state = dict(canonical) if isinstance(canonical, dict) else {}
         self._mark_device_seen()
         self._rebuild_cards()
 

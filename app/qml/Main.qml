@@ -783,6 +783,9 @@ HusWindow {
                         id: lightingPage
                         objectName: "lightingPage"
                         dev: window.dev
+                        // Nested canonical pilot: this page prefers the
+                        // structured state and falls back to the flat dev map.
+                        canonical: backend.canonicalState
                         onPerkeyRequested: window.requestGuardedNavigation(function() { window.lightingTab = 1; })
                     }
                     PerKeyPage { dev: window.dev }
