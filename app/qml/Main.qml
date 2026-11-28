@@ -131,6 +131,15 @@ HusWindow {
                                           : (currentKey === "keys" ? qsTr("性能") : "")
     property string viewMode: "devices"
     property var dev: ({ ok: false })
+    // Nested canonical view: Main header/nav prefer it; pages fall back to dev.
+    property var canonical: backend.canonicalState
+
+    function deviceReady() {
+        var status = window.canonical ? window.canonical.status : null;
+        if (status && typeof status.ok === "boolean")
+            return status.ok === true;
+        return !!(window.dev && window.dev.ok === true);
+    }
     property bool initialLoading: true
     property string nameDraft: ""
     // cap：该导航项需要的 HAL 能力键（DeviceCapabilities，可带点号细分）。
@@ -149,7 +158,8 @@ HusWindow {
     // 能力门控：caps 缺失（旧后端/未连接）时不算“不支持”，保持全部可见。
     // 细分键缺失时回退到粗粒度能力（例如 lighting.perkey -> lighting）。
     function capabilityEnabled(capKey) {
-        var caps = window.dev ? window.dev.capabilities : null;
+        var caps = (window.canonical ? window.canonical.capabilities : null)
+                   || (window.dev ? window.dev.capabilities : null);
         if (!caps || typeof caps !== "object")
             return true;
         var value = caps[capKey];
@@ -384,7 +394,7 @@ HusWindow {
     }
 
     function syncHomePolling() {
-        backend.setHomePolling(viewMode === "devices" && !window.dev.ok);
+        backend.setHomePolling(viewMode === "devices" && !window.deviceReady());
     }
 
     function resetFocus() {
@@ -513,6 +523,7 @@ HusWindow {
             // 设置/测试层打开时主页不可交互，避免底层卡片 hover 光标穿透。
             enabled: !window.settingsOpen && !window.testOpen
             dev: window.dev
+            canonical: backend.canonicalState
             onEnterRequested: window.enterDevice()
             onSettingsRequested: window.openSettings()
             onTestRequested: window.openTest()
@@ -578,7 +589,12 @@ HusWindow {
                                     color: HusTheme.Primary.colorTextPrimary
                                 }
                                 HusText {
-                                    text: window.dev.ok ? (qsTr("已连接 · 固件 ") + window.dev.version) : qsTr("未连接")
+                                    text: {
+                                        var status = window.canonical ? window.canonical.status : null;
+                                        if (status && status.ok === true)
+                                            return qsTr("已连接 · 固件 ") + status.version;
+                                        return window.dev.ok ? (qsTr("已连接 · 固件 ") + window.dev.version) : qsTr("未连接");
+                                    }
                                     font.pixelSize: 10
                                     color: HusTheme.Primary.colorTextTertiary
                                 }

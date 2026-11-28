@@ -18,6 +18,8 @@ Item {
     id: root
     // 仍由 Main 传入当前 active 设备信息（backend.current()），用于旧版固件兜底。
     property var dev: ({})
+    // nested canonical 视图；active 固件版本优先从这里读取。
+    property var canonical: ({})
 
     signal enterRequested()
     signal settingsRequested()
@@ -110,9 +112,15 @@ Item {
     function deviceFirmware(dev) {
         var fw = dev && dev.firmware !== undefined && dev.firmware !== null ? String(dev.firmware) : "";
         // 非 active 设备的固件可能尚未探测；active 设备用 backend.current() 的 version 兜底。
-        if (fw === "" && root.deviceActive(dev) && root.dev && root.dev.ok === true
-                && root.dev.version !== undefined && root.dev.version !== null)
-            fw = String(root.dev.version);
+        if (fw === "" && root.deviceActive(dev)) {
+            var status = root.canonical ? root.canonical.status : null;
+            if (status && status.ok === true && status.version !== undefined
+                    && status.version !== null)
+                fw = String(status.version);
+            else if (root.dev && root.dev.ok === true
+                     && root.dev.version !== undefined && root.dev.version !== null)
+                fw = String(root.dev.version);
+        }
         return fw;
     }
 
