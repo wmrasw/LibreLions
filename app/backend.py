@@ -42,6 +42,7 @@ import inspect
 import json
 import os
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -91,6 +92,29 @@ _CAPABILITY_UNSUPPORTED_MESSAGE = T("当前型号不支持该功能")
 
 DEFAULT_DEVICE_NAME = "MADLIONS Nano 68"
 DEFAULT_DEVICE_MODEL = "NANO68"
+
+#: Cached short git revision for the About page (runtime source checkouts only).
+_COMMIT_HASH_CACHE = None
+
+
+def _commit_hash() -> str:
+    global _COMMIT_HASH_CACHE
+    if _COMMIT_HASH_CACHE is not None:
+        return _COMMIT_HASH_CACHE
+    value = os.environ.get("LIBRELIONS_COMMIT", "").strip()
+    if not value:
+        try:
+            result = subprocess.run(
+                ["git", "-C", ROOT, "rev-parse", "--short", "HEAD"],
+                capture_output=True, text=True, timeout=2.0,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if result.returncode == 0:
+                value = (result.stdout or "").strip()
+        except (OSError, subprocess.SubprocessError):
+            value = ""
+    _COMMIT_HASH_CACHE = value or "—"
+    return _COMMIT_HASH_CACHE
 
 
 def _default_device_name(path: str = "") -> str:
@@ -4262,6 +4286,29 @@ class Backend(QObject):
     @Slot(result=str)
     def appVersion(self) -> str:
         return QCoreApplication.applicationVersion() or "—"
+
+    @Slot(result=str)
+    def commitHash(self) -> str:
+        """Short git revision shown under the About-page version (— if absent)."""
+        return _commit_hash()
+
+    @Slot(result="QVariantMap")
+    def requestLocalDataReset(self) -> dict:
+        """Flag all %LOCALAPPDATA%/LibreLions data for deletion on next launch.
+
+        The actual wipe happens in app.main before logging opens any file in
+        that tree; this process then restarts to a clean first-run state.  The
+        keyboard's own configuration is never touched.
+        """
+        if self._busy or self._long_op_active or self._async_op:
+            return {"ok": False,
+                    "message": T("设备操作进行中，请稍后再清空本地数据")}
+        try:
+            from .local_data import request_reset
+            request_reset()
+        except OSError as exc:
+            return {"ok": False, "message": T("无法准备清空本地数据：%s") % exc}
+        return {"ok": True}
 
     @Slot()
     def openLogFolder(self):

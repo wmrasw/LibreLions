@@ -12,11 +12,26 @@ Item {
     property int section: 0
     property var sectionNames: [qsTr("界面设置"), qsTr("关于 LibreLions")]
     readonly property string githubUrl: "https://github.com/wmrasw/LibreLions"
+    // 清空本地数据沿用「恢复出厂」的危险色，不跟随主题强调色。
+    readonly property color dangerRed: "#E5484D"
+    readonly property color dangerRedHover: "#F06A6A"
+    readonly property color dangerRedActive: "#C93C42"
 
     function showToast(text) {
         var win = root.Window.window;
         if (win && win.showToast)
             win.showToast(text);
+    }
+
+    function requestLocalDataReset() {
+        var r = backend.requestLocalDataReset();
+        if (!r || r.ok !== true) {
+            if (r && r.message)
+                showToast(r.message);
+            return;
+        }
+        if (!i18n.restartApplication())
+            showToast(qsTr("自动重启失败，请手动重新启动 LibreLions。"));
     }
 
     function applyLanguage(index) {
@@ -421,6 +436,13 @@ Item {
                                 color: HusTheme.Primary.colorTextPrimary
                             }
 
+                            HusText {
+                                objectName: "aboutCommitHash"
+                                text: qsTr("提交：") + backend.commitHash()
+                                font.pixelSize: 11
+                                color: HusTheme.Primary.colorTextTertiary
+                            }
+
                             Rectangle {
                                 Layout.fillWidth: true
                                 implicitHeight: 64
@@ -482,9 +504,105 @@ Item {
                                     text: qsTr("开源许可声明")
                                     onClicked: licenseDialog.open()
                                 }
+                                HusButton {
+                                    objectName: "resetLocalDataButton"
+                                    focusPolicy: Qt.NoFocus
+                                    sizeHint: "small"
+                                    text: qsTr("清空本地数据")
+                                    onClicked: resetLocalDataDialog.open()
+                                }
                                 Item { Layout.fillWidth: true }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // 清空本地数据：两步危险确认，逻辑与文案对齐「恢复出厂设置」。
+    LModal {
+        id: resetLocalDataDialog
+        objectName: "resetLocalDataDialog"
+        modal: true
+        tone: "danger"
+        colorIcon: root.dangerRed
+        title: qsTr("清空本地数据")
+        description: qsTr("将删除本机保存的全部 LibreLions 数据：配置档、设备名称、界面配色/语言、实验性与固件提示记录、日志和缓存。键盘本身的配置不会被修改；操作不可撤销，完成后应用会自动重启。继续？")
+
+        footerDelegate: Item {
+            height: resetLocalFooter.height
+
+            Row {
+                id: resetLocalFooter
+                anchors.right: parent.right
+                spacing: 10
+
+                HusButton {
+                    objectName: "resetLocalCancelButton"
+                    focusPolicy: Qt.NoFocus
+                    text: qsTr("取消")
+                    type: HusButton.Type_Default
+                    onClicked: resetLocalDataDialog.close()
+                }
+
+                HusButton {
+                    id: resetLocalContinueButton
+                    objectName: "resetLocalContinueButton"
+                    focusPolicy: Qt.NoFocus
+                    text: qsTr("继续")
+                    type: HusButton.Type_Primary
+                    colorText: "#ffffff"
+                    colorBg: resetLocalContinueButton.active ? root.dangerRedActive
+                             : (resetLocalContinueButton.hovered ? root.dangerRedHover : root.dangerRed)
+                    borderBg: HusBorder { color: "transparent" }
+                    onClicked: {
+                        resetLocalDataDialog.closeForWork();
+                        Qt.callLater(function() { finalResetLocalDataDialog.open(); });
+                    }
+                }
+            }
+        }
+    }
+
+    LModal {
+        id: finalResetLocalDataDialog
+        objectName: "finalResetLocalDataDialog"
+        modal: true
+        tone: "danger"
+        colorIcon: root.dangerRed
+        title: qsTr("二次确认")
+        description: qsTr("本地配置档、日志、配色和提示记录将永久删除，无法恢复。确定清空并重启？")
+
+        footerDelegate: Item {
+            height: finalResetLocalFooter.height
+
+            Row {
+                id: finalResetLocalFooter
+                anchors.right: parent.right
+                spacing: 10
+
+                HusButton {
+                    objectName: "finalResetLocalCancelButton"
+                    focusPolicy: Qt.NoFocus
+                    text: qsTr("取消")
+                    type: HusButton.Type_Default
+                    onClicked: finalResetLocalDataDialog.close()
+                }
+
+                HusButton {
+                    id: finalResetLocalContinueButton
+                    objectName: "finalResetLocalContinueButton"
+                    focusPolicy: Qt.NoFocus
+                    text: qsTr("清空并重启")
+                    type: HusButton.Type_Primary
+                    colorText: "#ffffff"
+                    colorBg: finalResetLocalContinueButton.active ? root.dangerRedActive
+                             : (finalResetLocalContinueButton.hovered ? root.dangerRedHover : root.dangerRed)
+                    borderBg: HusBorder { color: "transparent" }
+                    onClicked: {
+                        finalResetLocalDataDialog.closeForWork();
+                        root.requestLocalDataReset();
                     }
                 }
             }

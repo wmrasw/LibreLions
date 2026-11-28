@@ -18,6 +18,7 @@ from pyhuskarui.husapp import HusApp  # noqa: E402
 
 from .backend import Backend  # noqa: E402
 from .i18n import I18n, install_translator, load_ui_language  # noqa: E402
+from .local_data import consume_reset_request  # noqa: E402
 from .ui_settings import load_theme_mode  # noqa: E402
 from .theme_bridge import ThemeBridge  # noqa: E402
 
@@ -65,8 +66,13 @@ def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -
     app.setApplicationDisplayName("LibreLions")
     app.setOrganizationName("LibreLions")
     app.setApplicationVersion("1.114.0")
+    # A confirmed "clear local data" in the previous process is executed here,
+    # before logging opens any file under %LOCALAPPDATA%/LibreLions.
+    reset_done = consume_reset_request()
     log_path = setup_logging()
     logger.info("version {}, log {}", app.applicationVersion(), log_path)
+    if reset_done:
+        logger.info("本地数据已按用户请求清空")
     app.setFont(QFont("Microsoft YaHei UI", 10))
 
     # i18n：在 QML 加载前按持久化 uiLanguage 安装 QTranslator（zh_CN 用源字符串；

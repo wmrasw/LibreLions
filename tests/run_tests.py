@@ -20,6 +20,45 @@ def check(name, cond):
     if not cond:
         FAILS.append(name)
 
+# ---- local-data reset helper (temp isolated; no real LOCALAPPDATA touched) ----
+try:
+    import app.local_data as _local_data
+except Exception as _ld_exc:  # noqa: BLE001
+    print("SKIP  local data reset helper (%s)" % _ld_exc)
+else:
+    _ld_tmp = tempfile.mkdtemp(prefix="librelions-reset-test-")
+    _ld_old_env = os.environ.get("LOCALAPPDATA")
+    _ld_orig_dir = _local_data.data_dir
+    _ld_orig_flag = _local_data.reset_flag_path
+    try:
+        os.environ["LOCALAPPDATA"] = _ld_tmp
+        _local_data.data_dir = lambda: os.path.join(_ld_tmp, "LibreLions")
+        _local_data.reset_flag_path = lambda: os.path.join(_ld_tmp, "reset.flag")
+        _ld_target = _local_data.data_dir()
+        os.makedirs(os.path.join(_ld_target, "logs"), exist_ok=True)
+        os.makedirs(os.path.join(_ld_target, "profiles", "x"), exist_ok=True)
+        with open(os.path.join(_ld_target, "ui-settings.json"), "w", encoding="utf-8") as _fh:
+            _fh.write("{}")
+        with open(os.path.join(_ld_target, "logs", "librelions.log"), "w", encoding="utf-8") as _fh:
+            _fh.write("log")
+        _local_data.request_reset()
+        check("local data reset flag placed", _local_data.reset_pending())
+        check("local data reset removes whole tree",
+              _local_data.consume_reset_request() is True
+              and not os.path.exists(_ld_target)
+              and not _local_data.reset_pending())
+        check("local data reset without flag is no-op",
+              _local_data.consume_reset_request() is False)
+    finally:
+        _local_data.data_dir = _ld_orig_dir
+        _local_data.reset_flag_path = _ld_orig_flag
+        if _ld_old_env is None:
+            os.environ.pop("LOCALAPPDATA", None)
+        else:
+            os.environ["LOCALAPPDATA"] = _ld_old_env
+        import shutil as _ld_shutil
+        _ld_shutil.rmtree(_ld_tmp, ignore_errors=True)
+
 # ======================================================================
 # Phase 0 QML capability-gating runtime harness.
 # Runs in a child process (run_tests.py --qml-harness) so it can own a
