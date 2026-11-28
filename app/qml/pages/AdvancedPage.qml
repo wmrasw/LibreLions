@@ -113,7 +113,53 @@ Item {
     property string orphanCheckedSlotKey: ""
     readonly property bool orphanVisible: root.dev.ok === true && root.orphanTotal > 0
 
-    readonly property var layerNames: [qsTr("普通层"), "FN1", "FN2(Mac)", "FN3"]
+    // 层名 / 层数以设备能力为准；旧后端或未连接设备时回退 NANO68 的 4 层常量。
+    readonly property var layerNames: {
+        var out = [];
+        var src = root.dev ? root.dev.layerNames : null;
+        if (src && typeof src !== "string" && typeof src.length === "number") {
+            for (var i = 0; i < src.length; i++)
+                out.push(String(src[i]));
+        }
+        if (out.length === 0)
+            out = [qsTr("普通层"), "FN1", "FN2(Mac)", "FN3"];
+        return out;
+    }
+    readonly property int layerCount: {
+        var n = 0;
+        var limits = root.dev ? root.dev.limits : null;
+        if (limits && typeof limits === "object" && typeof limits.layers === "number" && limits.layers > 0)
+            n = Math.floor(limits.layers);
+        if (n <= 0)
+            n = root.layerNames.length;
+        return Math.max(1, Math.min(n, root.layerNames.length));
+    }
+
+    // 槽位 used/total 取自 dev.slots；旧后端缺少 total 时按 NANO68 的 32 槽回退。
+    function slotInfo(name) {
+        var slots = root.dev ? root.dev.slots : null;
+        if (!slots || typeof slots !== "object") return null;
+        var info = slots[name];
+        return (info && typeof info === "object") ? info : null;
+    }
+
+    function slotUsed(name) {
+        var info = slotInfo(name);
+        return (info && typeof info.used === "number") ? info.used : 0;
+    }
+
+    function slotTotal(name) {
+        var info = slotInfo(name);
+        return (info && typeof info.total === "number" && info.total > 0) ? info.total : 32;
+    }
+
+    // 设备层数可能少于 NANO68 的 4 层：把当前层夹在 [0, layerCount-1]。
+    function clampCurrentLayer() {
+        if (root.currentLayer >= root.layerCount)
+            root.currentLayer = root.layerCount - 1;
+        else if (root.currentLayer < 0)
+            root.currentLayer = 0;
+    }
 
     function findLayoutEntry(idx) {
         if (!dev || !dev.ok || !dev.layout) return null;
@@ -571,7 +617,13 @@ Item {
         }
     }
 
-    onDevChanged: { liveBinding = null; refreshSelected(); scheduleOrphanCheck(); }
+    onDevChanged: {
+        clampCurrentLayer();
+        liveBinding = null;
+        refreshSelected();
+        scheduleOrphanCheck();
+    }
+    onLayerCountChanged: clampCurrentLayer()
     onSelectedIdxChanged: refreshSelected()
     onVisibleChanged: {
         if (!visible) {
@@ -596,6 +648,7 @@ Item {
         }
         generalOptions = out;
         dksActionOptions = out;
+        clampCurrentLayer();
         refreshSelected();
         scheduleOrphanCheck();
     }
@@ -627,13 +680,15 @@ Item {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 80
                         elide: Text.ElideRight
-                        text: root.dev.ok ? (qsTr("键盘图 · MT ") + root.dev.slots.mt.used + "/32 · DKS " + root.dev.slots.dks.used + "/32 · TGL " + root.dev.slots.tgl.used + "/32")
+                        text: root.dev.ok ? (qsTr("键盘图 · MT ") + root.slotUsed("mt") + "/" + root.slotTotal("mt")
+                                           + " · DKS " + root.slotUsed("dks") + "/" + root.slotTotal("dks")
+                                           + " · TGL " + root.slotUsed("tgl") + "/" + root.slotTotal("tgl"))
                                           : qsTr("键盘图")
                         font.bold: true
                         color: HusTheme.Primary.colorTextPrimary
                     }
                     Repeater {
-                        model: root.layerNames
+                        model: root.layerCount
                         delegate: HusButton {
                             focusPolicy: Qt.NoFocus
                             text: root.layerNames[index]

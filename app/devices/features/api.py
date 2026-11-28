@@ -498,40 +498,167 @@ def _plain(value: Any) -> Any:
     return value
 
 
+def _update_plain(target: dict, section: Any) -> None:
+    """Merge one canonical section into *target* as plain values."""
+    plain = _plain(section)
+    if isinstance(plain, dict):
+        target.update(plain)
+
+
+def _plain_sequence(value: Any) -> list:
+    """Plain list view: None becomes [] and a non-list value gets wrapped."""
+    plain = _plain(value)
+    if plain is None:
+        return []
+    if isinstance(plain, list):
+        return plain
+    return [plain]
+
+
 @dataclass
 class CanonicalState:
     """Model-independent projection of one keyboard's configuration.
 
-    Phase 0 stores the *shape* only: the backend may attach capabilities and
-    limits to a state read, but the existing NANO68 backend state is not
-    migrated into this object yet.  Every field except schema is a plain
-    mapping/list so a future provider can grow the projection additively
-    (unknown fields are also accepted through extra).
+    Phase 2 lands the NANO68 backend state in this object: the flat dev.*
+    map that used to be hand-built inside Nano68StateProvider.read_state is
+    now a *projection* of the canonical sections filled here.  A provider
+    owns the sections, to_qml() produces the legacy flat map QML consumes
+    (the golden tests pin it item by item against the pre-migration
+    construction), and to_dict() exposes the nested canonical view for tests
+    and the future QML migration without duplicating that payload in every
+    current() push.
+
+    Sections are plain mappings/lists on purpose: they stay JSON/QVariant
+    friendly (no Qt, no device objects), a second model can fill the same
+    sections with its own keys, and model-specific additions can go into
+    extra (whose keys to_qml() appends additively).  Section to flat QML key
+    mapping:
+
+    * status -> ok, version, build
+    * performance -> rate, rateName, debounce, debounceName, bottomOptimize
+    * lighting -> mode, modeName, brightness, speed, color, fullColor,
+      sideMode, sideName, sideBrightness, sideSpeed, sideColor, sideFullColor
+    * travel -> keys (per-key travel projection; other keys stay
+      canonical-only extras)
+    * perkey -> perkey ([[r, g, b], ...])
+    * layout -> layout
+    * board -> boardW, boardH
+    * catalogs -> layerNames, modes, sideNames
+    * slots -> slots
+    * limits -> limits
+    * capabilities -> capabilities
+    * identity -> identity
+    * schema tags -> schema {state, capabilities, canonical}
+    * extra -> additive top-level keys
     """
 
+    #: Canonical projection version (dev.schema.canonical / to_dict schema).
     schema: int = CANONICAL_STATE_SCHEMA
+    #: Raw device-state schema tag (dev.schema.state).
+    state_schema: int = 1
+    #: Capability-map schema tag (dev.schema.capabilities).
+    capabilities_schema: int = 1
+    #: Device identity facts: uid/serial/path/adapter/model.
     identity: Mapping[str, Any] = field(default_factory=dict)
-    limits: Mapping[str, Any] = field(default_factory=dict)
-    layout: list = field(default_factory=list)
-    travel: Mapping[str, Any] = field(default_factory=dict)
-    lighting: Mapping[str, Any] = field(default_factory=dict)
+    #: Header/status facts: ok/version/build.
+    status: Mapping[str, Any] = field(default_factory=dict)
+    #: Performance domain: rate/rateName/debounce/debounceName/bottomOptimize.
     performance: Mapping[str, Any] = field(default_factory=dict)
-    perkey: Mapping[str, Any] = field(default_factory=dict)
+    #: Lighting domain: mode/side light settings (flat dev names).
+    lighting: Mapping[str, Any] = field(default_factory=dict)
+    #: Travel domain: keys is the per-key magnetic-travel projection.
+    travel: Mapping[str, Any] = field(default_factory=dict)
+    #: Per-key RGB rows: [[r, g, b], ...].
+    perkey: list = field(default_factory=list)
+    #: Physical board layout rows (match/display/x/y/w/idx/labels/adv).
+    layout: list = field(default_factory=list)
+    #: Board geometry: boardW/boardH in key units.
+    board: Mapping[str, Any] = field(default_factory=dict)
+    #: Display catalogs: layerNames/modes/sideNames.
+    catalogs: Mapping[str, Any] = field(default_factory=dict)
+    #: Advanced-slot usage per domain: mt/dks/tgl {used, total}.
     slots: Mapping[str, Any] = field(default_factory=dict)
+    #: Limits (counts/bounds) published to QML.
+    limits: Mapping[str, Any] = field(default_factory=dict)
+    #: Capability flags of the active device.
     capabilities: Mapping[str, Any] = field(default_factory=dict)
-    #: Extension point for model-specific/additive projections.
+    #: Extension point for model-specific/additive flat projections.
     extra: Mapping[str, Any] = field(default_factory=dict)
 
-    QML_FIELDS = ("schema", "identity", "limits", "layout", "travel",
-                  "lighting", "performance", "perkey", "slots", "capabilities",
-                  "extra")
+    #: Flat keys to_qml() produces for the NANO68 dev/QML bridge, in
+    #: insertion order.  Locked compatibility contract: QML reads these names
+    #: and the provider must fill every one of them.
+    QML_KEYS = (
+        "ok", "version", "build",
+        "rate", "rateName", "debounce", "debounceName", "bottomOptimize",
+        "mode", "modeName", "brightness", "speed", "color", "fullColor",
+        "sideMode", "sideName", "sideBrightness", "sideSpeed", "sideColor",
+        "sideFullColor",
+        "keys", "perkey", "layout", "boardW", "boardH",
+        "layerNames", "slots", "modes", "sideNames",
+        "capabilities", "limits", "schema", "identity",
+    )
 
     def to_qml(self) -> dict:
-        """Plain, QVariantMap-friendly projection for the QML/dev bridge."""
-        out = {}
-        for name in self.QML_FIELDS:
-            out[name] = _plain(getattr(self, name))
+        """Flat, QVariantMap-friendly dev projection for the QML bridge.
+
+        The legacy key names/values are preserved exactly and the canonical
+        sections never leak into the map.  Keys from extra are appended
+        additively (a canonical-only key cannot overwrite a contract key).
+        """
+        out: dict = {}
+        _update_plain(out, self.status)
+        _update_plain(out, self.performance)
+        _update_plain(out, self.lighting)
+        travel = self.travel if isinstance(self.travel, Mapping) else {}
+        out["keys"] = _plain_sequence(travel.get("keys"))
+        out["perkey"] = _plain_sequence(self.perkey)
+        out["layout"] = _plain_sequence(self.layout)
+        _update_plain(out, self.board)
+        catalogs = _plain(self.catalogs)
+        if not isinstance(catalogs, dict):
+            catalogs = {}
+        out["layerNames"] = _plain_sequence(catalogs.get("layerNames"))
+        out["slots"] = _plain(self.slots)
+        out["modes"] = _plain_sequence(catalogs.get("modes"))
+        out["sideNames"] = _plain_sequence(catalogs.get("sideNames"))
+        out["capabilities"] = _plain(self.capabilities)
+        out["limits"] = _plain(self.limits)
+        out["schema"] = {
+            "state": int(self.state_schema),
+            "capabilities": int(self.capabilities_schema),
+            "canonical": int(self.schema),
+        }
+        out["identity"] = _plain(self.identity)
+        extra = _plain(self.extra)
+        if isinstance(extra, dict):
+            for key, value in extra.items():
+                if key not in out:
+                    out[key] = value
         return out
+
+    def to_dict(self) -> dict:
+        """Nested canonical section view (additive; not the QML contract)."""
+        return {
+            "schema": {
+                "state": int(self.state_schema),
+                "capabilities": int(self.capabilities_schema),
+                "canonical": int(self.schema),
+            },
+            "identity": _plain(self.identity),
+            "status": _plain(self.status),
+            "performance": _plain(self.performance),
+            "lighting": _plain(self.lighting),
+            "travel": _plain(self.travel),
+            "perkey": _plain(self.perkey),
+            "layout": _plain(self.layout),
+            "board": _plain(self.board),
+            "catalogs": _plain(self.catalogs),
+            "slots": _plain(self.slots),
+            "limits": _plain(self.limits),
+            "capabilities": _plain(self.capabilities),
+            "extra": _plain(self.extra),
+        }
 
 
 class KeyboardSession(Protocol):

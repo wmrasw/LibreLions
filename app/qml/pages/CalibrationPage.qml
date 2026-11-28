@@ -6,6 +6,15 @@ import "../components"
 Item {
     id: root
     property var dev: ({})
+    // 键盘图尺寸优先取设备能力；旧后端 / 未连接设备时回退 NANO68 的 16×5。
+    readonly property int boardWidth: {
+        var value = root.dev ? root.dev.boardW : undefined;
+        return (typeof value === "number" && value > 0) ? Math.floor(value) : 16;
+    }
+    readonly property int boardHeight: {
+        var value = root.dev ? root.dev.boardH : undefined;
+        return (typeof value === "number" && value > 0) ? Math.floor(value) : 5;
+    }
     property bool monitorOn: false
     property bool calibrating: false
     property var depths: []
@@ -99,8 +108,8 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     layout: root.dev.ok ? root.dev.layout : []
-                    boardW: root.dev.ok ? root.dev.boardW : 16
-                    boardH: root.dev.ok ? root.dev.boardH : 5
+                    boardW: root.boardWidth
+                    boardH: root.boardHeight
                     currentLayer: 0
                     calActive: root.monitorOn
                     calDetail: root.calibrating

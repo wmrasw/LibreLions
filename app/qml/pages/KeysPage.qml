@@ -9,6 +9,15 @@ Item {
     clip: true
     property var dev: ({})
     signal performanceRequested()
+    // 键盘图尺寸优先取设备能力；旧后端 / 未连接设备时回退 NANO68 的 16×5。
+    readonly property int boardWidth: {
+        var value = root.dev ? root.dev.boardW : undefined;
+        return (typeof value === "number" && value > 0) ? Math.floor(value) : 16;
+    }
+    readonly property int boardHeight: {
+        var value = root.dev ? root.dev.boardH : undefined;
+        return (typeof value === "number" && value > 0) ? Math.floor(value) : 5;
+    }
     readonly property int sidePanelWidth: 380
     readonly property int keyboardPanelWidth: Math.max(0, width - sidePanelWidth - 54)
     readonly property bool narrow: keyboardPanelWidth < 620
@@ -397,8 +406,8 @@ Item {
                     Layout.fillHeight: true
                     Layout.minimumWidth: 0
                     layout: root.dev.ok ? root.dev.layout : []
-                    boardW: root.dev.ok ? root.dev.boardW : 16
-                    boardH: root.dev.ok ? root.dev.boardH : 5
+                    boardW: root.boardWidth
+                    boardH: root.boardHeight
                     currentLayer: 0
                     selectedIdx: root.selectedIdx
                     multiSelect: true

@@ -2591,6 +2591,14 @@ _fam_desc = _fam_adapter._descriptor("x\\vid_373b&pid_106b&mi_01")
 check("NANO68 adapter family descriptor model",
       _fam_desc.model == "NANO68 Pro"
       and _fam_desc.product == "MADLIONS NANO68 Pro")
+_fam_feats = _fam_adapter.features("x\\vid_373b&pid_106b&mi_01")
+check("experimental Pro exposes full writable feature facade",
+      len(_fam_feats) == 9
+      and _fam_feats.supports("lighting")
+      and _fam_feats.supports("remap")
+      and _fam_feats.supports("backup")
+      and _fam_feats.provider("lighting") is not None
+      and _fam_feats.provider("remap") is not None)
 
 # ---- Phase 0 feature contract / capability detail ----
 _cap_empty = _device_descriptor.DeviceCapabilities()
@@ -2800,6 +2808,173 @@ class _ProviderSession:
 
 
 _provider_path = r"\\?\hid#vid_373b&pid_1064&mi_01#provider-test"
+# ---- frozen pre-CanonicalState state projection (golden oracle) ----
+def _legacy_state_snapshot(session, context):
+    """The pre-Phase-2 Nano68StateProvider.read_state() projection.
+
+    Frozen copy of HEAD 9d67607 app/devices/features/nano68/providers/state.py
+    read_state(): the golden oracle proving the CanonicalState migration is
+    behaviour preserving.  Do NOT update it when the provider changes; it only
+    gets replaced together with an intentional dev-contract change.
+    """
+    from app.i18n import T as _state_T
+
+    cats = _nano68_features.catalogs
+    info = session.get_info() or {}
+    actual_path = str(
+        getattr(getattr(session, "hid", None), "path", "") or context.path
+        or context.target_path or "")
+    kb_func = session.get_func()
+    kb_travel_raw = session.get_travel_raw()
+    func = n68.parse_func(kb_func)
+    travel = n68.parse_travel(kb_travel_raw)
+    layer_raw = [session.get_keymap_raw(layer) for layer in range(cats.LAYERS)]
+    default_raw = session.get_default_keys_raw(0)
+    dsk = session.get_dsk()
+    mt = session.get_mt()
+    tgl = session.get_tgl()
+    perkey_raw = session.get_perkey_light()
+    app_reply = session.xfer(n68.CMD["get_app"], 0, 0x38, 0x1F4)
+    app_raw = app_reply["data"] if app_reply else b""
+    macro_raw = session.read_chunks(n68.CMD["get_macro"], 0, 0x400)
+
+    cal_keymap = {}
+    for idx in range(128):
+        e = layer_raw[0][3 * idx:3 * idx + 3]
+        if len(e) == 3 and e[0] != 0xFF:
+            cal_keymap.setdefault((e[0], e[1], e[2]), idx)
+    for idx in range(128):
+        e = default_raw[3 * idx:3 * idx + 3]
+        if len(e) == 3 and e[0] != 0xFF:
+            cal_keymap.setdefault((e[0], e[1], e[2]), idx)
+
+    layers = [n68.decode_keymap(raw) for raw in layer_raw]
+    km = layers[0]
+    identity_entries = n68.decode_keymap(default_raw)
+    layout = cats.map_layout(identity_entries, layers)
+    for item in layout:
+        idx = item["idx"]
+        adv = []
+        for li in range(cats.LAYERS):
+            e = layers[li][idx] if 0 <= idx < len(layers[li]) else None
+            adv.append(cats.adv_binding(e, layers[li], identity_entries, dsk,
+                                        mt, tgl, travel, idx))
+        item["adv"] = adv
+    slots = {
+        "mt": {"used": cats.slot_usage(mt, 6), "total": 32},
+        "dks": {"used": cats.slot_usage(dsk, 24), "total": 32},
+        "tgl": {"used": cats.slot_usage(tgl, 3), "total": 32},
+    }
+
+    keys = []
+    for i, e in enumerate(travel):
+        if not e or not (e.get("point_raw") or e.get("shaft_type")):
+            continue
+        if i < len(km) and km[i].get("type") in (0x00, 0xFF):
+            continue
+        label = "-"
+        if i < len(km):
+            try:
+                label = _state_T(n68._entry_label(km[i]))
+            except Exception:  # noqa: BLE001 - labels are best effort
+                label = "-"
+        keys.append({
+            "index": i,
+            "name": label,
+            "act": round(e.get("actuation_mm", 0), 2),
+            "prt": round(e.get("press_rt_mm", 0), 2),
+            "rrt": round(e.get("release_rt_mm", 0), 2),
+            "pdz": round(e.get("press_deadzone_raw", 0) / 100.0, 2),
+            "rdz": round(e.get("release_deadzone_raw", 0) / 100.0, 2),
+            "shaft": e.get("shaft_type", 0),
+            "shaftName": cats.SHAFT_INFO.get(
+                e.get("shaft_type", 0), (_state_T("未知"), 4.0))[0],
+            "shaftTotal": cats.SHAFT_INFO.get(
+                e.get("shaft_type", 0), (_state_T("未知"), 4.0))[1],
+            "trigger_type": e.get("trigger_type", 0),
+        })
+
+    config_fp = ""
+    try:
+        config_fp = n68.config_fingerprint({
+            "func": bytes(kb_func),
+            "app": bytes(app_raw),
+            "travel": bytes(kb_travel_raw),
+            "keymap_layers": [bytes(x) for x in layer_raw],
+            "macro": bytes(macro_raw),
+            "dsk": bytes(dsk), "mt": bytes(mt), "tgl": bytes(tgl),
+            "light": bytes(perkey_raw),
+        })
+    except Exception:  # noqa: BLE001 - fingerprint is best effort
+        config_fp = ""
+
+    color = func.get("color") or [114, 46, 209]
+    side = func.get("sidelightColor") or [255, 0, 0]
+    capabilities = dict(context.capabilities or {})
+    limits = {
+        "layers": cats.LAYERS,
+        "keys": len(layout),
+        "macroSlots": 10,
+        "macroBytes": 0x400,
+        "slots": {name: dict(info_value) for name, info_value in slots.items()},
+        "brightness": {"min": 0, "max": 100},
+        "speed": {"min": 0, "max": 4},
+        "travelMm": {"min": 0.05, "max": 3.4},
+    }
+    identity_path = actual_path or context.target_path
+    identity = {
+        "uid": str(context.uid or getattr(session, "device_uid", "") or ""),
+        "serial": str(getattr(session, "device_serial", "") or ""),
+        "path": str(identity_path or ""),
+        "adapter": str(context.adapter_id or ""),
+        "model": str(context.model or cats.DEVICE_MODEL),
+    }
+    info_map = {
+        "ok": True,
+        "version": info.get("version") or "?",
+        "build": info.get("build") or "?",
+        "rate": func.get("reportRates", 0),
+        "rateName": n68.RATE_NAMES.get(func.get("reportRates"), "?"),
+        "debounce": func.get("antiShakeRating", 0),
+        "debounceName": n68.DEBOUNCE_NAMES.get(func.get("antiShakeRating"), "?"),
+        "bottomOptimize": bool(func.get("alwaysTriggeredWhenItHitsBottom", 0)),
+        "mode": func.get("mode", 0),
+        "modeName": cats.mode_name(func.get("mode", 0)),
+        "brightness": func.get("brightness", 60),
+        "speed": func.get("speed", 2),
+        "color": list(color),
+        "fullColor": bool(func.get("colorMark", 0)),
+        "sideMode": func.get("sidelightMode", 4),
+        "sideName": cats.side_name(func.get("sidelightMode", 4)),
+        "sideBrightness": func.get("sidelightBrightness", 60),
+        "sideSpeed": func.get("sidelightSpeed", 4),
+        "sideColor": list(side),
+        "sideFullColor": bool(func.get("sidelightColorMark", 0)),
+        "keys": keys,
+        "perkey": [[perkey_raw[i], perkey_raw[i + 1], perkey_raw[i + 2]]
+                   for i in range(0, len(perkey_raw) - 2, 3)],
+        "layout": layout,
+        "boardW": cats.board_width(),
+        "boardH": cats.board_height(),
+        "layerNames": list(cats.LAYER_NAMES),
+        "slots": slots,
+        "modes": list(cats.MODE_NAMES),
+        "sideNames": list(cats.SIDE_NAMES),
+        "capabilities": capabilities,
+        "limits": limits,
+        "schema": {"state": 1, "capabilities": 1, "canonical": 1},
+        "identity": identity,
+    }
+    device = {
+        "uid": getattr(session, "device_uid", ""),
+        "serial": getattr(session, "device_serial", ""),
+        "path": actual_path,
+        "adapter": str(context.adapter_id or ""),
+    }
+    return {"info": info_map, "device": device, "cal_keymap": cal_keymap,
+            "config_fp": config_fp}
+
+
 _provider_session = _ProviderSession(_provider_path)
 _provider_context = _nano68_features.StateContext(
     path=_provider_path, target_path=_provider_path,
@@ -2809,7 +2984,8 @@ _provider_snapshot = _nano68_features.Nano68StateProvider().read_state(
     _provider_session, _provider_context)
 _provider_info = _provider_snapshot.get("info") or {}
 check("HAL NANO68 state provider snapshot shape",
-      set(_provider_snapshot) == {"info", "device", "cal_keymap", "config_fp"}
+      set(_provider_snapshot) == {"info", "device", "cal_keymap", "config_fp",
+                                  "canonical"}
       and _provider_info.get("ok") is True
       and _provider_info.get("version") == "1.2"
       and _provider_info.get("mode") == 3
@@ -2823,7 +2999,11 @@ check("HAL NANO68 state provider snapshot shape",
           == {"remap": True, "lighting.perkey": True}
       and _provider_info.get("identity", {}).get("uid") == "serial:EFFECTIVE"
       and _provider_info.get("identity", {}).get("adapter") == "nano68"
-      and bool(_provider_snapshot.get("config_fp")))
+      and bool(_provider_snapshot.get("config_fp"))
+      and ((_provider_snapshot.get("canonical") or {})
+           .get("schema", {}).get("canonical")) == _features.CANONICAL_STATE_SCHEMA
+      and ((_provider_snapshot.get("canonical") or {})
+           .get("limits", {}).get("lighting", {}).get("modeCount")) == 24)
 check("HAL NANO68 state provider read order + device identity",
       [call[0] for call in _provider_session.calls]
           == ["get_info", "get_func", "get_travel_raw",
@@ -2840,6 +3020,138 @@ check("HAL NANO68 state provider travel projection",
       and abs(_provider_info["keys"][0]["act"] - 1.2) < 0.011
       and _provider_info["keys"][0]["shaftName"]
           == _nano68_features.catalogs.SHAFT_INFO[2][0])
+
+# ---- Phase 2: CanonicalState golden (new provider == frozen old projection) ----
+_canonical_state_a = _GoldenDeviceState()
+_canonical_state_b = _GoldenDeviceState()
+_canonical_path = r"\\?\hid#vid_373b&pid_1064&mi_01#canonical-golden"
+_canonical_ctx = _nano68_features.StateContext(
+    path=_canonical_path, target_path=_canonical_path,
+    uid="serial:CANON", adapter_id="nano68", model="NANO68",
+    capabilities={"remap": True, "lighting.perkey": True})
+_canonical_legacy_session = _GoldenSession(_canonical_state_a, _canonical_path)
+_canonical_new_session = _GoldenSession(_canonical_state_b, _canonical_path)
+_canonical_legacy = _legacy_state_snapshot(_canonical_legacy_session,
+                                          _canonical_ctx)
+_canonical_new = _nano68_features.Nano68StateProvider().read_state(
+    _canonical_new_session, _canonical_ctx)
+_legacy_info = _canonical_legacy["info"]
+_new_info = _canonical_new["info"]
+_legacy_limits = _legacy_info["limits"]
+_new_limits = _new_info["limits"]
+
+check("HAL NANO68 canonical golden read order + side outputs equal",
+      _canonical_new_session.calls == _canonical_legacy_session.calls
+      and _canonical_new.get("device") == _canonical_legacy.get("device")
+      and _canonical_new.get("cal_keymap") == _canonical_legacy.get("cal_keymap")
+      and _canonical_new.get("config_fp") == _canonical_legacy.get("config_fp"))
+check("HAL NANO68 canonical golden flat info item-by-item equal",
+      tuple(_new_info) == tuple(_legacy_info)
+      and {key: value for key, value in _new_info.items() if key != "limits"}
+          == {key: value for key, value in _legacy_info.items()
+              if key != "limits"})
+check("HAL NANO68 canonical golden limits additive",
+      all(_new_limits.get(key) == value
+          for key, value in _legacy_limits.items())
+      and set(_new_limits) - set(_legacy_limits) == {"lighting"}
+      and _new_limits["lighting"] == {"modeCount": 24, "offIndex": 23,
+                                      "sideModeCount": 5, "sideOffIndex": 4})
+_new_layout = _new_info["layout"]
+check("HAL NANO68 canonical golden layout labels/adv",
+      len(_new_layout) == 68
+      and all(len(item["labels"]) == _nano68_features.catalogs.LAYERS
+              and len(item["adv"]) == _nano68_features.catalogs.LAYERS
+              for item in _new_layout)
+      and any(item["idx"] >= 0 for item in _new_layout)
+      and any(adv.get("kind") == "key"
+              for item in _new_layout if item["idx"] >= 0
+              for adv in item["adv"]))
+_new_keys = _new_info["keys"]
+check("HAL NANO68 canonical golden travel keys filter",
+      [item["index"] for item in _new_keys] == list(range(6))
+      and all(item["name"] != "-" for item in _new_keys))
+check("HAL NANO68 canonical golden perkey/slots/board",
+      len(_new_info["perkey"]) == 128
+      and all(len(row) == 3 and all(0 <= channel <= 255 for channel in row)
+              for row in _new_info["perkey"])
+      and _new_info["slots"] == _new_limits["slots"]
+      and _new_info["slots"]["mt"]["total"] == 32
+      and _new_info["boardW"] == _nano68_features.catalogs.board_width()
+      and _new_info["boardH"] == _nano68_features.catalogs.board_height())
+check("HAL NANO68 canonical flat info keeps the QML dev contract",
+      tuple(_new_info) == _features.CanonicalState.QML_KEYS
+      and set(_legacy_info) == set(_features.CanonicalState.QML_KEYS)
+      and "canonical" not in _new_info
+      and "travel" not in _new_info and "lighting" not in _new_info)
+_performance_flat = ("rate", "rateName", "debounce", "debounceName",
+                     "bottomOptimize")
+_lighting_flat = ("mode", "modeName", "brightness", "speed", "color",
+                  "fullColor", "sideMode", "sideName", "sideBrightness",
+                  "sideSpeed", "sideColor", "sideFullColor")
+_canonical_view = _canonical_new["canonical"]
+check("HAL NANO68 canonical snapshot mirrors the flat dev state",
+      _canonical_view["schema"] == _new_info["schema"]
+      and _canonical_view["identity"] == _new_info["identity"]
+      and _canonical_view["status"] == {key: _new_info[key]
+                                        for key in ("ok", "version", "build")}
+      and _canonical_view["performance"] == {key: _new_info[key]
+                                             for key in _performance_flat}
+      and _canonical_view["lighting"] == {key: _new_info[key]
+                                          for key in _lighting_flat}
+      and _canonical_view["travel"]["keys"] == _new_info["keys"]
+      and _canonical_view["perkey"] == _new_info["perkey"]
+      and _canonical_view["layout"] == _new_info["layout"]
+      and _canonical_view["board"] == {"boardW": _new_info["boardW"],
+                                       "boardH": _new_info["boardH"]}
+      and _canonical_view["catalogs"] == {"layerNames": _new_info["layerNames"],
+                                          "modes": _new_info["modes"],
+                                          "sideNames": _new_info["sideNames"]}
+      and _canonical_view["slots"] == _new_info["slots"]
+      and _canonical_view["limits"] == _new_info["limits"]
+      and _canonical_view["capabilities"] == _new_info["capabilities"])
+
+# ---- Phase 2: limits/catalogs QML can read instead of hard-coding ----
+check("HAL NANO68 state limits span layers/keys/macros/travel/lighting",
+      _provider_info["limits"]["layers"]
+          == _nano68_features.catalogs.LAYERS == 4
+      and _provider_info["limits"]["keys"] == len(_provider_info["layout"])
+      and _provider_info["limits"]["macroSlots"] == 10
+      and _provider_info["limits"]["macroBytes"] == 0x400
+      and _provider_info["limits"]["brightness"] == {"min": 0, "max": 100}
+      and _provider_info["limits"]["speed"] == {"min": 0, "max": 4}
+      and _provider_info["limits"]["travelMm"] == {"min": 0.05, "max": 3.4}
+      and _provider_info["limits"]["slots"] == _provider_info["slots"]
+      and _provider_info["limits"]["lighting"] == {
+          "modeCount": 24, "offIndex": 23,
+          "sideModeCount": 5, "sideOffIndex": 4})
+check("HAL NANO68 state catalogs/schema mirror model constants",
+      _provider_info["layerNames"]
+          == list(_nano68_features.catalogs.LAYER_NAMES)
+      and _provider_info["modes"]
+          == list(_nano68_features.catalogs.MODE_NAMES)
+      and len(_provider_info["modes"]) == 24
+      and _provider_info["sideNames"]
+          == list(_nano68_features.catalogs.SIDE_NAMES)
+      and len(_provider_info["sideNames"]) == 5
+      and _provider_info["schema"] == {
+          "state": 1, "capabilities": 1,
+          "canonical": _features.CANONICAL_STATE_SCHEMA})
+check("HAL NANO68 state value domains stay locked",
+      _new_info["rate"] in n68.RATE_NAMES
+      and _new_info["rateName"] == n68.RATE_NAMES[_new_info["rate"]]
+      and _new_info["debounce"] in n68.DEBOUNCE_NAMES
+      and _new_info["debounceName"]
+          == n68.DEBOUNCE_NAMES[_new_info["debounce"]]
+      and _new_info["modeName"]
+          == _nano68_features.catalogs.mode_name(_new_info["mode"])
+      and _new_info["sideName"]
+          == _nano68_features.catalogs.side_name(_new_info["sideMode"])
+      and all(isinstance(channel, int) and 0 <= channel <= 255
+              for channel in (_new_info["color"] + _new_info["sideColor"]))
+      and _new_info["bottomOptimize"]
+          == bool(n68.parse_func(_canonical_state_b.block("func"))
+                  .get("alwaysTriggeredWhenItHitsBottom", 0)))
+
 _lighting_provider = _nano68_features.Nano68LightingProvider()
 _built_func = _lighting_provider.build_light_func(bytes(0x38), {
     "mode": 1, "brightness": 55, "speed": 3, "color": [10, 20, 30],
@@ -2915,13 +3227,44 @@ _canonical = _features.CanonicalState(
     identity={"uid": "u1"}, limits={"layers": 4},
     capabilities={"remap": True})
 _canonical_qml = _canonical.to_qml()
-check("HAL CanonicalState projection skeleton",
-      set(_canonical_qml) == set(_features.CanonicalState.QML_FIELDS)
-      and _canonical_qml["schema"] == _features.CANONICAL_STATE_SCHEMA
+check("HAL CanonicalState empty projection shape",
+      _canonical_qml["schema"] == {
+          "state": 1, "capabilities": 1,
+          "canonical": _features.CANONICAL_STATE_SCHEMA}
       and _canonical_qml["identity"] == {"uid": "u1"}
       and _canonical_qml["capabilities"] == {"remap": True}
+      and _canonical_qml["limits"] == {"layers": 4}
       and _canonical_qml["layout"] == []
-      and _canonical_qml["travel"] == {})
+      and _canonical_qml["keys"] == []
+      and _canonical_qml["perkey"] == []
+      and _canonical_qml["slots"] == {}
+      and "travel" not in _canonical_qml
+      and "lighting" not in _canonical_qml
+      and "boardW" not in _canonical_qml)
+_additive = _features.CanonicalState(
+    status={"ok": True},
+    extra={"ok": False, "futureKey": 7})
+_additive_qml = _additive.to_qml()
+check("HAL CanonicalState extra keys are additive and cannot shadow dev keys",
+      _additive_qml["ok"] is True and _additive_qml["futureKey"] == 7)
+_versions = _features.CanonicalState(
+    schema=4, state_schema=2, capabilities_schema=3).to_qml()
+check("HAL CanonicalState schema tags",
+      _versions["schema"] == {"state": 2, "capabilities": 3, "canonical": 4})
+_canonical_dict = _features.CanonicalState(
+    identity={"uid": "u2"}, status={"ok": True},
+    board={"boardW": 16, "boardH": 5}, limits={"layers": 4}).to_dict()
+check("HAL CanonicalState canonical dict is the nested section view",
+      set(_canonical_dict) == {"schema", "identity", "status", "performance",
+                               "lighting", "travel", "perkey", "layout",
+                               "board", "catalogs", "slots", "limits",
+                               "capabilities", "extra"}
+      and _canonical_dict["schema"]["canonical"]
+          == _features.CANONICAL_STATE_SCHEMA
+      and _canonical_dict["identity"] == {"uid": "u2"}
+      and _canonical_dict["board"] == {"boardW": 16, "boardH": 5}
+      and _canonical_dict["limits"] == {"layers": 4}
+      and _canonical_dict["layout"] == [])
 check("HAL KeyboardSession protocol documented",
       all(callable(getattr(_features.KeyboardSession, name, None))
           for name in ("start", "stop", "xfer", "read_chunks", "get_info",
@@ -4392,11 +4735,17 @@ else:
                       isinstance(_cap_dev.get("limits"), dict)
                       and _cap_dev["limits"].get("layers") == 4
                       and _cap_dev["limits"].get("slots", {}).get("mt", {}).get("total") == 32
+                      and _cap_dev["limits"].get("keys")
+                          == len(_cap_dev.get("layout") or [])
+                      and _cap_dev["limits"].get("lighting") == {
+                          "modeCount": 24, "offIndex": 23,
+                          "sideModeCount": 5, "sideOffIndex": 4}
                       and _cap_dev.get("schema", {}).get("canonical") == 1
                       and _cap_dev.get("schema", {}).get("capabilities") == 1
                       and _cap_dev.get("identity", {}).get("uid") == _cap_desc.uid
                       and _cap_dev.get("identity", {}).get("adapter")
-                          == _fake_adapter.FAKE_ADAPTER_ID)
+                          == _fake_adapter.FAKE_ADAPTER_ID
+                      and "canonical" not in _cap_dev)
                 check("backend existing dev keys preserved",
                       {"ok", "version", "layout", "keys", "slots", "modes",
                        "sideNames"} <= set(_cap_dev))
@@ -5289,6 +5638,18 @@ else:
                       and _cal_finish_routed.get("ok") is True
                       and _route_backup_result.get("ok") is True
                       and _route_factory.get("ok") is True)
+                _state_snapshot = _h["backend"]._read_state_data()
+                check("backend read-state snapshot carries canonical projection",
+                      set(_state_snapshot) == {"info", "device", "cal_keymap",
+                                               "config_fp", "canonical"}
+                      and "canonical" not in _state_snapshot["info"]
+                      and _state_snapshot["canonical"]["schema"]["canonical"]
+                          == _features.CANONICAL_STATE_SCHEMA
+                      and _state_snapshot["canonical"]["catalogs"]["modes"]
+                          == list(_nano68_features.catalogs.MODE_NAMES)
+                      and _state_snapshot["info"]["limits"]["lighting"]
+                          == {"modeCount": 24, "offIndex": 23,
+                              "sideModeCount": 5, "sideOffIndex": 4})
                 _facade = _h["backend"]._features()
                 check("all nine feature domains expose providers",
                       set(_facade.providers) == _ALL_PROVIDER_KEYS

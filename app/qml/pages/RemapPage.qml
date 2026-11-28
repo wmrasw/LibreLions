@@ -16,7 +16,27 @@ Item {
     property var visibleOptions: []
     property int tabIndex: 0
 
-    readonly property var layerNames: [qsTr("普通层"), "FN1", "FN2(Mac)", "FN3"]
+    // 层名 / 层数以设备能力为准；旧后端或未连接设备时回退 NANO68 的 4 层常量。
+    readonly property var layerNames: {
+        var out = [];
+        var src = root.dev ? root.dev.layerNames : null;
+        if (src && typeof src !== "string" && typeof src.length === "number") {
+            for (var i = 0; i < src.length; i++)
+                out.push(String(src[i]));
+        }
+        if (out.length === 0)
+            out = [qsTr("普通层"), "FN1", "FN2(Mac)", "FN3"];
+        return out;
+    }
+    readonly property int layerCount: {
+        var n = 0;
+        var limits = root.dev ? root.dev.limits : null;
+        if (limits && typeof limits === "object" && typeof limits.layers === "number" && limits.layers > 0)
+            n = Math.floor(limits.layers);
+        if (n <= 0)
+            n = root.layerNames.length;
+        return Math.max(1, Math.min(n, root.layerNames.length));
+    }
     readonly property var tabNames: [qsTr("键盘按键"), qsTr("系统"), qsTr("宏"), qsTr("灯效"), qsTr("扩展")]
     readonly property var tabGroups: [
         [qsTr("字母"), qsTr("数字"), qsTr("功能"), qsTr("功能键"), qsTr("修饰键")],
@@ -65,6 +85,14 @@ Item {
         selectedKey = selectedIdx >= 0 ? findLayoutEntry(selectedIdx) : null;
     }
 
+    // 设备层数可能少于 NANO68 的 4 层：把当前层夹在 [0, layerCount-1]。
+    function clampCurrentLayer() {
+        if (root.currentLayer >= root.layerCount)
+            root.currentLayer = root.layerCount - 1;
+        else if (root.currentLayer < 0)
+            root.currentLayer = 0;
+    }
+
     function doApplyRemap() {
         if (selectedIdx < 0 || pendingToken === "") return;
         var allow = backend.isFactoryResetToken(pendingToken);
@@ -80,7 +108,11 @@ Item {
         doApplyRemap();
     }
 
-    onDevChanged: refreshSelected()
+    onDevChanged: {
+        clampCurrentLayer();
+        refreshSelected();
+    }
+    onLayerCountChanged: clampCurrentLayer()
     onVisibleChanged: {
         if (!visible) {
             selectedIdx = -1;
@@ -92,6 +124,7 @@ Item {
     Component.onCompleted: {
         keyOptions = backend.keyOptions();
         rebuildVisible();
+        clampCurrentLayer();
         refreshSelected();
     }
 
@@ -122,7 +155,7 @@ Item {
                     }
                     Item { Layout.fillWidth: true }
                     Repeater {
-                        model: root.layerNames
+                        model: root.layerCount
                         delegate: HusButton {
                             focusPolicy: Qt.NoFocus
                             text: root.layerNames[index]

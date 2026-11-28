@@ -3,7 +3,14 @@
 The parsing half of the backend's former _read_state_data() lives here: the
 provider receives an already-open (and started) session plus a StateContext
 carrying the backend-owned identity/capability facts, performs the exact same
-read sequence and returns the same {info, device, cal_keymap, config_fp} shape.
+read sequence and returns {info, device, cal_keymap, config_fp, canonical}.
+
+Phase 2: the state is built as a CanonicalState (app/devices/features/api.py)
+instead of a hand-built info_map.  info is canonical.to_qml(), i.e. the exact
+flat dev map QML already consumes (key names, values and order unchanged), and
+the additive canonical section view rides along for tests / future QML
+migration.  The backend only reads the four original keys, so this stays
+compatible with _read_state_data().
 
 Model-independent/backend-owned pieces deliberately stay in the backend:
 
@@ -20,7 +27,7 @@ from typing import Any, Mapping
 
 import n68
 
-from ...api import StateFeature
+from ...api import CANONICAL_STATE_SCHEMA, CanonicalState, StateFeature
 from ..catalogs import (
     DEVICE_MODEL,
     LAYER_NAMES,
@@ -46,6 +53,13 @@ SCHEMA_CAPABILITIES = 1
 
 _KEY_COUNT = 128
 _MACRO_BYTES = 0x400
+_MACRO_SLOTS = 10
+#: Lighting catalogs as limits so QML stops hard-coding counts/sentinels.
+#: Light-off is the last catalog entry in both firmware tables.
+_LIGHTING_MODE_COUNT = len(MODE_NAMES)
+_LIGHTING_OFF_INDEX = _LIGHTING_MODE_COUNT - 1
+_SIDE_MODE_COUNT = len(SIDE_NAMES)
+_SIDE_OFF_INDEX = _SIDE_MODE_COUNT - 1
 
 
 @dataclass
@@ -86,11 +100,14 @@ class Nano68StateProvider(StateFeature):
         }
 
     def read_state(self, session, context: StateContext | None = None) -> dict:
-        """Read the complete configuration (QObject-free); same shape as before.
+        """Read the complete configuration (QObject-free) as a CanonicalState.
 
-        Read order is part of the NANO68 protocol contract (the golden tests
-        pin it): info, func, travel, 4 keymap layers, factory defaults, dsk,
-        mt, tgl, per-key light, app block, macro area.
+        Returns {info, device, cal_keymap, config_fp, canonical}: info is the
+        flat dev projection (canonical.to_qml()) with the same keys/values as
+        the former hand-built info_map, canonical is the additive nested
+        section view.  Read order is part of the NANO68 protocol contract (the
+        golden tests pin it): info, func, travel, 4 keymap layers, factory
+        defaults, dsk, mt, tgl, per-key light, app block, macro area.
         """
         context = context or StateContext()
         info = session.get_info() or {}
@@ -185,12 +202,21 @@ class Nano68StateProvider(StateFeature):
         limits = {
             "layers": LAYERS,
             "keys": len(layout),
-            "macroSlots": 10,
+            "macroSlots": _MACRO_SLOTS,
             "macroBytes": _MACRO_BYTES,
             "slots": {name: dict(info_value) for name, info_value in slots.items()},
             "brightness": {"min": 0, "max": 100},
             "speed": {"min": 0, "max": 4},
             "travelMm": {"min": 0.05, "max": 3.4},
+            # Additive Phase 2 catalogs: QML can read the lighting mode counts
+            # and the "lights off" sentinel indexes instead of hard-coding them
+            # (24 backlight modes / off index 23, 5 side modes / off index 4).
+            "lighting": {
+                "modeCount": _LIGHTING_MODE_COUNT,
+                "offIndex": _LIGHTING_OFF_INDEX,
+                "sideModeCount": _SIDE_MODE_COUNT,
+                "sideOffIndex": _SIDE_OFF_INDEX,
+            },
         }
         identity_path = actual_path or context.target_path
         identity = {
@@ -200,46 +226,57 @@ class Nano68StateProvider(StateFeature):
             "adapter": str(context.adapter_id or ""),
             "model": str(context.model or DEVICE_MODEL),
         }
-        info_map = {
-            "ok": True,
-            "version": info.get("version") or "?",
-            "build": info.get("build") or "?",
-            "rate": func.get("reportRates", 0),
-            "rateName": n68.RATE_NAMES.get(func.get("reportRates"), "?"),
-            "debounce": func.get("antiShakeRating", 0),
-            "debounceName": n68.DEBOUNCE_NAMES.get(func.get("antiShakeRating"), "?"),
-            "bottomOptimize": bool(func.get("alwaysTriggeredWhenItHitsBottom", 0)),
-            "mode": func.get("mode", 0),
-            "modeName": mode_name(func.get("mode", 0)),
-            "brightness": func.get("brightness", 60),
-            "speed": func.get("speed", 2),
-            "color": list(color),
-            "fullColor": bool(func.get("colorMark", 0)),
-            "sideMode": func.get("sidelightMode", 4),
-            "sideName": side_name(func.get("sidelightMode", 4)),
-            "sideBrightness": func.get("sidelightBrightness", 60),
-            "sideSpeed": func.get("sidelightSpeed", 4),
-            "sideColor": list(side),
-            "sideFullColor": bool(func.get("sidelightColorMark", 0)),
-            "keys": keys,
-            "perkey": [[perkey_raw[i], perkey_raw[i + 1], perkey_raw[i + 2]]
-                       for i in range(0, len(perkey_raw) - 2, 3)],
-            "layout": layout,
-            "boardW": board_width(),
-            "boardH": board_height(),
-            "layerNames": list(LAYER_NAMES),
-            "slots": slots,
-            "modes": list(MODE_NAMES),
-            "sideNames": list(SIDE_NAMES),
-            "capabilities": capabilities,
-            "limits": limits,
-            "schema": {
-                "state": SCHEMA_STATE,
-                "capabilities": SCHEMA_CAPABILITIES,
-                "canonical": 1,
+        perkey = [[perkey_raw[i], perkey_raw[i + 1], perkey_raw[i + 2]]
+                  for i in range(0, len(perkey_raw) - 2, 3)]
+        # The canonical model is the source of truth; to_qml() is the legacy
+        # flat dev projection QML already consumes (key names, values and
+        # order preserved).  Additive limits keep the existing keys untouched.
+        canonical = CanonicalState(
+            schema=CANONICAL_STATE_SCHEMA,
+            state_schema=SCHEMA_STATE,
+            capabilities_schema=SCHEMA_CAPABILITIES,
+            identity=identity,
+            status={
+                "ok": True,
+                "version": info.get("version") or "?",
+                "build": info.get("build") or "?",
             },
-            "identity": identity,
-        }
+            performance={
+                "rate": func.get("reportRates", 0),
+                "rateName": n68.RATE_NAMES.get(func.get("reportRates"), "?"),
+                "debounce": func.get("antiShakeRating", 0),
+                "debounceName": n68.DEBOUNCE_NAMES.get(
+                    func.get("antiShakeRating"), "?"),
+                "bottomOptimize": bool(
+                    func.get("alwaysTriggeredWhenItHitsBottom", 0)),
+            },
+            lighting={
+                "mode": func.get("mode", 0),
+                "modeName": mode_name(func.get("mode", 0)),
+                "brightness": func.get("brightness", 60),
+                "speed": func.get("speed", 2),
+                "color": list(color),
+                "fullColor": bool(func.get("colorMark", 0)),
+                "sideMode": func.get("sidelightMode", 4),
+                "sideName": side_name(func.get("sidelightMode", 4)),
+                "sideBrightness": func.get("sidelightBrightness", 60),
+                "sideSpeed": func.get("sidelightSpeed", 4),
+                "sideColor": list(side),
+                "sideFullColor": bool(func.get("sidelightColorMark", 0)),
+            },
+            travel={"keys": keys},
+            perkey=perkey,
+            layout=layout,
+            board={"boardW": board_width(), "boardH": board_height()},
+            catalogs={
+                "layerNames": list(LAYER_NAMES),
+                "modes": list(MODE_NAMES),
+                "sideNames": list(SIDE_NAMES),
+            },
+            slots=slots,
+            limits=limits,
+            capabilities=capabilities,
+        )
         device = {
             "uid": getattr(session, "device_uid", ""),
             "serial": getattr(session, "device_serial", ""),
@@ -247,8 +284,13 @@ class Nano68StateProvider(StateFeature):
             "adapter": str(context.adapter_id or ""),
         }
         return {
-            "info": info_map,
+            # Compatibility contract: exact flat dev map QML consumes.
+            "info": canonical.to_qml(),
             "device": device,
             "cal_keymap": cal_keymap,
             "config_fp": config_fp,
+            # Additive canonical view for tests / future QML migration.  The
+            # backend reads only the four keys above, so the existing
+            # _read_state_data() shape keeps working.
+            "canonical": canonical.to_dict(),
         }

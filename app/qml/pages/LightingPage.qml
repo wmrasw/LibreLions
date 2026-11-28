@@ -23,8 +23,90 @@ Item {
     property int sideG: 0
     property int sideB: 0
     property bool sideFullColor: false
-    property var modeOptions: []
-    property var sideOptions: []
+
+    // 模式列表 / 熄灭索引 / 滑杆范围优先取 dev.modes、dev.sideNames 与
+    // dev.limits（含 limits.lighting）；旧后端或设备未连接时回退 NANO68 常量
+    // （backend.modeNames()/backend.sideNames()、熄灭 23/4、范围 0-100 / 0-4）。
+    readonly property int offIndex: {
+        var value = root.lightingLimitValue("offIndex");
+        return (typeof value === "number" && value >= 0) ? Math.floor(value) : 23;
+    }
+    readonly property int sideOffIndex: {
+        var value = root.lightingLimitValue("sideOffIndex");
+        return (typeof value === "number" && value >= 0) ? Math.floor(value) : 4;
+    }
+    readonly property int brightnessMin: {
+        var range = root.limitRange("brightness");
+        return range ? Math.round(range.min) : 0;
+    }
+    readonly property int brightnessMax: {
+        var range = root.limitRange("brightness");
+        return range ? Math.round(range.max) : 100;
+    }
+    readonly property int speedMin: {
+        var range = root.limitRange("speed");
+        return range ? Math.round(range.min) : 0;
+    }
+    readonly property int speedMax: {
+        var range = root.limitRange("speed");
+        return range ? Math.round(range.max) : 4;
+    }
+    readonly property var modeOptions: {
+        var names = [];
+        var src = root.dev ? root.dev.modes : null;
+        if (src && typeof src !== "string" && typeof src.length === "number") {
+            for (var i = 0; i < src.length; i++)
+                names.push(String(src[i]));
+        }
+        if (names.length === 0) {
+            var fallback = backend.modeNames();
+            if (fallback && typeof fallback !== "string" && typeof fallback.length === "number") {
+                for (var j = 0; j < fallback.length; j++)
+                    names.push(String(fallback[j]));
+            }
+        }
+        var out = [];
+        for (var k = 0; k < names.length; k++)
+            out.push({ "label": names[k], "value": k === root.offIndex ? 255 : k });
+        return out;
+    }
+    readonly property var sideOptions: {
+        var names = [];
+        var src = root.dev ? root.dev.sideNames : null;
+        if (src && typeof src !== "string" && typeof src.length === "number") {
+            for (var i = 0; i < src.length; i++)
+                names.push(String(src[i]));
+        }
+        if (names.length === 0) {
+            var fallback = backend.sideNames();
+            if (fallback && typeof fallback !== "string" && typeof fallback.length === "number") {
+                for (var j = 0; j < fallback.length; j++)
+                    names.push(String(fallback[j]));
+            }
+        }
+        var out = [];
+        for (var k = 0; k < names.length; k++)
+            out.push({ "label": names[k], "value": k });
+        return out;
+    }
+
+    function lightingLimitValue(key) {
+        var limits = root.dev ? root.dev.limits : null;
+        if (!limits || typeof limits !== "object") return undefined;
+        var lighting = limits.lighting;
+        if (!lighting || typeof lighting !== "object") return undefined;
+        return lighting[key];
+    }
+
+    function limitRange(name) {
+        var limits = root.dev ? root.dev.limits : null;
+        if (!limits || typeof limits !== "object") return null;
+        var range = limits[name];
+        if (!range || typeof range !== "object") return null;
+        if (typeof range.min !== "number" || typeof range.max !== "number" || range.max <= range.min)
+            return null;
+        return range;
+    }
 
     // Phase 0 能力门控：细分能力缺失时回退粗粒度能力；旧后端无 capabilities
     // 映射时保持可见（NANO68 全能力 → 视觉完全不变）。
@@ -48,15 +130,15 @@ Item {
 
     readonly property bool mainForcedFullColor: modeIndex === 1 || modeIndex === 5
     readonly property bool mainNoSpeed: modeIndex === 2 || modeIndex === 3
-    readonly property bool mainOff: modeIndex === 23
+    readonly property bool mainOff: modeIndex === root.offIndex
     readonly property bool sideSpectrum: sideIndex === 1
-    readonly property bool sideOff: sideIndex === 4
+    readonly property bool sideOff: sideIndex === root.sideOffIndex
     readonly property bool sideUsesSpeed: sideIndex === 0 || sideIndex === 1 || sideIndex === 3
     readonly property bool sideUsesColor: sideIndex === 0 || sideIndex === 2 || sideIndex === 3
 
     function syncFromDev() {
         if (!dev || dev.ok !== true) return;
-        modeIndex = (dev.mode === 255 ? 23 : dev.mode);
+        modeIndex = (dev.mode === 255 ? root.offIndex : dev.mode);
         brightness = dev.brightness;
         speed = dev.speed;
         colorR = dev.color[0];
@@ -118,7 +200,7 @@ Item {
     }
 
     function applyAll() {
-        var res = backend.applyLight(modeIndex === 23 ? 255 : modeIndex, brightness, speed,
+        var res = backend.applyLight(modeIndex === root.offIndex ? 255 : modeIndex, brightness, speed,
                                      colorR, colorG, colorB, root.fullColor || root.mainForcedFullColor,
                                      sideIndex, sideBrightness, sideSpeed, sideR, sideG, sideB,
                                      root.sideFullColor || root.sideSpectrum);
@@ -168,21 +250,7 @@ Item {
     onSideBChanged: refreshDirty()
     onSideFullColorChanged: refreshDirty()
 
-    Component.onCompleted: {
-        var names = backend.modeNames();
-        var opts = [];
-        for (var i = 0; i < names.length; i++)
-            opts.push({ label: names[i], value: i === 23 ? 255 : i });
-        modeOptions = opts;
-
-        var sides = backend.sideNames();
-        var sopts = [];
-        for (var j = 0; j < sides.length; j++)
-            sopts.push({ label: sides[j], value: j });
-        sideOptions = sopts;
-
-        syncFromDev();
-    }
+    Component.onCompleted: syncFromDev()
 
     Flickable {
         id: pageFlick
@@ -225,9 +293,9 @@ Item {
                                 delegate: HusButton {
                                     focusPolicy: Qt.NoFocus
                                     text: modelData.label
-                                    type: modelData.value === (root.modeIndex === 23 ? 255 : root.modeIndex)
+                                    type: modelData.value === (root.modeIndex === root.offIndex ? 255 : root.modeIndex)
                                           ? HusButton.Type_Primary : HusButton.Type_Default
-                                    onClicked: root.modeIndex = modelData.value === 255 ? 23 : modelData.value
+                                    onClicked: root.modeIndex = modelData.value === 255 ? root.offIndex : modelData.value
                                 }
                             }
                         }
@@ -267,8 +335,8 @@ Item {
                             id: mainBrightnessSlider
                             Layout.fillWidth: true
                             Layout.preferredHeight: 32
-                            min: 0
-                            max: 100
+                            min: root.brightnessMin
+                            max: root.brightnessMax
                             value: root.brightness
                             onFirstMoved: root.brightness = Math.round(currentValue)
                             onFirstReleased: root.brightness = Math.round(currentValue)
@@ -304,8 +372,8 @@ Item {
                             id: mainSpeedSlider
                             Layout.fillWidth: true
                             Layout.preferredHeight: 32
-                            min: 0
-                            max: 4
+                            min: root.speedMin
+                            max: root.speedMax
                             stepSize: 1
                             snapMode: HusSlider.SnapAlways
                             value: root.speed
@@ -313,7 +381,7 @@ Item {
                             onFirstReleased: root.speed = Math.round(currentValue)
                             onValueChanged: if (root.speed !== Math.round(value)) root.speed = Math.round(value)
                         }
-                        HusText { text: Math.round(root.speed / 4 * 100) + "%"; Layout.preferredWidth: 48; horizontalAlignment: Text.AlignRight }
+                        HusText { text: Math.round(root.speed / root.speedMax * 100) + "%"; Layout.preferredWidth: 48; horizontalAlignment: Text.AlignRight }
                     }
 
                     RowLayout {
@@ -434,8 +502,8 @@ Item {
                             id: sideBrightnessSlider
                             Layout.fillWidth: true
                             Layout.preferredHeight: 32
-                            min: 0
-                            max: 100
+                            min: root.brightnessMin
+                            max: root.brightnessMax
                             value: root.sideBrightness
                             onFirstMoved: root.sideBrightness = Math.round(currentValue)
                             onFirstReleased: root.sideBrightness = Math.round(currentValue)
@@ -471,8 +539,8 @@ Item {
                             id: sideSpeedSlider
                             Layout.fillWidth: true
                             Layout.preferredHeight: 32
-                            min: 0
-                            max: 4
+                            min: root.speedMin
+                            max: root.speedMax
                             stepSize: 1
                             snapMode: HusSlider.SnapAlways
                             value: root.sideSpeed
@@ -480,7 +548,7 @@ Item {
                             onFirstReleased: root.sideSpeed = Math.round(currentValue)
                             onValueChanged: if (root.sideSpeed !== Math.round(value)) root.sideSpeed = Math.round(value)
                         }
-                        HusText { text: Math.round(root.sideSpeed / 4 * 100) + "%"; Layout.preferredWidth: 48; horizontalAlignment: Text.AlignRight }
+                        HusText { text: Math.round(root.sideSpeed / root.speedMax * 100) + "%"; Layout.preferredWidth: 48; horizontalAlignment: Text.AlignRight }
                     }
 
                     RowLayout {

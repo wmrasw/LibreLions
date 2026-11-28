@@ -12,7 +12,16 @@ Item {
     objectName: "testPage"
     signal closeRequested()
 
-    property var dev: ({})   // 仅为兼容 Main.qml 的 dev 绑定保留；本页布局不依赖设备数据
+    property var dev: ({})   // 仅为兼容 Main.qml 的 dev 绑定保留；布局使用固定物理键位
+    // 键盘图尺寸优先取设备能力；固定布局本身没有尺寸字段，未连接 / 旧后端回退 NANO68 16×5。
+    readonly property int boardWidth: {
+        var value = root.dev ? root.dev.boardW : undefined;
+        return (typeof value === "number" && value > 0) ? Math.floor(value) : 16;
+    }
+    readonly property int boardHeight: {
+        var value = root.dev ? root.dev.boardH : undefined;
+        return (typeof value === "number" && value > 0) ? Math.floor(value) : 5;
+    }
 
     // 本地按键测试状态：map 的 key 为固定布局的数组下标
     property var testPressed: ({})   // idx -> true，当前按住
@@ -647,8 +656,8 @@ Item {
                             objectName: "testKbView"
                             anchors.fill: parent
                             layout: root.keyLayout
-                            boardW: 16
-                            boardH: 5
+                            boardW: root.boardWidth
+                            boardH: root.boardHeight
                             currentLayer: 0
                             selectedIdx: -1
                             testPressed: root.testPressed
