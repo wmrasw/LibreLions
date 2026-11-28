@@ -132,6 +132,9 @@ Item {
             return;
         root.syncFromDev();
         root.dirty = false;
+        // 窗口较小时灯效页需要滚动；每次重新进入都回到顶部。
+        if (pageFlick)
+            pageFlick.contentY = 0;
     }
 
     onModeIndexChanged: refreshDirty()
