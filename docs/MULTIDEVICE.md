@@ -1,0 +1,112 @@
+# 多键盘与硬件抽象层（实验性，v1.111.0）
+
+> 状态：**实验性**。已用单台真机 + fake/patched 多设备测试验证；没有第二把实体键盘，
+> 真机双设备并发/热插拔时序尚未验证。当前目标是先把单设备功能安全地放到多设备/HAL
+> 骨架上，而不是一次性承诺所有型号全功能兼容。相关入口：README「多设备与硬件抽象层（HAL，实验性）」、PROJECT「架构与数据流」；本文件 112 行。
+
+## 1. 为什么这样设计
+
+参考 OpenRGB 的 Controller/Detector、Vial-GUI 的 discovery/protocol 分层，以及
+pyhidapi 用 serial/path 区分同 VID:PID 设备的做法，项目把“设备发现与身份”和
+“NANO68 具体功能”拆开：
+
+```
+QML（DeviceLanding / Main / Config 页面）
+        │ devices / activeDeviceId / selectDevice
+Backend（app/backend.py，QObject 门面）
+        │ HAL registry / descriptor / adapter.open
+app/devices/
+  ├─ descriptor.py     DeviceDescriptor / DeviceCapabilities
+  ├─ base.py           KeyboardAdapter ABC（matches/enumerate/probe/open）
+  ├─ nano68_adapter.py NANO68 适配器（当前量产型号）
+  ├─ registry.py       适配器注册表 + enumerate/probe/adapter_for
+  └─ fake_adapter.py   离线 fake（测试/演示，不进入生产 registry）
+        │
+n68.py（NANO68 USB HID 协议、Nano68 会话、全局设备锁）
+```
+
+**HAL 当前统一的是 discovery / identity / session 边界**：适配器负责“这台设备是
+谁、路径是什么、怎么打开会话”。remap/lighting/travel/advanced/macros/calibration 等
+功能语义目前仍由 backend 针对 `n68.Nano68` 实现，因此**不能说“新模型无需改
+backend 就能全功能支持”**；后续需要把功能层抽成 adapter feature facade，详见 §5。
+
+## 2. 适配器接口
+
+`app/devices/base.py` 的 `KeyboardAdapter`：
+
+| 方法 | 作用 |
+|---|---|
+| `matches(vid, pid, product)` | 该 USB 设备是否属于本适配器 |
+| `handles_path(path)` | 该 HID 路径是否归本适配器所有 |
+| `enumerate()` | 返回当前接入的 `DeviceDescriptor` 列表；必须廉价，不打开配置会话 |
+| `probe(path)` | 补全 serial/uid/model 等身份信息；不读整机配置、不占设备锁 |
+| `open(path)` | 打开一个设备会话（上下文管理器）；退出关闭并释放锁 |
+
+`DeviceDescriptor` 字段：`id`（进程内路径键）、`path`、`uid`、`adapter_id`、
+`model`、`product`、`serial`、`firmware`、`connected`、`active`、
+`capabilities`（remap/lighting/travel/advanced/macros/calibration/profiles/factory_reset）。
+后端输出给 QML 的卡片使用 `{id, uid, name, model, adapter, path, serial, product,
+connected, active, firmware, capabilities}`。
+
+## 3. 多设备后端语义
+
+- `Backend.devices`：所有已知设备的卡片（含已知但断连的卡）；`deviceCount` 是卡片数。
+- `Backend.activeDeviceId`：当前配置目标，按 HID path 标识；所有读写/校准监控都绑定到它。
+- `Backend.selectDevice(id)`：
+  - busy / 长操作 / async worker / 实时监控 / 录制 / 校准中拒绝；
+  - 先保存旧绑定，乐观切换；读状态失败会回滚到旧 active（旧设备也失效时按 failover 规则处理）；
+  - 成功才发布 active/updated/profilesChanged；QML 只有 `ok===true` 才进入配置页。
+- 扫描/探测：presence 定时器枚举所有适配器路径；probe 串号带缓存；扫描不拿设备锁，也不在
+  busy 时 probe。
+- 热插拔：active 消失 2 次 poll 后，若有其它 present 设备则自动切到 path 排序第一台并读取；
+  无其它设备则清空 active。home arrival 会重新扫描/选择。
+- USB 重枚举：`_resolve_active_path` 用 serial（其次 uid）在枚举中重新找路径；
+  applyPerf 回读重试、restore 重连等待会使用新路径；读状态发现 session path 变化会重绑 active。
+- 同路径换机：路径 absent→present 时清 identity 缓存并重 probe；读状态同步 descriptor/meta/card；
+  长时间不在的非 active 卡按 TTL 清理。
+- Profile/设备名：仍按真实 `_device_uid` 分目录/命名，切换 active 后自然独立；配置页现有
+  `profileList/applyProfile` 不需要额外设备参数。
+
+## 4. QML 多设备首页
+
+- `DeviceLanding.qml` 由 `backend.devices` 驱动：0 台空状态；1 台保持 480×410 居中大卡；
+  多台响应式 Flow（宽 2 列、窄 1 列，超出高度滚动）。
+- `DeviceCard.qml` 展示名称、型号、固件/序列、连接状态、active 高亮；点击非 active
+  卡先 `selectDevice(id)`，成功后 `enterRequested()`；失败 toast，不进入配置页。
+- 配置页/profile 仍只针对 active 设备；切换设备后由 backend 的 `updated/profilesChanged`
+  刷新现有页面。
+
+## 5. 接入新键盘型号需要做什么
+
+**当前实验阶段**（必须诚实）：在 `app/devices/` 新增一个 `KeyboardAdapter` 子类并注册到
+`registry` 后，主页可以发现/选择/展示该型号，`open()` 也能拿到它的 session；但如果该型号
+的键位/灯效/行程等协议不同，backend 现有功能槽仍按 NANO68 语义工作，需要继续做：
+
+1. 在 adapter 中提供该型号的 **feature facade**（read_state / keymap / lighting / travel /
+   advanced / macro / calibration 等标准化操作），或把 backend 按能力路由到不同实现；
+2. 让 `DeviceCapabilities` 真正驱动 QML 隐藏/禁用不支持页面（当前只上报、未消费）；
+3. 统一 canonical 状态模型（不要把 NANO68 的 raw func/keymap 结构泄漏到 UI）；
+4. 统一 uid 为 serial 优先、path 仅 fallback，并做历史 profile 迁移；
+5. 为该型号补 fake adapter + 离线测试，再接真机。
+
+**不建议**在没有第二套协议实现前声称“适配器即插即用全功能”。
+
+## 6. 已知限制（v1.111.0）
+
+1. **全局产品级设备锁**：两把 NANO68 串行访问，不能同时开两个会话；后续按 path 分锁。
+2. **uid 含 path hash**（`n68._device_uid = serial:sha1(path)`）：换 USB 口后设备名/profile
+   目录可能变化；失败转移按 serial 兜底，但 profile 迁移尚未做。
+3. **feature 层仍 NANO68-specific**（见 §5）；`_device_hid` 校准仍是 NANO68 0xA0 专用。
+4. **无第二把真机**：多设备/热插拔/路径重枚举只是 fake/patched 验证，真机双设备时序待验证。
+5. **能力位未消费**：QML 尚未按 capabilities 隐藏页面。
+6. **失败转移延迟**：2 次 presence poll（约 ≤5s）；切换读状态仍在主线程同步读取（沿用旧模型）。
+7. 同 serial 的多把同型号设备无法区分；无 serial 设备只能按 path 兜底。
+8. 已知断连卡按扫描次数 TTL 清理（非墙钟），频繁刷新会更快回收。
+
+## 7. 测试
+
+- `python tests/run_tests.py`：168 项离线测试（1645 行；含 HAL、fake 多设备、热插拔/failover、失败切换回滚、
+  path 重枚举、同路径换机、cache TTL、profile 按 uid 独立）。
+- `python tests/i18n_check.py`：17 项。
+- `python tests/visual_check.py`：docs 截图 39 张（37 张单设备 + 2 张多设备 fake 证据；均为 fake harness/常规截图流程，非真机双设备）。
+- 真机单设备只读：`python -m app --selftest`（0 QML warning/0 ERROR）。没有第二把键盘，禁止把 fake 结果当作真机多设备验证。规模（v1.111.0）：n68.py 2878 行；backend 4247 行（82 @Slot / 24 Signal / 10 Property）；app/devices/ 6 文件 728 行；QML 10276 行（Main 872 + 11 页面 6932 + 12 组件 2452 + qmldir 20）；tests/run_tests.py 1645 行/168 项；i18n_check 157/17。

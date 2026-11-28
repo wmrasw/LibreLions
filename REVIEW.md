@@ -1,4 +1,4 @@
-> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.110.4 的修复状态见文末 §13。
+> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.111.0 的修复状态见文末 §13。
 
 # LibreLions 项目回顾与差距分析
 
@@ -214,7 +214,7 @@
 - 已完成官方式校准页：实时上报开关、开始/保存校准、键盘图实时按压深度（0xA0 调试帧，字段 keycode/ADC/行程/calibraCnt）；打开时按官方行为关背光，关闭时恢复。
 - 仍未处理：P0-3（GUI 可直接绑定 FN 0x08 长按恢复出厂，无确认）；P1 的 CLI 旧槽位释放、主线程 I/O、打包/CI、单实例锁等。
 
-## 13. 后续修复状态（截至 v1.110.4，2026-11-28）
+## 13. 后续修复状态（截至 v1.111.0，2026-11-28）
 
 | 原问题 | 当前状态 |
 |---|---|
@@ -225,7 +225,9 @@
 | P1 GUI 无单实例锁 | 已加 QLockFile 单实例锁；CLI/GUI/官方网页驱动并发仍靠文档约束 |
 | P1 restore 失败无自动回滚 | 已加 VID/PID 校验与失败自动回滚 pre-restore 快照 |
 | P1 qmldir 幽灵类型 | 已清理：components/qmldir 6 条 + pages/qmldir 11 条，与现有文件一致 |
-| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.110.4 |
+| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.111.0 |
+| 单设备假设过强、无多设备首页/HAL | 部分实现（v1.111.0，实验性）：多设备首页（devices/activeDeviceId/selectDevice、DeviceCard、0/1/多台响应式 Flow）、每设备独立 profile（按 uid）、app/devices/ HAL（KeyboardAdapter discovery/identity/session + Nano68Adapter + FakeAdapter + registry）；selectDevice 失败回滚、active 拔出 failover、path 重枚举、同路径换机重 probe、断连卡 TTL；168 项测试（含 66 项 fake 多设备）/i18n 17/visual 39 图 PASS。**未完成**：feature facade（feature 层仍 NANO68-specific）、capabilities 驱动 QML 门控、真实第二把设备时序、按 path 分锁、稳定 uid/profile 迁移、同 serial 区分 |
+| 多设备热插拔/失败切换可靠性 | 已实现基础保障（v1.111.0，fake/patched 验证）：active 拔出 2 次 poll failover（无其它清空）、selectDevice 读状态失败回滚旧 active、USB path 重枚举按 serial（其次 uid）重绑定（applyPerf 回读/restore 等待跟随）、同路径换机 absent→present 清 identity 重 probe、非 active 断连卡 TTL 清理；全局产品级锁仍串行，真机双设备时序未验证 |
 | 最小窗口下灯效页重进保留旧滚动位置 | 已修复（v1.110.4）：LightingPage.onVisibleChanged（visible=true）在 syncFromDev/清 dirty 后置 `if (pageFlick) pageFlick.contentY = 0`；无 UI/截图变化，102 + 17 检查全 PASS |
 | 选择当前语言出现加载/无谓动作 | 已修复（v1.110.3）：SettingsPage 比较 code===i18n.language 直接忽略；I18n.setLanguage 同语言返回 {changed:false}，不保存文件/不装 translator/不重启；i18n_check 新增「同语言选择是真正 no-op（文件字节不变）」 |
 | 切换语言后「默认紫」变成「自定义」 | 已修复（v1.110.3）：原 setLanguage 现场 install_translator+retranslate 触发 LSegmented 回调误存 accentMode=custom；现切换只保存 uiLanguage → 自动重启新进程加载，不现场 retranslate，配色字段保持；i18n_check 新增「切换语言保留 accentMode」（17 项 PASS）；用户当前已恢复 default |
@@ -262,8 +264,8 @@
 | P1 数字键改键被写成字母（O→4 变 A） | 已修复（v1.87）：`resolve_key()` 改为 KC 名字优先、十进制回退在后；裸数字 0-9 → KC_0..KC_9（4→0x21、0→0x27），原始键码用 0x 前缀；GUI/CLI 均修复，新增 4 项回归测试 |
 | P1-3 全键盘测试页 | 已完成（v1.83 实现、v1.84 重构、v1.85 细节调整、v1.86 入口/提示调整）：TestPage 全屏覆盖层改为本地 Qt 按键事件（不产生设备 I/O、不与键盘通信）；v1.85 起键盘图为固定物理布局（backend.testLayout() 读 app/layout.json，无设备也可用、可测键 67、@FN 显示 FN）、副标题改「按下键盘上的按键进行测试。」、统计面板（APM 3 秒/清空）、移除右上角「返回首页」按钮；键帽按下缩小（scale 0.93）/松开回弹、三态；v1.86 入口移至主页右下角齿轮左侧 12px、重进清空统计、三行提示文案、标题右移 14px；面包屑/标题栏首页按钮关闭（Esc 作为可测试按键计入统计）+ 与设置层互斥；v1.109 起 --shots 浅 14 页 / --shots-dark 暗 14 页，均含键盘测试页 |
 | P1-8 高级键写入非事务性 + 孤儿槽位无清理 | 已完成（v1.82 后端 + v1.83 GUI）：bindMT/bindDKS/bindTGL/bindPair 失败自动回滚旧 keymap/槽位/travel，回滚失败自动清理孤儿槽位；`n68.py` 提供 `orphan_slots()` / `clean-orphans`，backend 提供 `orphanReport()` / `cleanOrphanSlots()`；高级键页检测到孤儿时显示 warning +「清理」按钮（确认后调用） |
-| P1-6 亮色模式逐页回归 | 已完成（v1.109.0）：--shots 浅色 14 页 + --shots-dark 暗色 14 页（设备选择 + 9 配置页 + 设置/关于/许可 + 键盘测试），visual_check.py 检查 37 图/14 组亮暗对（尺寸/非空白/亮暗差异）PASS |
+| P1-6 亮色模式逐页回归 | 已完成（v1.109.0）：--shots 浅色 14 页 + --shots-dark 暗色 14 页（设备选择 + 9 配置页 + 设置/关于/许可 + 键盘测试），visual_check.py 检查 39 图/14 组亮暗对（含 2 张 fake 多设备证据）PASS |
 | dump schema 校验 | 已完成（v1.82）：dump 带 `schema=1`，旧备份兼容、未来 schema 被拒绝；离线测试覆盖 |
 | 配置文件可靠性 | 已完成（v1.82）：本地配置档 JSON 原子写（临时文件 + `os.replace`）；后端用 loguru 记录写失败/回滚/清理 |
-| 测试 | 离线测试 102 项 + i18n check 17 项，全通过（v1.109 新增 40 项 fuzz/帧边界/load_dump 12/orphan_slots 5/collect_all 5，另 3 项设备锁回归；v1.110 新增 i18n_check 15 项，v1.110.3 再加 2 项（同语言 no-op/切换保留 accentMode）→ 17 项；visual_check 37 图/14 对 PASS） |
-| 仍开放 | 普通 HID 短读写仍在主线程、backup/restore 仍同步（GUI 无入口）、官方网页驱动不参与设备锁、async 自动化覆盖仍限于 fake harness（设备锁有 3 项离线回归）、视觉检查为结构级 smoke 非 golden、i18n 只做 zh_CN/en_US 且切换语言立即重启回主页（同语言直接忽略；自动拉起失败时需手动）、n68 CLI/backend 日志/缺失许可证兜底文案仍中文、动态数量文案用 key(s)/slot(s) 简化、英文截图未入 docs、应答 cmd/addr 匹配、打包/CI（暂缓：用户明确暂不考虑发布打包） |
+| 测试 | 离线测试 168 项（含 66 项多设备/HAL fake）+ i18n check 17 项，全通过（v1.109 新增 40 项 fuzz/帧边界/load_dump 12/orphan_slots 5/collect_all 5，另 3 项设备锁回归；v1.110 新增 i18n_check 15 项，v1.110.3 再加 2 项（同语言 no-op/切换保留 accentMode）→ 17 项；visual_check 37 图/14 对 PASS） |
+| 仍开放 | 多设备/HAL 实验性（无第二把真机、真机双设备时序未验证；feature 层/校准 0xA0 仍 NANO68-specific，adapter feature facade 未做；capabilities 未驱动 QML 门控；全局产品级锁串行、未按 path 分锁；uid 含 path hash 未稳定、profile 迁移未做；同 serial 多设备无法区分；failover 约 2 次 poll ≤5s）；普通 HID 短读写仍在主线程、backup/restore 仍同步（GUI 无入口）、官方网页驱动不参与设备锁、async 自动化覆盖仍限于 fake harness（设备锁有 3 项离线回归）、视觉检查为结构级 smoke 非 golden、i18n 只做 zh_CN/en_US 且切换语言立即重启回主页（同语言直接忽略；自动拉起失败时需手动）、n68 CLI/backend 日志/缺失许可证兜底文案仍中文、动态数量文案用 key(s)/slot(s) 简化、英文截图未入 docs、应答 cmd/addr 匹配、打包/CI（暂缓：用户明确暂不考虑发布打包） |

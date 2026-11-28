@@ -1,4 +1,4 @@
-# LibreLions 路线图（v1.110.4，2026-11-28）
+# LibreLions 路线图（v1.111.0，2026-11-28）
 
 基于 AUDIT.md 的审计结果。原则：先保证配置不丢/不写坏，再增加功能，最后才碰固件升级。
 
@@ -59,7 +59,8 @@
 - v1.110.2 退出日志清理：修复退出/重启时 QML context 先于引擎销毁导致的成批 `Cannot read property ... of null` 警告；aboutToQuit 先 teardown_qml（关根窗口 + 销毁引擎）再 backend.shutdown，关闭期 QML 警告降 DEBUG；--selftest/--shots 的 QML WARNING 数为 0（修复前 12 条），无 UI 变化。
 - v1.110.3 同语言忽略与切换语言保留配色：选择当前语言直接 no-op（不保存/不重启）；切换语言只保存 uiLanguage 并自动重启，不再现场 retranslate（避免 LSegmented 回调误存 accentMode）；i18n_check 增加 2 项回归（同语言文件字节不变、切换保留 accentMode）→ 15→17 全 PASS；QML 9950（SettingsPage 836）、i18n.py 400、i18n_check 157/17。
 - v1.110.4 灯效页重进滚回顶部：窗口最小、内容可滚动时重新进入灯效页自动回到顶部（LightingPage.onVisibleChanged 在 syncFromDev/清 dirty 后置 pageFlick.contentY=0）；无 UI/截图变化，102 + 17 检查全 PASS。
-- 102 项离线测试全通过。
+- v1.111.0 实验性多设备与 HAL：多设备首页（devices/activeDeviceId/selectDevice，DeviceCard/响应式 Flow，0/1/多台）；每设备独立 profile（按 uid）；新增 app/devices/ HAL（KeyboardAdapter discovery/identity/session + Nano68Adapter + FakeAdapter + registry）；selectDevice 失败回滚、active 拔出 failover、path 重枚举、同路径换机重 probe、断连卡 TTL；tests 102→168（66 项多设备/HAL fake 测试）、i18n 17、visual 39 图/14 对、单真机 selftest 通过。实验性：无第二把真机，feature 层仍 NANO68-specific，capabilities 未驱动 UI。
+- 168 项离线测试全通过。
 
 ## P1：下一步优先做
 
@@ -71,14 +72,15 @@
 | P1-3b | 加载遮罩/批量确认 | 已实现：忙碌遮罩、多键/全部写入确认 | 已完成 |
 | P1-4 | HID I/O 移后台线程 | 已完成（v1.109.0）：单 QThread + _HidOpWorker 承载 applyPerf/factoryReset 长操作；applyPerfAsync/factoryResetAsync 立即返回 pending；operationStarted/Finished 回主线程收尾；fake 慢操作期间主线程心跳 40/57 次、最大间隔 <60ms，无跨线程警告；普通短读写仍在主线程 | 已完成 |
 | P1-5 | 打包与 CI | 暂缓：用户明确暂不考虑发布打包；将来发布再评估 PyInstaller onedir + CI | 暂缓 |
-| P1-6 | 亮色模式逐页回归 | 已完成（v1.109.0）：--shots 浅色 14 页 + --shots-dark 暗色 14 页（设备选择 + 9 配置页 + 设置/关于/许可 + 键盘测试），visual_check.py 检查 37 图/14 组亮暗对（尺寸/非空白/亮暗差异）PASS | 已完成 |
-| P1-7 | 文档同步 | 已完成（v1.81，v1.82/v1.83/v1.84/v1.85/v1.86/v1.87/v1.88/v1.89/v1.90/v1.91/v1.92/v1.93/v1.94/v1.95/v1.96/v1.97/v1.98/v1.99/v1.100/v1.101/v1.102/v1.103/v1.104/v1.105/v1.106/v1.107/v1.108/v1.108.1/v1.108.2/v1.109.0/v1.109.1/v1.110.0/v1.110.1/v1.110.2/v1.110.3/v1.110.4 再次同步）：PROJECT/REVIEW/AUDIT/README/HANDOFF/ROADMAP 的页数、行数、版本一致 | 已完成 |
+| P1-6 | 亮色模式逐页回归 | 已完成（v1.109.0）：--shots 浅色 14 页 + --shots-dark 暗色 14 页（设备选择 + 9 配置页 + 设置/关于/许可 + 键盘测试），visual_check.py 检查 39 图/14 组亮暗对（尺寸/非空白/亮暗差异）PASS | 已完成 |
+| P1-7 | 文档同步 | 已完成（v1.81，v1.82/v1.83/v1.84/v1.85/v1.86/v1.87/v1.88/v1.89/v1.90/v1.91/v1.92/v1.93/v1.94/v1.95/v1.96/v1.97/v1.98/v1.99/v1.100/v1.101/v1.102/v1.103/v1.104/v1.105/v1.106/v1.107/v1.108/v1.108.1/v1.108.2/v1.109.0/v1.109.1/v1.110.0/v1.110.1/v1.110.2/v1.110.3/v1.110.4/v1.111.0 再次同步）：PROJECT/REVIEW/AUDIT/README/HANDOFF/ROADMAP 的页数、行数、版本一致 | 已完成 |
 | P1-8 | 高级键写入事务化 + 孤儿槽位清理 | 已完成（v1.82 后端 + v1.83 GUI）：失败自动回滚、孤儿槽位检测/清理、高级键页检测 warning +「清理」按钮；离线测试覆盖 | 已完成 |
+| P1-9 | 多设备/HAL 后续 | 实验版已完成（v1.111.0：多设备首页/独立 profile/HAL discovery-identity-session/failover/回滚/fake 测试）。下一步：adapter feature facade（remap/lighting/travel/advanced/macro/calibration 按型号标准化）、capabilities 驱动 QML 页面门控、真实第二把设备双设备时序验证、按 path 分锁、稳定 uid（serial 优先，减少 path hash）+ profile 迁移、同 serial 多设备区分 | 部分完成 |
 
 ## P2：之后考虑
 
 - 已完成（v1.109.0）：CLI 与 GUI 的跨进程设备级互斥——n68.py Windows 命名 mutex（默认 4s 超时 DeviceBusyError、崩溃自动释放、同线程可重入）；官方网页驱动不参与该锁。
-- 热插拔自动重连、设备断开时的可恢复提示。
+- 热插拔自动重连/设备断开可恢复提示：v1.111 已有 active 拔出 failover（2 次 poll）、path 重枚举与断连卡 TTL；仍待真实双设备时序验证与「设备恢复」提示打磨。
 - 组合键改键、按键搜索、层复制/清空。
 - 配置档按进程/应用自动切换（先确认固件无此能力时只做本地软件侧）。
 - QML 组件抽取（共享键盘选择逻辑）、i18n、跨平台 HID 后端。
