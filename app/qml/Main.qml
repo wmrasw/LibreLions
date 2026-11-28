@@ -788,22 +788,38 @@ HusWindow {
                         canonical: backend.canonicalState
                         onPerkeyRequested: window.requestGuardedNavigation(function() { window.lightingTab = 1; })
                     }
-                    PerKeyPage { dev: window.dev }
-                    RemapPage { dev: window.dev }
+                    PerKeyPage {
+                        dev: window.dev
+                        canonical: backend.canonicalState
+                    }
+                    RemapPage {
+                        dev: window.dev
+                        canonical: backend.canonicalState
+                    }
                     KeysPage {
                         objectName: "keysPage"
                         dev: window.dev
+                        canonical: backend.canonicalState
                         onPerformanceRequested: window.keysTab = 1
                     }
-                    PerformancePage { dev: window.dev }
-                    AdvancedPage { dev: window.dev }
+                    PerformancePage {
+                        dev: window.dev
+                        canonical: backend.canonicalState
+                    }
+                    AdvancedPage {
+                        dev: window.dev
+                        canonical: backend.canonicalState
+                    }
                     MacroPage {
                         id: macroPage
                         objectName: "macroPage"
                         dev: window.dev
                         onGuardNavigationRequested: (action) => window.requestGuardedNavigation(action)
                     }
-                    CalibrationPage { dev: window.dev }
+                    CalibrationPage {
+                        dev: window.dev
+                        canonical: backend.canonicalState
+                    }
                     ConfigPage {
                         objectName: "configPage"
                         dev: window.dev
@@ -829,6 +845,7 @@ HusWindow {
             visible: window.testOpen
             z: 100
             dev: window.dev
+            canonical: backend.canonicalState
             onCloseRequested: window.closeTest()
         }
     }

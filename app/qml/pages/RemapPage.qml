@@ -7,6 +7,9 @@ import "../components"
 Item {
     id: root
     property var dev: ({})
+    // Nested CanonicalState.to_dict() view (pilot pattern).  Empty/old backend
+    // -> the page falls back to the existing flat dev map.
+    property var canonical: ({})
 
     property int currentLayer: 0
     property int selectedIdx: -1
@@ -16,10 +19,22 @@ Item {
     property var visibleOptions: []
     property int tabIndex: 0
 
-    // 层名 / 层数以设备能力为准；旧后端或未连接设备时回退 NANO68 的 4 层常量。
+    // 键盘布局条目优先取 nested canonical.layout；空/旧 state 回退扁平 dev.layout。
+    readonly property var layoutEntries: {
+        if (!root.dev || root.dev.ok !== true)
+            return [];
+        var entries = root.canonicalList("layout");
+        return entries ? entries : (root.dev.layout ? root.dev.layout : []);
+    }
+
+    // 层名 / 层数优先取 nested canonical.catalogs.layerNames 与 canonical.limits.layers；
+    // 空/旧 state 回退扁平 dev；都缺失时回退 NANO68 的 4 层常量。
     readonly property var layerNames: {
         var out = [];
-        var src = root.dev ? root.dev.layerNames : null;
+        var catalog = root.canonicalSection("catalogs");
+        var src = catalog ? catalog.layerNames : null;
+        if (!src || typeof src === "string" || typeof src.length !== "number" || src.length <= 0)
+            src = root.dev ? root.dev.layerNames : null;
         if (src && typeof src !== "string" && typeof src.length === "number") {
             for (var i = 0; i < src.length; i++)
                 out.push(String(src[i]));
@@ -30,13 +45,83 @@ Item {
     }
     readonly property int layerCount: {
         var n = 0;
-        var limits = root.dev ? root.dev.limits : null;
-        if (limits && typeof limits === "object" && typeof limits.layers === "number" && limits.layers > 0)
-            n = Math.floor(limits.layers);
+        var layers = root.limitValue("layers");
+        if (typeof layers === "number" && layers > 0)
+            n = Math.floor(layers);
         if (n <= 0)
             n = root.layerNames.length;
         return Math.max(1, Math.min(n, root.layerNames.length));
     }
+
+    // 键盘几何优先取 nested canonical.board；空/旧 state 回退扁平 dev.boardW/H。
+    readonly property int boardW: {
+        if (!root.dev || root.dev.ok !== true)
+            return 16;
+        var board = root.canonicalSection("board");
+        if (board && typeof board.boardW === "number")
+            return board.boardW;
+        return (typeof root.dev.boardW === "number") ? root.dev.boardW : 16;
+    }
+    readonly property int boardH: {
+        if (!root.dev || root.dev.ok !== true)
+            return 5;
+        var board = root.canonicalSection("board");
+        if (board && typeof board.boardH === "number")
+            return board.boardH;
+        return (typeof root.dev.boardH === "number") ? root.dev.boardH : 5;
+    }
+
+    // Nested canonical 安全读取：只接受 object（数组由 canonicalList 读取）；
+    // 缺失的字段由各取值函数逐项回退扁平 dev。
+    function canonicalSection(name) {
+        var canonical = root.canonical;
+        if (!canonical || typeof canonical !== "object")
+            return null;
+        var section = canonical[name];
+        return (section && typeof section === "object") ? section : null;
+    }
+
+    function canonicalList(name) {
+        var section = root.canonicalSection(name);
+        if (!section || typeof section.length !== "number" || section.length <= 0)
+            return null;
+        return section;
+    }
+
+    // limits 逐键回退：canonical.limits 缺该键时用旧 dev.limits。
+    function limitValue(key) {
+        var limits = root.canonicalSection("limits");
+        if (limits && typeof limits === "object") {
+            var value = limits[key];
+            if (value !== undefined)
+                return value;
+        }
+        var legacy = (root.dev && root.dev.limits && typeof root.dev.limits === "object")
+                ? root.dev.limits : null;
+        return legacy ? legacy[key] : undefined;
+    }
+
+    // Phase 0 能力门控：细分能力优先 canonical.capabilities，缺失回退扁平
+    // dev.capabilities；两者都缺该键时保持可见（NANO68 全能力 → 视觉不变）。
+    function featureEnabled(capKey) {
+        var value = capabilityFlag(root.canonicalSection("capabilities"), capKey);
+        if (value === undefined) {
+            var legacy = (root.dev && root.dev.capabilities && typeof root.dev.capabilities === "object")
+                    ? root.dev.capabilities : null;
+            value = capabilityFlag(legacy, capKey);
+        }
+        return value === undefined ? true : value === true;
+    }
+
+    function capabilityFlag(caps, capKey) {
+        if (!caps || typeof caps !== "object")
+            return undefined;
+        var value = caps[capKey];
+        if (value === undefined && typeof capKey === "string" && capKey.indexOf(".") > 0)
+            value = caps[capKey.split(".")[0]];
+        return value;
+    }
+
     readonly property var tabNames: [qsTr("键盘按键"), qsTr("系统"), qsTr("宏"), qsTr("灯效"), qsTr("扩展")]
     readonly property var tabGroups: [
         [qsTr("字母"), qsTr("数字"), qsTr("功能"), qsTr("功能键"), qsTr("修饰键")],
@@ -47,9 +132,12 @@ Item {
     ]
 
     function findLayoutEntry(idx) {
-        if (!dev || !dev.ok || !dev.layout) return null;
-        for (var i = 0; i < dev.layout.length; i++) {
-            if (dev.layout[i].idx === idx) return dev.layout[i];
+        if (!root.dev || root.dev.ok !== true)
+            return null;
+        var entries = root.layoutEntries;
+        for (var i = 0; i < entries.length; i++) {
+            if (entries[i].idx === idx)
+                return entries[i];
         }
         return null;
     }
@@ -180,9 +268,9 @@ Item {
                     objectName: "kbView"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    layout: root.dev.ok ? root.dev.layout : []
-                    boardW: root.dev.ok ? root.dev.boardW : 16
-                    boardH: root.dev.ok ? root.dev.boardH : 5
+                    layout: root.layoutEntries
+                    boardW: root.boardW
+                    boardH: root.boardH
                     currentLayer: root.currentLayer
                     selectedIdx: root.selectedIdx
                     onKeyClicked: (idx) => root.selectKey(idx)

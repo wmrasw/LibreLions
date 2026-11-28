@@ -13,13 +13,21 @@ Item {
     signal closeRequested()
 
     property var dev: ({})   // 仅为兼容 Main.qml 的 dev 绑定保留；布局使用固定物理键位
-    // 键盘图尺寸优先取设备能力；固定布局本身没有尺寸字段，未连接 / 旧后端回退 NANO68 16×5。
+    property var canonical: ({})
+    // 键盘图尺寸优先 nested canonical -> 扁平 dev；固定布局本身没有尺寸字段，
+    // 未连接 / 旧后端回退 NANO68 16×5。
+    function canonicalBoard() {
+        var board = root.canonical ? root.canonical.board : null;
+        return (board && typeof board === "object") ? board : null;
+    }
     readonly property int boardWidth: {
-        var value = root.dev ? root.dev.boardW : undefined;
+        var board = canonicalBoard();
+        var value = board ? board.boardW : (root.dev ? root.dev.boardW : undefined);
         return (typeof value === "number" && value > 0) ? Math.floor(value) : 16;
     }
     readonly property int boardHeight: {
-        var value = root.dev ? root.dev.boardH : undefined;
+        var board = canonicalBoard();
+        var value = board ? board.boardH : (root.dev ? root.dev.boardH : undefined);
         return (typeof value === "number" && value > 0) ? Math.floor(value) : 5;
     }
 

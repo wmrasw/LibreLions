@@ -6,13 +6,20 @@ import "../components"
 Item {
     id: root
     property var dev: ({})
-    // 键盘图尺寸优先取设备能力；旧后端 / 未连接设备时回退 NANO68 的 16×5。
+    property var canonical: ({})
+    // nested canonical 试点：优先 board/limits，旧 state 回退扁平 dev。
+    function canonicalSection(name) {
+        var value = root.canonical ? root.canonical[name] : null;
+        return (value && typeof value === "object") ? value : null;
+    }
     readonly property int boardWidth: {
-        var value = root.dev ? root.dev.boardW : undefined;
+        var board = canonicalSection("board");
+        var value = board ? board.boardW : (root.dev ? root.dev.boardW : undefined);
         return (typeof value === "number" && value > 0) ? Math.floor(value) : 16;
     }
     readonly property int boardHeight: {
-        var value = root.dev ? root.dev.boardH : undefined;
+        var board = canonicalSection("board");
+        var value = board ? board.boardH : (root.dev ? root.dev.boardH : undefined);
         return (typeof value === "number" && value > 0) ? Math.floor(value) : 5;
     }
     property bool monitorOn: false
@@ -20,7 +27,9 @@ Item {
     property var depths: []
     property var calStates: []
     readonly property int matrixKeyCount: {
-        var value = root.dev && root.dev.limits ? root.dev.limits.matrixKeys : undefined;
+        var limits = canonicalSection("limits");
+        var value = limits ? limits.matrixKeys
+                           : (root.dev && root.dev.limits ? root.dev.limits.matrixKeys : undefined);
         return (typeof value === "number" && value > 0) ? Math.floor(value) : 128;
     }
 

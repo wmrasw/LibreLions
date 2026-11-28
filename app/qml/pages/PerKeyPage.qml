@@ -7,15 +7,88 @@ import "../components"
 Item {
     id: root
     property var dev: ({})
-    // 键盘图尺寸优先取设备能力；旧后端 / 未连接设备时回退 NANO68 的 16×5。
-    readonly property int boardWidth: {
-        var value = root.dev ? root.dev.boardW : undefined;
-        return (typeof value === "number" && value > 0) ? Math.floor(value) : 16;
+    // Nested CanonicalState.to_dict() view (pilot)：空视图 / 旧后端时退回扁平 dev。
+    property var canonical: ({})
+
+    // 键盘图尺寸优先取 nested canonical.board，缺省回退扁平 dev；
+    // 旧后端 / 未连接设备时保持 NANO68 的 16×5。
+    readonly property int boardWidth: root.boardValue("boardW", 16)
+    readonly property int boardHeight: root.boardValue("boardH", 5)
+
+    // ---- nested CanonicalState 安全读取：空视图 / 缺字段回退扁平 dev ----
+    function canonicalSection(name) {
+        var canonical = root.canonical;
+        if (!canonical || typeof canonical !== "object")
+            return null;
+        var section = canonical[name];
+        return (section && typeof section === "object") ? section : null;
     }
-    readonly property int boardHeight: {
-        var value = root.dev ? root.dev.boardH : undefined;
-        return (typeof value === "number" && value > 0) ? Math.floor(value) : 5;
+
+    function canonicalValue(sectionName, key, fallback) {
+        var section = root.canonicalSection(sectionName);
+        if (!section || section[key] === undefined || section[key] === null)
+            return fallback;
+        return section[key];
     }
+
+    function canonicalNumber(sectionName, key) {
+        var value = root.canonicalValue(sectionName, key, undefined);
+        return (typeof value === "number" && isFinite(value)) ? value : undefined;
+    }
+
+    function canonicalString(sectionName, key, fallback) {
+        var value = root.canonicalValue(sectionName, key, undefined);
+        return (typeof value === "string" && value.length > 0) ? value : fallback;
+    }
+
+    function canonicalTopList(name) {
+        var canonical = root.canonical;
+        if (!canonical || typeof canonical !== "object")
+            return null;
+        var value = canonical[name];
+        if (!value || typeof value === "string" || typeof value.length !== "number")
+            return null;
+        return value;
+    }
+
+    // 键盘图尺寸：优先 canonical.board.boardW/boardH，缺省回退 dev.boardW/boardH。
+    function boardValue(key, fallback) {
+        if (!root.dev || root.dev.ok !== true)
+            return fallback;
+        var value = root.canonicalNumber("board", key);
+        if (!(typeof value === "number" && value > 0))
+            value = root.dev[key];
+        return (typeof value === "number" && value > 0) ? Math.floor(value) : fallback;
+    }
+
+    // 布局 / 逐键颜色：优先 canonical.layout / canonical.perkey，缺省回退扁平 dev；
+    // 未连接设备时保持旧行为（页面不渲染键盘数据）。
+    function layoutList() {
+        if (!root.dev || root.dev.ok !== true)
+            return [];
+        var layout = root.canonicalTopList("layout");
+        return layout ? layout : (root.dev.layout ? root.dev.layout : []);
+    }
+
+    function perkeyList() {
+        if (!root.dev || root.dev.ok !== true)
+            return [];
+        var perkey = root.canonicalTopList("perkey");
+        return perkey ? perkey : (root.dev.perkey ? root.dev.perkey : []);
+    }
+
+    // 当前灯效模式：优先 canonical.lighting，缺省回退扁平 dev（展示文案不变）。
+    readonly property int lightMode: {
+        if (!root.dev || root.dev.ok !== true)
+            return -1;
+        var mode = root.canonicalNumber("lighting", "mode");
+        if (typeof mode === "number")
+            return mode;
+        return (typeof root.dev.mode === "number") ? root.dev.mode : -1;
+    }
+    readonly property string lightModeName: root.canonicalString(
+                                                "lighting", "modeName",
+                                                root.dev ? (root.dev.modeName || "") : "")
 
     property int selectedIdx: -1
     property var selectedIndices: []
@@ -26,15 +99,15 @@ Item {
     property bool autoCustomMode: true
 
     function findLayoutEntry(idx) {
-        if (!dev || !dev.ok || !dev.layout) return null;
-        for (var i = 0; i < dev.layout.length; i++)
-            if (dev.layout[i].idx === idx) return dev.layout[i];
+        var layout = root.layoutList();
+        for (var i = 0; i < layout.length; i++)
+            if (layout[i].idx === idx) return layout[i];
         return null;
     }
 
     function loadColorFromKey() {
-        if (!dev || !dev.ok || selectedIdx < 0 || !dev.perkey) return;
-        var c = dev.perkey[selectedIdx];
+        if (!dev || !dev.ok || selectedIdx < 0) return;
+        var c = root.perkeyList()[selectedIdx];
         if (c && c.length >= 3) {
             colorR = c[0];
             colorG = c[1];
@@ -70,10 +143,9 @@ Item {
 
     function selectAllKeys() {
         var arr = [];
-        if (dev && dev.ok && dev.layout) {
-            for (var i = 0; i < dev.layout.length; i++)
-                arr.push(dev.layout[i].idx);
-        }
+        var layout = root.layoutList();
+        for (var i = 0; i < layout.length; i++)
+            arr.push(layout[i].idx);
         selectedIndices = arr;
         selectedIdx = arr.length ? arr[arr.length - 1] : -1;
         selectedItem = selectedIdx >= 0 ? findLayoutEntry(selectedIdx) : null;
@@ -82,12 +154,11 @@ Item {
 
     function invertKeySelection() {
         var arr = [];
-        if (dev && dev.ok && dev.layout) {
-            for (var i = 0; i < dev.layout.length; i++) {
-                var idx = dev.layout[i].idx;
-                if (selectedIndices.indexOf(idx) < 0)
-                    arr.push(idx);
-            }
+        var layout = root.layoutList();
+        for (var i = 0; i < layout.length; i++) {
+            var idx = layout[i].idx;
+            if (selectedIndices.indexOf(idx) < 0)
+                arr.push(idx);
         }
         selectedIndices = arr;
         selectedIdx = arr.length ? arr[arr.length - 1] : -1;
@@ -97,7 +168,7 @@ Item {
 
     function syncModeAfterWrite() {
         if (!root.autoCustomMode) return;
-        if (root.dev.ok && root.dev.mode !== 0)
+        if (root.dev.ok && root.lightMode !== 0)
             backend.setCustomLightMode();
     }
 
@@ -142,7 +213,7 @@ Item {
             clearSelection();
     }
 
-    readonly property bool customMode: dev.ok && dev.mode === 0
+    readonly property bool customMode: dev.ok && root.lightMode === 0
 
     RowLayout {
         anchors.fill: parent
@@ -170,7 +241,7 @@ Item {
                     }
                     Item { Layout.fillWidth: true }
                     HusText {
-                        text: root.dev.ok ? (qsTr("当前灯效模式：") + root.dev.modeName) : ""
+                        text: root.dev.ok ? (qsTr("当前灯效模式：") + root.lightModeName) : ""
                         color: root.customMode
                                ? HusTheme.Primary.colorSuccess
                                : (HusTheme.isDark ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorWarningText)
@@ -219,13 +290,13 @@ Item {
                     objectName: "kbView"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    layout: root.dev.ok ? root.dev.layout : []
+                    layout: root.layoutList()
                     boardW: root.boardWidth
                     boardH: root.boardHeight
                     currentLayer: 0
                     selectedIdx: root.selectedIdx
                     partnerIdx: -1
-                    perkey: root.dev.ok ? root.dev.perkey : []
+                    perkey: root.perkeyList()
                     multiSelect: true
                     selectedIndices: root.selectedIndices
                     onKeyClicked: (idx) => root.toggleKey(idx)
@@ -305,7 +376,7 @@ Item {
                 
                 HusText {
                     Layout.fillWidth: true
-                    text: root.dev.ok ? (qsTr("当前灯效模式：") + root.dev.modeName) : qsTr("灯效模式：—")
+                    text: root.dev.ok ? (qsTr("当前灯效模式：") + root.lightModeName) : qsTr("灯效模式：—")
                     color: root.customMode
                            ? HusTheme.Primary.colorTextSecondary
                            : (HusTheme.isDark ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorWarningText)
@@ -332,7 +403,7 @@ Item {
                     focusPolicy: Qt.NoFocus
                     Layout.fillWidth: true
                     text: qsTr("切换到「自定义」模式")
-                    visible: root.dev.ok && root.dev.mode !== 0
+                    visible: root.dev.ok && root.lightMode !== 0
                     onClicked: backend.setCustomLightMode()
                 }
 

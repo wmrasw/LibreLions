@@ -6,9 +6,47 @@ import HuskarUI.Basic
 Item {
     id: root
     property var dev: ({})
+    // Nested CanonicalState.to_dict() view (pilot)：空视图 / 旧后端时退回扁平 dev。
+    property var canonical: ({})
+
+    // 本页只消费 rate / debounce（含展示名）：优先 canonical.performance，
+    // 缺省回退扁平 dev。canonical.limits / capabilities 在本页没有对应控件，
+    // bottomOptimize 的开关在 KeysPage（那里同样优先 canonical.performance），
+    // 因此这里不新增 UI，保持现有文案 / 交互不变。
+    function canonicalSection(name) {
+        var canonical = root.canonical;
+        if (!canonical || typeof canonical !== "object")
+            return null;
+        var section = canonical[name];
+        return (section && typeof section === "object") ? section : null;
+    }
+
+    function canonicalValue(sectionName, key, fallback) {
+        var section = root.canonicalSection(sectionName);
+        if (!section || section[key] === undefined || section[key] === null)
+            return fallback;
+        return section[key];
+    }
+
+    function canonicalNumber(sectionName, key) {
+        var value = root.canonicalValue(sectionName, key, undefined);
+        return (typeof value === "number" && isFinite(value)) ? value : undefined;
+    }
+
+    function canonicalString(sectionName, key, fallback) {
+        var value = root.canonicalValue(sectionName, key, undefined);
+        return (typeof value === "string" && value.length > 0) ? value : fallback;
+    }
 
     property int rateIndex: 0
     property int debIndex: 0
+    // 「当前：」展示名同样优先 canonical.performance，缺省回退扁平 dev。
+    readonly property string currentRateName: root.canonicalString(
+                                                 "performance", "rateName",
+                                                 root.dev ? (root.dev.rateName || "") : "")
+    readonly property string currentDebounceName: root.canonicalString(
+                                                     "performance", "debounceName",
+                                                     root.dev ? (root.dev.debounceName || "") : "")
     property var rateOptions: [
         { label: "8K", value: 1 },
         { label: "4K", value: 2 },
@@ -23,8 +61,16 @@ Item {
 
     function syncFromDev() {
         if (!dev || dev.ok !== true) return;
-        rateIndex = Math.max(0, Math.min(3, dev.rate - 1));
-        debIndex = Math.max(0, Math.min(2, dev.debounce));
+        var rate = root.canonicalNumber("performance", "rate");
+        if (typeof rate !== "number")
+            rate = dev.rate;
+        var debounce = root.canonicalNumber("performance", "debounce");
+        if (typeof debounce !== "number")
+            debounce = dev.debounce;
+        if (typeof rate === "number" && isFinite(rate))
+            rateIndex = Math.max(0, Math.min(3, rate - 1));
+        if (typeof debounce === "number" && isFinite(debounce))
+            debIndex = Math.max(0, Math.min(2, debounce));
     }
 
     onDevChanged: syncFromDev()
@@ -110,7 +156,7 @@ Item {
                         }
                         Item { Layout.fillWidth: true }
                         HusText {
-                            text: qsTr("当前：") + (root.dev.ok ? (root.dev.rateName + " / " + root.dev.debounceName) : "—")
+                            text: qsTr("当前：") + (root.dev.ok ? (root.currentRateName + " / " + root.currentDebounceName) : "—")
                             color: HusTheme.Primary.colorTextSecondary
                         }
                     }

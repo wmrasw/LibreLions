@@ -8,6 +8,9 @@ Item {
     id: root
     clip: true
     property var dev: ({})
+    // Nested CanonicalState.to_dict() view (pilot pattern).  Empty/old backend
+    // -> the page falls back to the existing flat dev map.
+    property var canonical: ({})
     readonly property int sidePanelWidth: 380
     readonly property int keyboardPanelWidth: Math.max(0, width - sidePanelWidth - 54)
 
@@ -113,10 +116,22 @@ Item {
     property string orphanCheckedSlotKey: ""
     readonly property bool orphanVisible: root.dev.ok === true && root.orphanTotal > 0
 
-    // 层名 / 层数以设备能力为准；旧后端或未连接设备时回退 NANO68 的 4 层常量。
+    // 键盘布局条目优先取 nested canonical.layout；空/旧 state 回退扁平 dev.layout。
+    readonly property var layoutEntries: {
+        if (!root.dev || root.dev.ok !== true)
+            return [];
+        var entries = root.canonicalList("layout");
+        return entries ? entries : (root.dev.layout ? root.dev.layout : []);
+    }
+
+    // 层名 / 层数优先取 nested canonical.catalogs.layerNames 与 canonical.limits.layers；
+    // 空/旧 state 回退扁平 dev；都缺失时回退 NANO68 的 4 层常量。
     readonly property var layerNames: {
         var out = [];
-        var src = root.dev ? root.dev.layerNames : null;
+        var catalog = root.canonicalSection("catalogs");
+        var src = catalog ? catalog.layerNames : null;
+        if (!src || typeof src === "string" || typeof src.length !== "number" || src.length <= 0)
+            src = root.dev ? root.dev.layerNames : null;
         if (src && typeof src !== "string" && typeof src.length === "number") {
             for (var i = 0; i < src.length; i++)
                 out.push(String(src[i]));
@@ -127,20 +142,108 @@ Item {
     }
     readonly property int layerCount: {
         var n = 0;
-        var limits = root.dev ? root.dev.limits : null;
-        if (limits && typeof limits === "object" && typeof limits.layers === "number" && limits.layers > 0)
-            n = Math.floor(limits.layers);
+        var layers = root.limitValue("layers");
+        if (typeof layers === "number" && layers > 0)
+            n = Math.floor(layers);
         if (n <= 0)
             n = root.layerNames.length;
         return Math.max(1, Math.min(n, root.layerNames.length));
     }
 
-    // 槽位 used/total 取自 dev.slots；旧后端缺少 total 时按 NANO68 的 32 槽回退。
+    // 键盘几何优先取 nested canonical.board；空/旧 state 回退扁平 dev.boardW/H。
+    readonly property int boardW: {
+        if (!root.dev || root.dev.ok !== true)
+            return 16;
+        var board = root.canonicalSection("board");
+        if (board && typeof board.boardW === "number")
+            return board.boardW;
+        return (typeof root.dev.boardW === "number") ? root.dev.boardW : 16;
+    }
+    readonly property int boardH: {
+        if (!root.dev || root.dev.ok !== true)
+            return 5;
+        var board = root.canonicalSection("board");
+        if (board && typeof board.boardH === "number")
+            return board.boardH;
+        return (typeof root.dev.boardH === "number") ? root.dev.boardH : 5;
+    }
+
+    // Nested canonical 安全读取：只接受 object（数组由 canonicalList 读取）；
+    // 缺失的字段由各取值函数逐项回退扁平 dev。
+    function canonicalSection(name) {
+        var canonical = root.canonical;
+        if (!canonical || typeof canonical !== "object")
+            return null;
+        var section = canonical[name];
+        return (section && typeof section === "object") ? section : null;
+    }
+
+    function canonicalList(name) {
+        var section = root.canonicalSection(name);
+        if (!section || typeof section.length !== "number" || section.length <= 0)
+            return null;
+        return section;
+    }
+
+    // limits 逐键回退：canonical.limits 缺该键时用旧 dev.limits。
+    function limitValue(key) {
+        var limits = root.canonicalSection("limits");
+        if (limits && typeof limits === "object") {
+            var value = limits[key];
+            if (value !== undefined)
+                return value;
+        }
+        var legacy = (root.dev && root.dev.limits && typeof root.dev.limits === "object")
+                ? root.dev.limits : null;
+        return legacy ? legacy[key] : undefined;
+    }
+
+    // 槽位 used/total 优先取 nested canonical.slots；空/旧 state 回退扁平
+    // dev.slots，旧后端缺少 total 时按 NANO68 的 32 槽回退。
     function slotInfo(name) {
-        var slots = root.dev ? root.dev.slots : null;
-        if (!slots || typeof slots !== "object") return null;
+        var info = slotEntry(root.canonicalSection("slots"), name);
+        if (info)
+            return info;
+        var slots = (root.dev && root.dev.slots && typeof root.dev.slots === "object")
+                ? root.dev.slots : null;
+        return slotEntry(slots, name);
+    }
+
+    function slotEntry(slots, name) {
+        if (!slots || typeof slots !== "object")
+            return null;
         var info = slots[name];
         return (info && typeof info === "object") ? info : null;
+    }
+
+    // 是否拿到任何槽位数据（canonical.slots 或旧 dev.slots）：两者的“缺失”
+    // 语义要跟旧行为一致，孤儿检测在完全没有槽位数据时保持不读设备。
+    function slotDataAvailable() {
+        var slots = root.canonicalSection("slots");
+        if (slots && (slots.mt !== undefined || slots.dks !== undefined || slots.tgl !== undefined))
+            return true;
+        return root.dev !== undefined && root.dev !== null && root.dev.slots !== undefined;
+    }
+
+    // Phase 0 能力门控：细分能力优先 canonical.capabilities，缺失回退扁平
+    // dev.capabilities；两者都缺该键时保持可见（NANO68 全能力 → 视觉不变）。
+    function featureEnabled(capKey) {
+        var value = capabilityFlag(root.canonicalSection("capabilities"), capKey);
+        if (value === undefined) {
+            var legacy = (root.dev && root.dev.capabilities && typeof root.dev.capabilities === "object")
+                    ? root.dev.capabilities : null;
+            value = capabilityFlag(legacy, capKey);
+        }
+        return value === undefined ? true : value === true;
+    }
+
+    function capabilityFlag(caps, capKey) {
+        if (!caps || typeof caps !== "object")
+            return undefined;
+        var value = caps[capKey];
+        if (value === undefined && typeof capKey === "string" && capKey.indexOf(".") > 0)
+            value = caps[capKey.split(".")[0]];
+        return value;
     }
 
     function slotUsed(name) {
@@ -162,9 +265,13 @@ Item {
     }
 
     function findLayoutEntry(idx) {
-        if (!dev || !dev.ok || !dev.layout) return null;
-        for (var i = 0; i < dev.layout.length; i++)
-            if (dev.layout[i].idx === idx) return dev.layout[i];
+        if (!root.dev || root.dev.ok !== true)
+            return null;
+        var entries = root.layoutEntries;
+        for (var i = 0; i < entries.length; i++) {
+            if (entries[i].idx === idx)
+                return entries[i];
+        }
         return null;
     }
 
@@ -437,10 +544,12 @@ Item {
     }
 
     function bindingAt(idx) {
-        if (idx < 0 || !dev || !dev.ok || !dev.layout) return null;
-        for (var i = 0; i < dev.layout.length; i++) {
-            if (dev.layout[i].idx === idx && dev.layout[i].adv)
-                return dev.layout[i].adv[currentLayer];
+        if (idx < 0 || !root.dev || root.dev.ok !== true)
+            return null;
+        var entries = root.layoutEntries;
+        for (var i = 0; i < entries.length; i++) {
+            if (entries[i].idx === idx && entries[i].adv)
+                return entries[i].adv[currentLayer];
         }
         return null;
     }
@@ -533,17 +642,16 @@ Item {
         orphanTotal = 0;
     }
 
-    // 直接读 root.dev 而不是派生绑定：onDevChanged 里依赖绑定可能尚未刷新，读到上一次的状态。
+    // 直接读 root.dev/root.canonical 而不是派生绑定：onDevChanged 里依赖绑定可能
+    // 尚未刷新，读到上一次的状态。槽位数据 canonical 优先、dev 回退（见 slotInfo）。
     function orphanSlotsInUseNow() {
-        if (root.dev.ok !== true || root.dev.slots === undefined) return false;
-        var slots = root.dev.slots;
-        return slots.mt.used > 0 || slots.dks.used > 0 || slots.tgl.used > 0;
+        if (root.dev.ok !== true || !root.slotDataAvailable()) return false;
+        return root.slotUsed("mt") > 0 || root.slotUsed("dks") > 0 || root.slotUsed("tgl") > 0;
     }
 
     function orphanSlotKeyNow() {
-        if (root.dev.ok !== true || root.dev.slots === undefined) return "";
-        var slots = root.dev.slots;
-        return slots.mt.used + "/" + slots.dks.used + "/" + slots.tgl.used;
+        if (root.dev.ok !== true || !root.slotDataAvailable()) return "";
+        return root.slotUsed("mt") + "/" + root.slotUsed("dks") + "/" + root.slotUsed("tgl");
     }
 
     // 只有「页面可见 + 设备在线 + 确有槽位被占用 + 占用情况和上次检测不同」时
@@ -740,9 +848,9 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.minimumWidth: 0
-                    layout: root.dev.ok ? root.dev.layout : []
-                    boardW: root.dev.ok ? root.dev.boardW : 16
-                    boardH: root.dev.ok ? root.dev.boardH : 5
+                    layout: root.layoutEntries
+                    boardW: root.boardW
+                    boardH: root.boardH
                     currentLayer: root.currentLayer
                     selectedIdx: root.selectedIdx
                     partnerIdx: root.partnerIdx

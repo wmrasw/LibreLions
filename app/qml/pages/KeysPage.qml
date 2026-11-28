@@ -8,34 +8,134 @@ Item {
     id: root
     clip: true
     property var dev: ({})
+    // Nested CanonicalState.to_dict() view (pilot)：空视图 / 旧后端时退回扁平 dev。
+    property var canonical: ({})
     signal performanceRequested()
-    // 键盘图尺寸优先取设备能力；旧后端 / 未连接设备时回退 NANO68 的 16×5。
-    readonly property int boardWidth: {
-        var value = root.dev ? root.dev.boardW : undefined;
-        return (typeof value === "number" && value > 0) ? Math.floor(value) : 16;
-    }
-    readonly property int boardHeight: {
-        var value = root.dev ? root.dev.boardH : undefined;
-        return (typeof value === "number" && value > 0) ? Math.floor(value) : 5;
-    }
+
+    // 键盘图尺寸优先取 nested canonical.board，缺省回退扁平 dev；
+    // 旧后端 / 未连接设备时保持 NANO68 的 16×5。
+    readonly property int boardWidth: root.boardValue("boardW", 16)
+    readonly property int boardHeight: root.boardValue("boardH", 5)
     readonly property int sidePanelWidth: 380
     readonly property int keyboardPanelWidth: Math.max(0, width - sidePanelWidth - 54)
     readonly property bool narrow: keyboardPanelWidth < 620
+
+    // ---- nested CanonicalState 安全读取：空视图 / 缺字段回退扁平 dev ----
+    function canonicalSection(name) {
+        var canonical = root.canonical;
+        if (!canonical || typeof canonical !== "object")
+            return null;
+        var section = canonical[name];
+        return (section && typeof section === "object") ? section : null;
+    }
+
+    function canonicalValue(sectionName, key, fallback) {
+        var section = root.canonicalSection(sectionName);
+        if (!section || section[key] === undefined || section[key] === null)
+            return fallback;
+        return section[key];
+    }
+
+    function canonicalNumber(sectionName, key) {
+        var value = root.canonicalValue(sectionName, key, undefined);
+        return (typeof value === "number" && isFinite(value)) ? value : undefined;
+    }
+
+    function canonicalBool(sectionName, key, fallback) {
+        var value = root.canonicalValue(sectionName, key, undefined);
+        return (typeof value === "boolean") ? value : fallback;
+    }
+
+    function canonicalTopList(name) {
+        var canonical = root.canonical;
+        if (!canonical || typeof canonical !== "object")
+            return null;
+        var value = canonical[name];
+        if (!value || typeof value === "string" || typeof value.length !== "number")
+            return null;
+        return value;
+    }
+
+    function canonicalNestedList(sectionName, key) {
+        var section = root.canonicalSection(sectionName);
+        if (!section)
+            return null;
+        var value = section[key];
+        if (!value || typeof value === "string" || typeof value.length !== "number")
+            return null;
+        return value;
+    }
+
+    // 键盘图尺寸：优先 canonical.board.boardW/boardH，缺省回退 dev.boardW/boardH。
+    function boardValue(key, fallback) {
+        if (!root.dev || root.dev.ok !== true)
+            return fallback;
+        var value = root.canonicalNumber("board", key);
+        if (!(typeof value === "number" && value > 0))
+            value = root.dev[key];
+        return (typeof value === "number" && value > 0) ? Math.floor(value) : fallback;
+    }
+
+    // 行程键 / 布局：优先 canonical.travel.keys / canonical.layout，缺省回退扁平 dev；
+    // 未连接设备时保持旧行为（页面不渲染键盘数据）。
+    function travelKeyList() {
+        if (!root.dev || root.dev.ok !== true)
+            return [];
+        var keys = root.canonicalNestedList("travel", "keys");
+        return keys ? keys : (root.dev.keys ? root.dev.keys : []);
+    }
+
+    function layoutList() {
+        if (!root.dev || root.dev.ok !== true)
+            return [];
+        var layout = root.canonicalTopList("layout");
+        return layout ? layout : (root.dev.layout ? root.dev.layout : []);
+    }
+
+    // 行程输入范围：优先 canonical.limits.travelMm，缺字段回退扁平 dev.limits 与 NANO68 常量。
+    function limitNumber(groupName, key, fallback) {
+        var value = root.limitValue(root.canonicalSection("limits"), groupName, key);
+        if (typeof value !== "number")
+            value = root.limitValue(root.dev ? root.dev.limits : null, groupName, key);
+        return (typeof value === "number" && isFinite(value)) ? value : fallback;
+    }
+
+    function limitValue(limits, groupName, key) {
+        if (!limits || typeof limits !== "object")
+            return undefined;
+        var group = limits[groupName];
+        if (!group || typeof group !== "object")
+            return undefined;
+        return group[key];
+    }
+
+    readonly property real travelMinMm: limitNumber("travelMm", "min", 0.05)
+    readonly property real travelMaxMm: limitNumber("travelMm", "max", 3.4)
 
     // Phase 0 能力门控：性能入口仅在设备支持 performance 时显示；
     // 旧后端无 capabilities 映射时保持可见（NANO68 全能力 → 视觉不变）。
     readonly property bool performanceEnabled: featureEnabled("performance")
 
     function featureEnabled(capKey) {
-        var caps = root.dev ? root.dev.capabilities : null;
+        // 优先 canonical.capabilities；细分子键缺失回退粗粒度能力键。
+        var caps = root.canonicalSection("capabilities");
+        if (caps) {
+            var value = caps[capKey];
+            if (value === undefined && typeof capKey === "string" && capKey.indexOf(".") > 0)
+                value = caps[capKey.split(".")[0]];
+            if (value !== undefined)
+                return value === true;
+        }
+        // canonical 缺字段 / 旧后端：回退扁平 dev.capabilities，两者都缺则保持可见。
+        caps = root.dev ? root.dev.capabilities : null;
         if (!caps || typeof caps !== "object")
             return true;
-        var value = caps[capKey];
-        if (value === undefined && typeof capKey === "string" && capKey.indexOf(".") > 0)
-            value = caps[capKey.split(".")[0]];
-        if (value === undefined)
+        var fallback = caps[capKey];
+        if (fallback === undefined && typeof capKey === "string" && capKey.indexOf(".") > 0)
+            fallback = caps[capKey.split(".")[0]];
+        if (fallback === undefined)
             return true;
-        return value === true;
+        return fallback === true;
     }
 
     property int selectedIdx: -1
@@ -64,10 +164,9 @@ Item {
 
     function selectAllKeys() {
         var arr = [];
-        if (dev && dev.ok && dev.layout) {
-            for (var i = 0; i < dev.layout.length; i++)
-                arr.push(dev.layout[i].idx);
-        }
+        var layout = root.layoutList();
+        for (var i = 0; i < layout.length; i++)
+            arr.push(layout[i].idx);
         selectedIndices = arr;
         selectedIdx = arr.length ? arr[arr.length - 1] : -1;
         refreshSelected();
@@ -75,12 +174,11 @@ Item {
 
     function invertKeySelection() {
         var arr = [];
-        if (dev && dev.ok && dev.layout) {
-            for (var i = 0; i < dev.layout.length; i++) {
-                var idx = dev.layout[i].idx;
-                if (selectedIndices.indexOf(idx) < 0)
-                    arr.push(idx);
-            }
+        var layout = root.layoutList();
+        for (var i = 0; i < layout.length; i++) {
+            var idx = layout[i].idx;
+            if (selectedIndices.indexOf(idx) < 0)
+                arr.push(idx);
         }
         selectedIndices = arr;
         selectedIdx = arr.length ? arr[arr.length - 1] : -1;
@@ -94,17 +192,17 @@ Item {
     }
 
     function findLayoutEntry(idx) {
-        if (!dev || !dev.ok || !dev.layout) return null;
-        for (var i = 0; i < dev.layout.length; i++) {
-            if (dev.layout[i].idx === idx) return dev.layout[i];
+        var layout = root.layoutList();
+        for (var i = 0; i < layout.length; i++) {
+            if (layout[i].idx === idx) return layout[i];
         }
         return null;
     }
 
     function findTravel(idx) {
-        if (!dev || !dev.ok || !dev.keys) return null;
-        for (var i = 0; i < dev.keys.length; i++) {
-            if (dev.keys[i].index === idx) return dev.keys[i];
+        var keys = root.travelKeyList();
+        for (var i = 0; i < keys.length; i++) {
+            if (keys[i].index === idx) return keys[i];
         }
         return null;
     }
@@ -205,7 +303,8 @@ Item {
     onDevChanged: {
         refreshSelected();
         if (dev && dev.ok)
-            bottomOpt = dev.bottomOptimize === true;
+            bottomOpt = root.canonicalBool("performance", "bottomOptimize",
+                                          dev.bottomOptimize === true);
     }
     onVisibleChanged: {
         if (!visible) {
@@ -405,7 +504,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.minimumWidth: 0
-                    layout: root.dev.ok ? root.dev.layout : []
+                    layout: root.layoutList()
                     boardW: root.boardWidth
                     boardH: root.boardHeight
                     currentLayer: 0
@@ -413,7 +512,7 @@ Item {
                     multiSelect: true
                     selectedIndices: root.selectedIndices
                     showValues: root.showKeyValues
-                    keyDetails: root.dev.ok ? root.dev.keys : []
+                    keyDetails: root.travelKeyList()
                     onKeyClicked: (idx) => root.toggleKeySelection(idx)
                     onBackgroundClicked: root.clearKeySelection()
                 }
@@ -598,8 +697,8 @@ Item {
                     HusInputNumber {
                         id: actInput
                         Layout.fillWidth: true
-                        min: 0.05
-                        max: 3.4
+                        min: root.travelMinMm
+                        max: root.travelMaxMm
                         step: 0.05
                         precision: 2
                         value: root.fAct
