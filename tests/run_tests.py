@@ -1217,6 +1217,11 @@ from app.devices import (descriptor as _device_descriptor,  # noqa: E402
                          nano68_adapter as _nano68_adapter,
                          registry as _device_registry)
 
+# 假设备描述符要和量产适配器报告同一种身份形态（serial-first uid），这样后端
+# 的 effective-uid 逻辑在离线测试里与真机一致；fake_adapter.fake_uid 仅是测试辅助。
+_orig_fake_uid = _fake_adapter.fake_uid
+_fake_adapter.fake_uid = lambda path, serial: n68._device_uid(path, serial)
+
 _cap_all = _device_descriptor.DeviceCapabilities.all_enabled()
 check("HAL capabilities all enabled", _cap_all.to_dict() == {
     "remap": True, "lighting": True, "travel": True, "advanced": True,
@@ -1350,6 +1355,7 @@ else:
         _backend_mod.n68.Hid = _orig_hid_cls
         _backend_mod.n68.set_io_observer(None)
         _device_registry.set_adapters(None)
+        _fake_adapter.fake_uid = _orig_fake_uid
         if _orig_localappdata is None:
             os.environ.pop("LOCALAPPDATA", None)
         else:
@@ -1497,10 +1503,11 @@ else:
                   and all(isinstance(card["connected"], bool)
                           and isinstance(card["active"], bool)
                           for card in _multi_backend.devices))
-            check("HAL multi-device first device active",
-                  _multi_backend.activeDeviceId == _multi_ids[0]
-                  and [card["active"] for card in _multi_backend.devices].count(True) == 1
-                  and "devices" in _multi_events and "active" in _multi_events)
+            check("HAL multi-device refresh does not auto-select (A)",
+                  _multi_backend.activeDeviceId == ""
+                  and [card["active"] for card in _multi_backend.devices]
+                      == [False, False]
+                  and "devices" in _multi_events and "active" not in _multi_events)
             check("HAL refreshDevices opens no device sessions",
                   _PathNano68.opened == [] and _multi_opened_paths == [])
             _probe_after_first = len(_multi_adapter.probed)
@@ -1508,6 +1515,14 @@ else:
             check("HAL device probe cached across scans",
                   _probe_after_first == 2
                   and len(_multi_adapter.probed) == _probe_after_first)
+            # The user clicks a card: only then does a device become active.
+            _multi_select_a = _multi_backend.selectDevice(_multi_ids[0])
+            check("HAL multi-device explicit select makes one card active",
+                  _multi_select_a.get("ok") is True
+                  and _multi_backend.activeDeviceId == _multi_ids[0]
+                  and [card["active"] for card in _multi_backend.devices]
+                      == [True, False]
+                  and "active" in _multi_events)
             _multi_refresh = _multi_backend.refresh()
             check("HAL refresh reads active device state",
                   _multi_refresh.get("ok") is True
@@ -1613,8 +1628,10 @@ else:
             _backend_mod.n68.Nano68 = _MultiNano68
             _backend_mod.n68.Hid = _PathHid
 
-            # (a/b) hot-unplug: auto failover to another present device, then
-            # clear the active binding when the last keyboard disappears.
+            # (a/b) hot-unplug policy (A): the active keyboard is never replaced
+            # by another present one.  It is kept for the first absent poll, then
+            # the active binding is cleared (home shows the cards with no active
+            # card); the user has to select the other keyboard explicitly.
             _fail_descs = _fake_adapter.make_descriptors(2, path_prefix="hal-fail-path")
             _MultiNano68.path_map = {d.path: d for d in _fail_descs}
             _MultiNano68.func_state = None
@@ -1630,52 +1647,64 @@ else:
                 _fail_backend.activeDeviceChanged.connect(lambda: _fail_events.append("active"))
                 _fail_backend.deviceLost.connect(lambda: _fail_events.append("lost"))
                 _fail_backend.refreshDevices()
-                _fail_backend.refresh()
-                check("HAL failover setup active A",
-                      _fail_backend.activeDeviceId == _fail_descs[0].path
+                _fail_select = _fail_backend.selectDevice(_fail_descs[0].path)
+                check("HAL unplug setup active A",
+                      _fail_select.get("ok") is True
+                      and _fail_backend.activeDeviceId == _fail_descs[0].path
                       and _fail_backend.current().get("ok") is True)
                 _fail_adapter.descriptors = [_fail_descs[1]]  # A unplugged
                 _fail_backend._check_device_presence()
-                check("HAL failover keeps A for the first absent poll",
+                check("HAL unplug keeps A for the first absent poll",
                       _fail_backend.activeDeviceId == _fail_descs[0].path)
                 _fail_events.clear()
                 _fail_backend._check_device_presence()
-                check("HAL active device lost auto-fails over to B (M2)",
-                      _fail_backend.activeDeviceId == _fail_descs[1].path
-                      and _fail_backend.current().get("ok") is True
-                      and _fail_backend.current().get("version") == "9.99"
-                      and _fail_backend.deviceId == _fail_descs[1].uid)
-                check("HAL failover emits devices/active/updated/lost (M2)",
-                      {"devices", "active", "updated", "lost"} <= set(_fail_events))
+                check("HAL active device lost clears instead of failing over (A)",
+                      _fail_backend.activeDeviceId == ""
+                      and _fail_backend.current().get("ok") is False
+                      and _fail_backend.deviceId == ""
+                      and _fail_backend.deviceName
+                          == _backend_mod.DEFAULT_DEVICE_NAME)
+                check("HAL active device lost emits devices/updated/lost (A)",
+                      {"devices", "updated", "lost"} <= set(_fail_events))
                 _fail_cards = {card["id"]: card for card in _fail_backend.devices}
-                check("HAL failover cards follow the new active device (M2)",
-                      _fail_cards[_fail_descs[1].path]["active"] is True
-                      and _fail_cards[_fail_descs[0].path]["active"] is False
+                check("HAL lost device card stays, B present but not active (A)",
+                      _fail_cards[_fail_descs[0].path]["active"] is False
                       and _fail_cards[_fail_descs[0].path]["connected"] is False
-                      and _fail_cards[_fail_descs[1].path]["connected"] is True)
+                      and _fail_cards[_fail_descs[1].path]["connected"] is True
+                      and _fail_cards[_fail_descs[1].path]["active"] is False)
+                # The user must pick B; the backend never opened it on its own.
+                _fail_pick = _fail_backend.selectDevice(_fail_descs[1].path)
+                check("HAL user explicitly selects B after the loss (A)",
+                      _fail_pick.get("ok") is True
+                      and _fail_backend.activeDeviceId == _fail_descs[1].path
+                      and _fail_backend.deviceId == _fail_descs[1].uid
+                      and _fail_backend.current().get("ok") is True)
                 _fail_adapter.descriptors = []  # last keyboard unplugged too
                 _fail_events.clear()
                 _fail_backend._check_device_presence()
                 _fail_backend._check_device_presence()
-                check("HAL last device lost clears active binding (M2)",
+                check("HAL last device lost clears active binding (A)",
                       _fail_backend.activeDeviceId == ""
                       and _fail_backend.current().get("ok") is False
                       and _fail_backend.deviceId == ""
-                      and _fail_backend.deviceName == _backend_mod.DEFAULT_DEVICE_NAME)
-                check("HAL last device lost emits devices/updated (M2)",
+                      and _fail_backend.deviceName
+                          == _backend_mod.DEFAULT_DEVICE_NAME)
+                check("HAL last device lost emits devices/updated (A)",
                       {"devices", "updated"} <= set(_fail_events))
             finally:
                 _close_backend(_fail_backend)
                 _device_registry.set_adapters(None)
-
-            # (a/b) home arrival also recovers when nothing is active or the
-            # active path went stale; QML only refreshes the list on home.
+            # (a/b) home arrival never auto-selects.  It follows the same
+            # keyboard across USB re-enumeration, and a stale binding whose
+            # keyboard is gone is cleared instead of switching to another one.
             _home_desc = _device_desc(_fake_adapter.fake_path(71), "SER-HOME")
             _home_old = _device_desc(_fake_adapter.fake_path(72), "SER-HOME")
             _home_new = _device_desc(_fake_adapter.fake_path(73), "SER-HOME")
+            _home_other = _device_desc(_fake_adapter.fake_path(74), "SER-OTHER")
             _MultiNano68.path_map = {_home_desc.path: _home_desc,
                                      _home_old.path: _home_old,
-                                     _home_new.path: _home_new}
+                                     _home_new.path: _home_new,
+                                     _home_other.path: _home_other}
             _MultiNano68.func_state = None
             _home_none_adapter = _fake_adapter.FakeAdapter(
                 [_home_desc],
@@ -1685,8 +1714,14 @@ else:
                 _home_none_backend = _make_backend(_home_none_adapter)
                 _home_none_backend._home_polling = True
                 _home_none_backend._check_home_arrival()
-                check("HAL home arrival auto-selects and reads a device (M2)",
-                      _home_none_backend.activeDeviceId == _home_desc.path
+                check("HAL home arrival does not auto-select with no active (A)",
+                      _home_none_backend.activeDeviceId == ""
+                      and _home_none_backend.deviceCount == 1
+                      and _home_none_backend.current().get("ok") is False)
+                _home_pick = _home_none_backend.selectDevice(_home_desc.path)
+                check("HAL home arrival user selects the device explicitly (A)",
+                      _home_pick.get("ok") is True
+                      and _home_none_backend.activeDeviceId == _home_desc.path
                       and _home_none_backend.current().get("ok") is True
                       and _home_none_backend.current().get("version") == "9.99")
             finally:
@@ -1698,19 +1733,50 @@ else:
             _home_stale_backend = None
             try:
                 _home_stale_backend = _make_backend(_home_stale_adapter)
-                _home_stale_backend.refresh()
+                _home_stale_backend.refreshDevices()
+                _home_stale_sel = _home_stale_backend.selectDevice(_home_old.path)
                 check("HAL home arrival setup active old path",
-                      _home_stale_backend.activeDeviceId == _home_old.path
+                      _home_stale_sel.get("ok") is True
+                      and _home_stale_backend.activeDeviceId == _home_old.path
                       and _home_stale_backend.current().get("ok") is True)
                 _home_stale_adapter.descriptors = [_home_new]
                 _home_stale_backend._info = {"ok": False, "error": "stale"}
                 _home_stale_backend._home_polling = True
                 _home_stale_backend._check_home_arrival()
-                check("HAL home arrival follows stale active path (M2/M3)",
+                check("HAL home arrival follows stale active path (M3)",
                       _home_stale_backend.activeDeviceId == _home_new.path
+                      and _home_stale_backend.deviceId == _home_new.uid
                       and _home_stale_backend.current().get("ok") is True)
             finally:
                 _close_backend(_home_stale_backend)
+                _device_registry.set_adapters(None)
+            # A different keyboard on another path is never picked up for the
+            # lost active device: the stale binding is cleared instead.
+            _home_clear_adapter = _fake_adapter.FakeAdapter(
+                [_home_old],
+                session_factory=lambda path, descriptor=None: _MultiNano68(path=path))
+            _home_clear_backend = None
+            try:
+                _home_clear_backend = _make_backend(_home_clear_adapter)
+                _home_clear_backend.refreshDevices()
+                _home_clear_sel = _home_clear_backend.selectDevice(_home_old.path)
+                check("HAL home clear setup active old path",
+                      _home_clear_sel.get("ok") is True
+                      and _home_clear_backend.activeDeviceId == _home_old.path)
+                _home_clear_adapter.descriptors = [_home_other]
+                _home_clear_backend._info = {"ok": False, "error": "gone"}
+                _home_clear_backend._home_polling = True
+                _home_clear_backend._check_home_arrival()
+                check("HAL home arrival clears stale active without failover (A)",
+                      _home_clear_backend.activeDeviceId == ""
+                      and _home_clear_backend.deviceId == ""
+                      and _home_clear_backend.current().get("ok") is False
+                      and any(card["id"] == _home_other.path
+                              and card["connected"] is True
+                              and card["active"] is False
+                              for card in _home_clear_backend.devices))
+            finally:
+                _close_backend(_home_clear_backend)
                 _device_registry.set_adapters(None)
 
             # (c) selectDevice read failure must roll back the previous device.
@@ -1725,13 +1791,14 @@ else:
                 _roll_backend = _make_backend(_roll_adapter)
                 _roll_backend.refreshDevices()
                 _roll_backend._device_names[_roll_descs[0].uid] = "Keyboard A"
-                _roll_backend.refresh()
+                _roll_setup = _roll_backend.selectDevice(_roll_descs[0].path)
                 _roll_events = []
                 _roll_backend.deviceIdChanged.connect(lambda: _roll_events.append("id"))
                 _roll_backend.deviceNameChanged.connect(lambda: _roll_events.append("name"))
                 _roll_backend.activeDeviceChanged.connect(lambda: _roll_events.append("active"))
                 check("HAL rollback setup active A",
-                      _roll_backend.activeDeviceId == _roll_descs[0].path
+                      _roll_setup.get("ok") is True
+                      and _roll_backend.activeDeviceId == _roll_descs[0].path
                       and _roll_backend.deviceName == "Keyboard A")
                 _roll_adapter.fail_open.add(_roll_descs[1].path)
                 _roll_result = _roll_backend.selectDevice(_roll_descs[1].path)
@@ -1748,16 +1815,22 @@ else:
                       _roll_cards[_roll_descs[0].path]["active"] is True
                       and _roll_cards[_roll_descs[1].path]["active"] is False
                       and {"id", "name", "active"} <= set(_roll_events))
-                # Previous active device is gone too: M2 policy must pick
-                # another present device instead of restoring the dead one.
+                # Previous active device is gone too: the backend must clear
+                # the binding and stay on the home page, never switch to B.
                 _roll_adapter.fail_open.clear()
                 _roll_adapter.descriptors = [_roll_descs[1]]
                 _roll_adapter.fail_open.add(_roll_descs[1].path)
                 _roll_result2 = _roll_backend.selectDevice(_roll_descs[1].path)
-                check("HAL selectDevice failure with prev gone fails over (M4+M2)",
+                check("HAL selectDevice failure with prev gone clears active (A)",
                       _roll_result2.get("ok") is False
-                      and _roll_backend.activeDeviceId == _roll_descs[1].path
+                      and bool(_roll_result2.get("message"))
+                      and _roll_backend.activeDeviceId == ""
+                      and _roll_backend.deviceId == ""
                       and _roll_backend.current().get("ok") is False)
+                _roll_cards2 = {card["id"]: card for card in _roll_backend.devices}
+                check("HAL failed switch never activates the attempted device (A)",
+                      _roll_cards2[_roll_descs[1].path]["active"] is False
+                      and _roll_cards2[_roll_descs[1].path]["connected"] is True)
             finally:
                 _close_backend(_roll_backend)
                 _device_registry.set_adapters(None)
@@ -1787,9 +1860,11 @@ else:
             try:
                 _perf_adapter.session_factory = _perf_factory
                 _perf_backend = _make_backend(_perf_adapter)
-                _perf_backend.refresh()
+                _perf_backend.refreshDevices()
+                _perf_setup = _perf_backend.selectDevice(_perf_old.path)
                 check("HAL perf setup active old path",
-                      _perf_backend.activeDeviceId == _perf_old.path
+                      _perf_setup.get("ok") is True
+                      and _perf_backend.activeDeviceId == _perf_old.path
                       and _perf_backend._device_serial == "SER-PERF")
                 _perf_backend._sleep_pumping = lambda seconds: None
                 _perf_result = _perf_backend._apply_perf_work(2, 1, lambda text: None)
@@ -1834,6 +1909,10 @@ else:
             try:
                 _wait_backend = _make_backend(_wait_adapter)
                 _wait_backend.refreshDevices()
+                # Simulate a binding that was made before any full state read
+                # (so _device_serial is still empty and rebinding relies on the
+                # probe identity cache).
+                _wait_backend._set_active_path(_wait_old.path)
                 check("HAL restore reconnect relies on probe identity (M3)",
                       _wait_backend.activeDeviceId == _wait_old.path
                       and _wait_backend._device_serial == ""
@@ -1909,7 +1988,7 @@ else:
             try:
                 _open_backend = _make_backend(_open_adapter)
                 _open_backend.refreshDevices()
-                _open_backend.refresh()
+                _open_backend.selectDevice(_open_descs[0].path)
                 _open_snapshot = _open_backend._read_state_data()
                 check("HAL backend session goes through adapter.open (M1)",
                       _open_calls == [_open_descs[0].path, _open_descs[0].path]
@@ -2013,7 +2092,9 @@ else:
                     lambda: _mig_events.append("id"))
                 _mig_backend.refreshDevices()
                 _mig_events.clear()
-                _mig_info = _mig_backend.refresh()
+                # No auto-select any more: the first state read that triggers the
+                # legacy migration is the explicit user selection of the card.
+                _mig_info = _mig_backend.selectDevice(_mig_path)
                 check("serial migration setup reads the device",
                       _mig_info.get("ok") is True
                       and _mig_backend.deviceId == _mig_uid)
@@ -2051,7 +2132,7 @@ else:
                 _restart_backend = _make_backend(_mig_adapter)
                 try:
                     _restart_backend.refreshDevices()
-                    _restart_info = _restart_backend.refresh()
+                    _restart_info = _restart_backend.selectDevice(_mig_path)
                     check("serial migration restart is a no-op",
                           _restart_info.get("ok") is True
                           and _restart_backend.deviceId == _mig_uid
@@ -2095,7 +2176,7 @@ else:
                     level="WARNING")
                 try:
                     _conf_backend.refreshDevices()
-                    _conf_info = _conf_backend.refresh()
+                    _conf_info = _conf_backend.selectDevice(_conf_path)
                 finally:
                     _backend_mod.logger.remove(_conf_sink)
                 check("serial migration conflict reads the device",
@@ -2155,8 +2236,9 @@ else:
                     lambda message: _fail_mig_logs.append(str(message)),
                     level="WARNING")
                 try:
+                    _fail_mig_backend.refreshDevices()
                     _backend_mod.os.replace = _failing_dir_replace
-                    _fail_info = _fail_mig_backend.refresh()
+                    _fail_info = _fail_mig_backend.selectDevice(_fail_mig_path)
                 finally:
                     _backend_mod.os.replace = _real_os_replace
                     _backend_mod.logger.remove(_fail_sink)
@@ -2199,7 +2281,7 @@ else:
             try:
                 _noser_backend = _make_backend(_noser_adapter)
                 _noser_backend.refreshDevices()
-                _noser_info = _noser_backend.refresh()
+                _noser_info = _noser_backend.selectDevice(_noser_path)
                 check("no-serial device keeps legacy uid without migration",
                       _noser_info.get("ok") is True
                       and _noser_backend.deviceId == _noser_uid
@@ -2210,6 +2292,298 @@ else:
                           == ["noser-profile"])
             finally:
                 _close_backend(_noser_backend)
+                _device_registry.set_adapters(None)
+
+            # A: presence poll follows the same keyboard across re-enumeration
+            # (unique serial) instead of declaring it lost / picking another one.
+            _presence_old = _device_desc(_fake_adapter.fake_path(55), "SER-PRES")
+            _presence_new = _device_desc(_fake_adapter.fake_path(56), "SER-PRES")
+            _MultiNano68.path_map = {_presence_old.path: _presence_old,
+                                     _presence_new.path: _presence_new}
+            _MultiNano68.func_state = None
+            _presence_adapter = _fake_adapter.FakeAdapter(
+                [_presence_old],
+                session_factory=lambda path, descriptor=None: _MultiNano68(path=path))
+            _presence_backend = None
+            _presence_events = []
+            try:
+                _presence_backend = _make_backend(_presence_adapter)
+                _presence_backend.deviceLost.connect(
+                    lambda: _presence_events.append("lost"))
+                _presence_backend.refreshDevices()
+                _presence_backend.selectDevice(_presence_old.path)
+                _presence_adapter.descriptors = [_presence_new]
+                _presence_backend._check_device_presence()
+                check("presence rebinds re-enumerated same serial (A)",
+                      _presence_backend.activeDeviceId == _presence_new.path
+                      and _presence_backend.deviceId == "serial:SER-PRES"
+                      and "lost" not in _presence_events
+                      and _presence_backend.current().get("ok") is True)
+            finally:
+                _close_backend(_presence_backend)
+                _device_registry.set_adapters(None)
+
+            # ---- duplicate HID serial: the vendor serial is not unique ----
+            # Real NANO68 units were observed reporting a batch/date-like serial
+            # ("2024-04-25"); when two present devices share a serial the backend
+            # must use path-qualified effective uids so profiles, custom names and
+            # cards never cross between the two keyboards.
+            _dup_serial = "2024-04-25"
+            _dup_a_path = _fake_adapter.fake_path(91)
+            _dup_b_path = _fake_adapter.fake_path(92)
+            _dup_a = _device_desc(_dup_a_path, _dup_serial)
+            _dup_b = _device_desc(_dup_b_path, _dup_serial)
+
+            def _dup_expected(path, serial):
+                token = _hashlib.sha1(
+                    path.lower().encode("utf-8")).hexdigest()[:8]
+                return "serial:%s#p:%s" % (serial, token)
+
+            _dup_a_uid = _dup_expected(_dup_a_path, _dup_serial)
+            _dup_b_uid = _dup_expected(_dup_b_path, _dup_serial)
+            check("effective uid unique serial stays serial-first",
+                  _backend_mod._effective_device_uid(_dup_a_path, "SER-ONLY")
+                      == "serial:SER-ONLY"
+                  and _backend_mod._effective_device_uid(
+                          _fake_adapter.fake_path(93), "SER-ONLY")
+                      == "serial:SER-ONLY")
+            check("effective uid no-serial stays path-hash",
+                  _backend_mod._effective_device_uid(_dup_a_path, "")
+                      == n68._device_uid(_dup_a_path, "")
+                  and _backend_mod._effective_device_uid(_dup_a_path, "")
+                      != _backend_mod._effective_device_uid(_dup_b_path, ""))
+            check("effective uid duplicate serial is path-qualified",
+                  _dup_a_uid != _dup_b_uid
+                  and _dup_a_uid == "serial:%s#p:%s" % (
+                      _dup_serial,
+                      _hashlib.sha1(_dup_a_path.lower().encode("utf-8"))
+                          .hexdigest()[:8])
+                  and _backend_mod._is_path_qualified_uid(_dup_a_uid)
+                  and not _backend_mod._is_path_qualified_uid(
+                      "serial:" + _dup_serial))
+
+            def _clean_dup_local_data(*uids):
+                for _uid in uids:
+                    _shutil.rmtree(_backend_mod._profiles_dir(_uid),
+                                   ignore_errors=True)
+                _names = _backend_mod._load_device_names()
+                for _uid in uids:
+                    _names.pop(_uid, None)
+                _backend_mod._save_device_names(_names)
+
+            _clean_dup_local_data("serial:" + _dup_serial, _dup_a_uid, _dup_b_uid)
+            _MultiNano68.path_map = {_dup_a_path: _dup_a, _dup_b_path: _dup_b}
+            _MultiNano68.func_state = None
+            _dup_adapter = _fake_adapter.FakeAdapter(
+                [_dup_a, _dup_b],
+                session_factory=lambda path, descriptor=None: _MultiNano68(path=path))
+            _dup_backend = None
+            _dup_logs = []
+            try:
+                _dup_backend = _make_backend(_dup_adapter)
+                _dup_sink = _backend_mod.logger.add(
+                    lambda message: _dup_logs.append(str(message)),
+                    level="WARNING")
+                try:
+                    _dup_backend.refreshDevices()
+                    _dup_backend.refreshDevices()   # warning must fire only once
+                finally:
+                    _backend_mod.logger.remove(_dup_sink)
+                _dup_cards = {card["id"]: card for card in _dup_backend.devices}
+                check("duplicate serial cards use distinct effective uids",
+                      _dup_cards[_dup_a_path]["uid"] == _dup_a_uid
+                      and _dup_cards[_dup_b_path]["uid"] == _dup_b_uid
+                      and _dup_cards[_dup_a_path]["uid"]
+                          != _dup_cards[_dup_b_path]["uid"]
+                      and _dup_backend._effective_uid(_dup_a_path, _dup_serial)
+                          == _dup_a_uid
+                      and _dup_backend._effective_uid(_dup_a_path, "SER-ONLY")
+                          == "serial:SER-ONLY")
+                check("duplicate serial cards are marked ambiguous",
+                      _dup_cards[_dup_a_path]["identity_ambiguous"] is True
+                      and _dup_cards[_dup_b_path]["identity_ambiguous"] is True
+                      and bool(_dup_cards[_dup_a_path]["identityWarning"])
+                      and _dup_backend._device_meta[_dup_a_path]["uid"]
+                          == _dup_a_uid)
+                check("duplicate serial warning logged once",
+                      sum("共用 HID serial" in line for line in _dup_logs) == 1)
+                _dup_sel_a = _dup_backend.selectDevice(_dup_a_path)
+                check("duplicate serial active read uses path uid (A)",
+                      _dup_sel_a.get("ok") is True
+                      and _dup_backend.deviceId == _dup_a_uid
+                      and _dup_backend.deviceId != "serial:" + _dup_serial)
+                check("duplicate serial profile dirs differ",
+                      _profiles_dir_fn(_dup_a_uid) != _profiles_dir_fn(_dup_b_uid))
+                _dup_rename_a = _dup_backend.renameDevice("Desk A")
+                _dup_sel_b = _dup_backend.selectDevice(_dup_b_path)
+                check("duplicate serial active read uses path uid (B)",
+                      _dup_sel_b.get("ok") is True
+                      and _dup_backend.deviceId == _dup_b_uid
+                      and _dup_backend.deviceName
+                          == _backend_mod.DEFAULT_DEVICE_NAME)
+                _dup_rename_b = _dup_backend.renameDevice("Desk B")
+                check("duplicate serial names do not cross",
+                      _dup_rename_a.get("ok") is True
+                      and _dup_rename_b.get("ok") is True
+                      and _backend_mod._load_device_names().get(_dup_a_uid)
+                          == "Desk A"
+                      and _backend_mod._load_device_names().get(_dup_b_uid)
+                          == "Desk B")
+                # resolve safety: a serial-only identity can never grab one of
+                # two devices sharing the serial; a path uid only matches itself.
+                _dup_backend._device_uid = "serial:" + _dup_serial
+                _dup_backend._device_serial = _dup_serial
+                _dup_backend._device_path = _dup_a_path
+                check("duplicate serial resolve never guesses a device",
+                      _dup_backend._resolve_active_path() == "")
+                _dup_backend._device_uid = _dup_a_uid
+                check("duplicate serial resolve matches exact path uid",
+                      _dup_backend._resolve_active_path() == _dup_a_path)
+                _dup_new_a = _device_desc(_fake_adapter.fake_path(94),
+                                          _dup_serial)
+                check("duplicate serial resolve refuses moved path",
+                      _dup_backend._resolve_active_path(
+                          descriptors=[_dup_new_a, _dup_b]) == "")
+            finally:
+                _close_backend(_dup_backend)
+                _device_registry.set_adapters(None)
+
+            # A second keyboard with the same serial appears while one is active:
+            # the active serial-only local data is migrated to its path-qualified
+            # uid and the newcomer starts with an empty profile/name.
+            _clean_dup_local_data("serial:" + _dup_serial, _dup_a_uid, _dup_b_uid)
+            _MultiNano68.path_map = {_dup_a_path: _dup_a, _dup_b_path: _dup_b}
+            _MultiNano68.func_state = None
+            _dup_solo_adapter = _fake_adapter.FakeAdapter(
+                [_dup_a],
+                session_factory=lambda path, descriptor=None: _MultiNano68(path=path))
+            _dup_mig_backend = None
+            _dup_mig_events = []
+            try:
+                _dup_mig_backend = _make_backend(_dup_solo_adapter)
+                _dup_mig_backend.refreshDevices()
+                _dup_solo_sel = _dup_mig_backend.selectDevice(_dup_a_path)
+                _serial_uid = "serial:" + _dup_serial
+                check("duplicate serial setup single device is serial-first",
+                      _dup_solo_sel.get("ok") is True
+                      and _dup_mig_backend.deviceId == _serial_uid)
+                _serial_dir = _backend_mod._profiles_dir(_serial_uid)
+                _write_mig_profile(_serial_dir, "solo-profile", "Solo profile")
+                _backend_mod._write_active_profile(_serial_dir, "solo-profile")
+                _dup_mig_backend._device_names.clear()
+                _dup_mig_backend._device_names[_serial_uid] = "Solo desk"
+                _backend_mod._save_device_names(_dup_mig_backend._device_names)
+                _dup_mig_backend.deviceIdChanged.connect(
+                    lambda: _dup_mig_events.append("id"))
+                _dup_mig_backend.deviceNameChanged.connect(
+                    lambda: _dup_mig_events.append("name"))
+                _dup_mig_backend.devicesChanged.connect(
+                    lambda: _dup_mig_events.append("devices"))
+                _dup_mig_backend.profilesChanged.connect(
+                    lambda: _dup_mig_events.append("profiles"))
+                _dup_solo_adapter.descriptors = [_dup_a, _dup_b]
+                _dup_mig_logs = []
+                _dup_mig_sink = _backend_mod.logger.add(
+                    lambda message: _dup_mig_logs.append(str(message)),
+                    level="WARNING")
+                try:
+                    _dup_mig_backend.refreshDevices()
+                finally:
+                    _backend_mod.logger.remove(_dup_mig_sink)
+                check("duplicate serial appearance migrates active identity",
+                      _dup_mig_backend.deviceId == _dup_a_uid
+                      and _dup_mig_backend.deviceName == "Solo desk"
+                      and os.path.isdir(_backend_mod._profiles_dir(_dup_a_uid))
+                      and not os.path.exists(_serial_dir)
+                      and [item["id"] for item in
+                           _dup_mig_backend.profileList()] == ["solo-profile"])
+                check("duplicate serial appearance informs QML",
+                      {"id", "name", "devices", "profiles"}
+                      <= set(_dup_mig_events))
+                check("duplicate serial migration warns about unsplittable data",
+                      any("无法拆分" in line for line in _dup_mig_logs))
+                _dup_mig_cards = {card["id"]: card
+                                 for card in _dup_mig_backend.devices}
+                check("duplicate serial second device starts empty",
+                      _dup_mig_cards[_dup_b_path]["uid"] == _dup_b_uid
+                      and _dup_mig_cards[_dup_b_path]["name"]
+                          == _backend_mod.DEFAULT_DEVICE_NAME
+                      and _dup_mig_cards[_dup_b_path]["identity_ambiguous"]
+                          is True)
+                _dup_mig_sel_b = _dup_mig_backend.selectDevice(_dup_b_path)
+                check("duplicate serial second device gets own profile list",
+                      _dup_mig_sel_b.get("ok") is True
+                      and _dup_mig_backend.deviceId == _dup_b_uid
+                      and _dup_mig_backend.profileList() == []
+                      and _dup_mig_backend.deviceName
+                          == _backend_mod.DEFAULT_DEVICE_NAME)
+                # Conflict clears again (B unplugged): the active identity and
+                # its local data follow A back to the serial-first uid.
+                _dup_mig_sel_a = _dup_mig_backend.selectDevice(_dup_a_path)
+                _dup_solo_adapter.descriptors = [_dup_a]
+                _dup_mig_backend.refreshDevices()
+                check("duplicate serial clearing restores serial-first uid",
+                      _dup_mig_sel_a.get("ok") is True
+                      and _dup_mig_backend.deviceId == _serial_uid
+                      and _dup_mig_backend.deviceName == "Solo desk"
+                      and os.path.isdir(_serial_dir)
+                      and not os.path.exists(
+                          _backend_mod._profiles_dir(_dup_a_uid))
+                      and [item["id"] for item in
+                           _dup_mig_backend.profileList()] == ["solo-profile"])
+                _dup_solo_adapter.descriptors = [_dup_a, _dup_b]
+                _dup_mig_backend.refreshDevices()
+                check("duplicate serial returning migrates data to path uid",
+                      _dup_mig_backend.deviceId == _dup_a_uid
+                      and os.path.isdir(_backend_mod._profiles_dir(_dup_a_uid))
+                      and not os.path.exists(_serial_dir)
+                      and os.path.isdir(_backend_mod._profiles_dir(_dup_b_uid))
+                          is False)
+            finally:
+                _close_backend(_dup_mig_backend)
+                _device_registry.set_adapters(None)
+
+            # Both duplicate-serial devices appear with no active binding: the
+            # old serial-only folder cannot be attributed to either keyboard, so
+            # it is preserved untouched (safe) instead of being guessed.
+            _unowned_serial = "2025-06-06"
+            _unowned_a_path = _fake_adapter.fake_path(97)
+            _unowned_b_path = _fake_adapter.fake_path(98)
+            _unowned_a = _device_desc(_unowned_a_path, _unowned_serial)
+            _unowned_b = _device_desc(_unowned_b_path, _unowned_serial)
+            _unowned_serial_uid = "serial:" + _unowned_serial
+            _unowned_a_uid = _dup_expected(_unowned_a_path, _unowned_serial)
+            _unowned_b_uid = _dup_expected(_unowned_b_path, _unowned_serial)
+            _clean_dup_local_data(_unowned_serial_uid, _unowned_a_uid,
+                                  _unowned_b_uid)
+            _unowned_dir = _backend_mod._profiles_dir(_unowned_serial_uid)
+            _write_mig_profile(_unowned_dir, "shared-old", "Shared old")
+            _MultiNano68.path_map = {_unowned_a_path: _unowned_a,
+                                     _unowned_b_path: _unowned_b}
+            _MultiNano68.func_state = None
+            _unowned_adapter = _fake_adapter.FakeAdapter(
+                [_unowned_a, _unowned_b],
+                session_factory=lambda path, descriptor=None: _MultiNano68(path=path))
+            _unowned_backend = None
+            try:
+                _unowned_backend = _make_backend(_unowned_adapter)
+                _unowned_backend.refreshDevices()
+                check("duplicate serial unowned data is not auto-migrated",
+                      os.path.isdir(_unowned_dir)
+                      and not os.path.isdir(
+                          _backend_mod._profiles_dir(_unowned_a_uid))
+                      and not os.path.isdir(
+                          _backend_mod._profiles_dir(_unowned_b_uid)))
+                _unowned_sel = _unowned_backend.selectDevice(_unowned_a_path)
+                check("duplicate serial unowned data stays untouched (safe)",
+                      _unowned_sel.get("ok") is True
+                      and _unowned_backend.deviceId == _unowned_a_uid
+                      and _unowned_backend.profileList() == []
+                      and os.path.isdir(_unowned_dir)
+                      and os.path.isfile(os.path.join(_unowned_dir,
+                                                      "shared-old.json")))
+            finally:
+                _close_backend(_unowned_backend)
                 _device_registry.set_adapters(None)
 
         finally:

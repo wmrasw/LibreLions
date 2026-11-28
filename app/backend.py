@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import glob
+import hashlib
 import inspect
 import json
 import os
@@ -32,6 +33,32 @@ from .devices.descriptor import (  # noqa: E402
 
 DEFAULT_DEVICE_NAME = "MADLIONS Nano 68"
 DEFAULT_DEVICE_MODEL = "NANO68"
+
+
+def _effective_device_uid(path: str, serial: str = "", ambiguous: bool = False) -> str:
+    """Local identity of one physical keyboard (profiles / custom name / cards).
+
+    The USB serial string is not guaranteed to be unique: real NANO68 units
+    were observed reporting a batch/date-like serial ("2024-04-25") that two
+    keyboards can share.  When one serial occurs on more than one present
+    device the serial alone cannot identify the hardware, so those devices
+    get a path-qualified uid ("serial:<serial>#p:<sha1(path)[:8]>") and never
+    share a profile folder / custom name.  A unique serial keeps the stable
+    "serial:<serial>" identity; a device without a serial keeps the legacy
+    path-hash fallback (the only available option).
+    """
+    serial = str(serial or "").strip()
+    if serial and ambiguous:
+        token = hashlib.sha1(str(path or "").lower().encode("utf-8")).hexdigest()[:8]
+        return "serial:%s#p:%s" % (serial, token)
+    return n68._device_uid(path, serial)
+
+
+def _is_path_qualified_uid(uid: str) -> bool:
+    """True for a duplicate-serial effective uid ("serial:<s>#p:<hash>")."""
+    return "#p:" in str(uid or "")
+
+
 #: Consecutive absent HAL polls before the active keyboard is declared lost
 #: (presence timer is 2.5 s, so this matches the historical ~5 s detection).
 DEVICE_LOSS_POLLS = 2
@@ -859,9 +886,10 @@ class Backend(QObject):
         self._device_names = _load_device_names()
         self._device_seen = False
         self._device_path = ""
-        # 旧 UID（serial:sha1(path)）-> serial-first UID 的本地数据迁移：
-        # 每个 (legacy, new) 组合每个进程只尝试一次（进程重启后旧目录已不存在，
-        # 再检查是 no-op；失败时旧数据保留，下次启动/下次改名保存还能再迁移）。
+        # 本地数据迁移 (旧 UID, 新 UID)：失败组合本进程不再重试（旧数据保留，
+        # 重启/下次保存可再迁移）；成功迁移后旧目录已不存在，再检查是 no-op。
+        # 迁移来源包括旧 path-hash UID、serial-first UID 与重复 serial 的
+        # path-qualified effective UID。
         self._legacy_migrations: set = set()
         # 多设备 HAL 缓存：设备卡片、已知路径、当前枚举到的路径、探测元数据。
         self._devices: list = []
@@ -870,6 +898,12 @@ class Backend(QObject):
         self._descriptor_cache: dict = {}
         self._device_meta: dict = {}
         self._path_absent_polls: dict = {}
+        # 设备身份（serial 可能被多台设备共用）：present serial -> paths 清单、
+        # path -> effective uid、已告警过的重复 serial。
+        self._serial_paths: dict = {}
+        self._ambiguous_serials: set = set()
+        self._effective_uids: dict = {}
+        self._identity_warned: set = set()
         self._missing_polls = 0
         self._device_lost_notified = False
         self._home_polling = False
@@ -955,11 +989,119 @@ class Backend(QObject):
         return not (self._busy or self._long_op_active or self._async_op
                     or self._mon_active or self._recording or self._calibrating)
 
+    def _serial_for_path(self, path: str) -> str:
+        """Best-known USB serial of one enumerated HID path ("" when unknown)."""
+        target = str(path or "")
+        if not target:
+            return ""
+        descriptor = self._descriptor_cache.get(target)
+        if descriptor is not None and descriptor.serial:
+            return str(descriptor.serial)
+        return str((self._device_meta.get(target) or {}).get("serial") or "")
+
+    def _serial_inventory(self, extra_paths=()) -> dict:
+        """serial -> sorted present HID paths carrying it (non-empty serials only)."""
+        paths = set(self._present_paths)
+        for path in extra_paths or ():
+            if path:
+                paths.add(str(path))
+        inventory: dict = {}
+        for path in paths:
+            serial = self._serial_for_path(path)
+            if serial:
+                inventory.setdefault(serial, []).append(str(path))
+        return {serial: sorted(set(items), key=lambda value: value.lower())
+                for serial, items in inventory.items()}
+
+    def _effective_uid(self, path: str, serial: str = "", inventory=None) -> str:
+        """Effective local identity for one path under the duplicate-serial rule."""
+        target = str(path or "")
+        serial = str(serial or "").strip() or self._serial_for_path(target)
+        if inventory is None:
+            inventory = self._serial_inventory(extra_paths=(target,))
+        ambiguous = bool(serial) and len(inventory.get(serial) or ()) > 1
+        return _effective_device_uid(target, serial, ambiguous)
+
+    def _recompute_device_identities(self, sync_active: bool = True) -> bool:
+        """Recompute effective identities from the present serial inventory.
+
+        Unique serial: "serial:<serial>" (stable across USB paths).  A serial
+        shared by more than one present device: path-qualified effective uid so
+        local profiles/device names cannot collide.  Descriptor/meta/card
+        identity is refreshed here, and when the active binding was serial-only
+        before the conflict appeared its local data is migrated to the new uid.
+        Returns True when any identity changed.
+        """
+        inventory = self._serial_inventory()
+        self._serial_paths = inventory
+        self._ambiguous_serials = {serial for serial, paths in inventory.items()
+                                   if len(paths) > 1}
+        changed = False
+        for path in sorted(self._present_paths, key=lambda value: str(value).lower()):
+            serial = self._serial_for_path(path)
+            ambiguous = bool(serial) and serial in self._ambiguous_serials
+            uid = _effective_device_uid(path, serial, ambiguous)
+            if self._effective_uids.get(path) != uid:
+                self._effective_uids[path] = uid
+                changed = True
+            meta = self._device_meta.setdefault(path, {})
+            if serial:
+                meta["serial"] = serial
+            meta["uid"] = uid
+            meta["effectiveUid"] = uid
+            meta["identity_ambiguous"] = ambiguous
+            if ambiguous:
+                meta["identityWarning"] = (T("多台设备共用 HID serial %s，已改用路径限定身份")
+                                           % serial)
+            else:
+                meta.pop("identityWarning", None)
+            descriptor = self._descriptor_cache.get(path)
+            if descriptor is not None and descriptor.uid != uid:
+                self._descriptor_cache[path] = descriptor.copy_with(uid=uid)
+                changed = True
+            if ambiguous and serial not in self._identity_warned:
+                self._identity_warned.add(serial)
+                logger.warning(
+                    "检测到 %d 台设备共用 HID serial %r，无法仅凭 serial 区分；"
+                    "已改用路径限定 UID（%s）",
+                    len(inventory[serial]), serial, uid)
+        if sync_active and self._sync_active_identity():
+            changed = True
+        return changed
+
+    def _sync_active_identity(self) -> bool:
+        """Adopt the active path new effective uid after a serial conflict appears/clears.
+
+        When a second keyboard with the same serial shows up the active
+        keyboard identity changes from "serial:<serial>" to a path-qualified
+        uid (and back once the conflict disappears).  Its local profile folder
+        and custom name are migrated along so two keyboards never share them.
+        """
+        path = self._device_path
+        if not path or not self._device_uid:
+            return False
+        effective = str(self._effective_uids.get(path) or "")
+        if not effective or effective == self._device_uid:
+            return False
+        serial = self._serial_for_path(path)
+        previous = self._device_uid
+        logger.info("设备身份随 serial 冲突变化：{} -> {}（{}）",
+                    previous, effective, path)
+        if not _is_path_qualified_uid(previous) and _is_path_qualified_uid(effective):
+            logger.warning(
+                "同一 HID serial（%r）出现多台设备：原 serial-only 配置目录归当前"
+                "设备，其他设备从空开始（历史共用数据无法拆分，已保留数据不删除）",
+                serial)
+        self._apply_device_identity(effective, serial)
+        return True
+
     def _card_dict(self, path, descriptor=None) -> dict:
         """Build one QML device-card map for *path* (keys are always present)."""
         meta = self._device_meta.get(path) or {}
-        uid = ""
-        if descriptor is not None and descriptor.uid:
+        # Card identity is the effective uid: a shared HID serial gets a
+        # path-qualified uid so two keyboards never show the same profile/name.
+        uid = str(self._effective_uids.get(path) or "")
+        if not uid and descriptor is not None and descriptor.uid:
             uid = descriptor.uid
         if not uid:
             uid = str(meta.get("uid") or "")
@@ -1013,6 +1155,10 @@ class Backend(QObject):
             "active": bool(is_active),
             "firmware": firmware,
             "capabilities": capabilities.to_dict(),
+            # Duplicate-serial diagnostics for a future UI: the backend knows
+            # these cards cannot be told apart by serial alone.
+            "identity_ambiguous": bool(meta.get("identity_ambiguous")),
+            "identityWarning": str(meta.get("identityWarning") or ""),
         }
 
     def _rebuild_cards(self) -> bool:
@@ -1087,6 +1233,7 @@ class Backend(QObject):
                 meta["uid"] = probed.uid
                 meta["serial"] = probed.serial
                 meta["adapter"] = probed.adapter_id
+        self._recompute_device_identities(sync_active=True)
         self._prune_absent_cards()
         self._rebuild_cards()
         return descriptors
@@ -1102,8 +1249,10 @@ class Backend(QObject):
             return
         meta = self._device_meta.get(path)
         if meta:
-            for key in ("uid", "serial", "firmware"):
+            for key in ("uid", "serial", "firmware", "effectiveUid",
+                        "identity_ambiguous", "identityWarning"):
                 meta.pop(key, None)
+        self._effective_uids.pop(path, None)
         self._descriptor_cache.pop(path, None)
         self._path_absent_polls.pop(path, None)
 
@@ -1153,27 +1302,41 @@ class Backend(QObject):
         self.activeDeviceChanged.emit()
         return True
 
-    def _auto_select_active(self) -> bool:
-        """Pick the path-sorted first connected device when none is active yet."""
-        if self._device_path or self._async_op or self._long_op_active or self._busy:
-            return False
-        candidates = sorted((path for path in self._present_paths if path),
-                            key=lambda value: str(value).lower())
-        if not candidates:
-            return False
-        return self._set_active_path(candidates[0])
+    def _clear_active_binding(self) -> bool:
+        """Drop the active binding without selecting another keyboard.
 
-    def _select_failover_path(self, exclude=()) -> str:
-        """Path-sorted first present path not in *exclude* ("" when none)."""
-        skipped = {str(path) for path in exclude if path}
-        candidates = sorted((path for path in self._present_paths
-                             if path and path not in skipped),
-                            key=lambda value: str(value).lower())
-        return candidates[0] if candidates else ""
+        Used when the active keyboard disappeared (or could not be opened) and
+        the same physical keyboard could not be followed: the home page then
+        shows the cards with no active card and the user explicitly picks the
+        next keyboard.  The backend never switches to a different device on
+        its own.  Returns True when a binding was actually cleared.
+        """
+        old_path = self._device_path
+        old_uid = self._device_uid
+        old_name = self._device_name
+        changed = bool(old_path or old_uid)
+        self._device_path = ""
+        self._device_uid = ""
+        self._device_serial = ""
+        self._device_name = DEFAULT_DEVICE_NAME
+        self._info = {"ok": False}
+        self._current_config_fp = ""
+        self._cal_keymap = {}
+        self._cal_key_state = {}
+        self._missing_polls = 0
+        self._device_lost_notified = False
+        self._rebuild_cards()
+        if old_uid:
+            self.deviceIdChanged.emit()
+        if old_name != DEFAULT_DEVICE_NAME:
+            self.deviceNameChanged.emit()
+        if old_path:
+            self.activeDeviceChanged.emit()
+        return changed
 
     def _resolve_active_path(self, preferred_serial: str = "",
                              preferred_uid: str = "", descriptors=None) -> str:
-        """Return the current HAL path of the active keyboard's identity.
+        """Return the current HAL path of the active keyboard identity.
 
         USB re-enumeration (polling-rate/debounce change, replug into another
         port) can change the HID path.  The persistent serial (or a path-stable
@@ -1183,19 +1346,24 @@ class Backend(QObject):
         the background worker may call it.  Returns "" when the identity is
         unknown or no present path matches.
 
-        Serial-first uids are stable across re-enumeration; only a keyboard
-        without a USB serial string keeps the legacy path-hash uid and cannot
-        be followed when its HID path changes (expected limitation).
+        A HID serial string is not guaranteed to be unique.  When more than one
+        present device reports the same serial, the serial fallback is
+        disabled: only an exact path-qualified effective uid (or the legacy
+        path-hash uid of the very same HID path) can match, so the backend can
+        never silently bind to another keyboard that shares the vendor serial.
         """
-        serial = str(preferred_serial or self._device_serial or "")
-        uid = str(preferred_uid or self._device_uid or "")
-        if not serial and not uid and self._device_path:
-            # No full state read yet: the scan-time descriptor still carries
-            # the probed serial/uid of the active path, which is enough.
-            cached = self._descriptor_cache.get(self._device_path)
-            if cached is not None:
-                serial = str(cached.serial or "")
-                uid = str(cached.uid or "")
+        serial = str(preferred_serial or "")
+        uid = str(preferred_uid or "")
+        if not serial and not uid:
+            # No explicit identity: follow the active binding (or, before any
+            # full state read, the scan-time descriptor of the active path).
+            serial = str(self._device_serial or "")
+            uid = str(self._device_uid or "")
+            if not serial and not uid and self._device_path:
+                cached = self._descriptor_cache.get(self._device_path)
+                if cached is not None:
+                    serial = str(cached.serial or "")
+                    uid = str(cached.uid or "")
         if not serial and not uid:
             return ""
         try:
@@ -1203,7 +1371,11 @@ class Backend(QObject):
                      else device_registry.enumerate_devices())
         except Exception:  # noqa: BLE001 - discovery is best effort
             return ""
-        matches = []
+        # Collect the whole present set first (probe only when both serial and
+        # uid are unknown): the duplicate-serial check must not look at the
+        # active path alone.
+        candidates = []
+        serials: dict = {}
         for descriptor in items:
             path = str(descriptor.path or descriptor.id or "")
             if not path:
@@ -1219,15 +1391,45 @@ class Backend(QObject):
                 try:
                     probed = device_registry.probe(path)
                 except Exception:  # noqa: BLE001 - probe is best effort
-                    continue
-                candidate_serial = str(probed.serial or "")
-                candidate_uid = str(probed.uid or "")
-            if ((serial and candidate_serial and serial == candidate_serial)
-                    or (uid and candidate_uid and uid == candidate_uid)):
+                    probed = None
+                if probed is not None:
+                    path = str(probed.path or "") or path
+                    candidate_serial = str(probed.serial or "")
+                    candidate_uid = str(probed.uid or "")
+            candidates.append((path, candidate_serial, candidate_uid))
+            if candidate_serial:
+                serials.setdefault(candidate_serial, []).append(path)
+        ambiguous = {value for value, paths in serials.items()
+                     if len(set(paths)) > 1}
+        matches = []
+        for path, candidate_serial, candidate_uid in candidates:
+            effective = _effective_device_uid(
+                path, candidate_serial, candidate_serial in ambiguous)
+            if uid and effective and uid == effective:
                 matches.append(path)
+                continue
+            # A cached session/descriptor uid can be serial-only.  Trust it only
+            # while that serial still identifies exactly one present device, or
+            # when the uid itself is path-qualified (that match is exact).
+            if (uid and candidate_uid and candidate_uid == uid
+                    and (candidate_serial not in ambiguous
+                         or _is_path_qualified_uid(uid))):
+                matches.append(path)
+                continue
+            # Legacy pre-serial-first uid embeds sha1(path); an exact HID path
+            # match is safe even when the serial is shared.
+            if uid and uid == n68.legacy_device_uid(path, candidate_serial):
+                matches.append(path)
+                continue
+            # Serial fallback is only safe while the serial identifies exactly
+            # one present keyboard.
+            if (serial and candidate_serial and serial == candidate_serial
+                    and candidate_serial not in ambiguous):
+                matches.append(path)
+                continue
         if not matches:
             return ""
-        return sorted(matches, key=lambda value: str(value).lower())[0]
+        return sorted(set(matches), key=lambda value: str(value).lower())[0]
 
     def _rebind_active_path(self, new_path: str) -> bool:
         """Move the active binding to the same keyboard's new HID path.
@@ -1265,12 +1467,13 @@ class Backend(QObject):
         if descriptor is not None:
             descriptor = descriptor.copy_with(id=new_path, path=new_path)
             self._descriptor_cache[new_path] = descriptor
-            if descriptor.uid:
-                meta.setdefault("uid", descriptor.uid)
+            # The uid is recomputed below from the effective identity rule; only
+            # the serial is taken over here so the serial inventory stays right.
             if descriptor.serial:
                 meta.setdefault("serial", descriptor.serial)
         self._missing_polls = 0
         self._device_lost_notified = False
+        self._recompute_device_identities(sync_active=True)
         self._rebuild_cards()
         self.activeDeviceChanged.emit()
         return True
@@ -1328,29 +1531,6 @@ class Backend(QObject):
                 return ""
             self._sleep_pumping(0.5)
 
-    def _failover_active_path(self, exclude=()) -> str:
-        """Replace the active device with the path-sorted first other present one.
-
-        Shared hot-unplug policy (M2): the caller detected that the active
-        keyboard is gone.  *exclude* lists further paths to treat as missing
-        (default: the current active path).  Returns the new active path, or
-        "" when no other enumerated device remains; the caller decides whether
-        to read the new device state.
-        """
-        skipped = {str(path) for path in exclude if path}
-        if not skipped:
-            skipped = {self._device_path} if self._device_path else set()
-        replacement = self._select_failover_path(skipped)
-        self._current_config_fp = ""
-        self._info = {"ok": False, "error": "device disconnected"}
-        self._set_active_path(replacement)
-        self._missing_polls = 0
-        self._device_lost_notified = True
-        self._cal_keymap = {}
-        self._cal_key_state = {}
-        self._rebuild_cards()
-        return replacement
-
     def _snapshot_active_binding(self) -> dict:
         """Saved owner-thread state of the active device (switch rollback, M4)."""
         return {
@@ -1387,12 +1567,13 @@ class Backend(QObject):
 
     def _recover_failed_device_switch(self, previous: dict, attempted: str,
                                       error) -> str:
-        """Roll back selectDevice after its state read failed (M4).
+        """Roll back selectDevice after its state read failed (M4/A).
 
         The previous active device is restored (path/state/uid/name/signals)
-        when it is still enumerated.  When it has also disappeared, the
-        hot-unplug policy (M2) is applied instead: fail over to the path-sorted
-        first other present device, or clear the binding when none is left.
+        when it is still enumerated.  When it has also disappeared, the active
+        binding is cleared and "" is returned: the home page then shows the
+        cards and the user decides which keyboard to open next.  Another
+        keyboard is never opened automatically (no failover).
         """
         previous_path = str(previous.get("path") or "")
         try:
@@ -1404,22 +1585,14 @@ class Backend(QObject):
         if previous_path and previous_path in self._present_paths:
             self._restore_active_binding(previous)
             return previous_path
-        replacement = self._failover_active_path(exclude=(previous_path,))
-        if replacement and replacement != attempted:
-            try:
-                self._info = self._read_state(replacement)
-                self._mark_device_seen()
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("切换失败后转移设备失败（{}）：{}", replacement, exc)
-                self._info = {"ok": False, "error": str(exc)}
-        elif replacement:
-            # The attempted device is the only candidate left: leave it active
-            # but keep the readable failure in _info so a retry is a re-read.
-            self._info = {"ok": False, "error": str(error)}
+        # Previous device gone too: keep the readable failure, clear the binding
+        # and stay on the home page.  Never switch to another enumerated device.
+        self._clear_active_binding()
+        self._info = {"ok": False, "error": str(error)}
         self._missing_polls = 0
         self._device_lost_notified = False
         self._rebuild_cards()
-        return replacement
+        return ""
 
     @contextmanager
     def _device_session(self, path=None):
@@ -1452,15 +1625,16 @@ class Backend(QObject):
         return n68.Hid(path=target) if target else n68.Hid()
 
     def _check_device_presence(self) -> None:
-        """Poll every adapter path; keep cards fresh and fail over on device loss.
+        """Poll every adapter path; keep cards fresh, never switch devices (A).
 
-        Enumeration only (no session, no device lock) unless the active device
-        actually disappeared; then it follows a re-enumerated path by identity
-        or fails over to another present keyboard (and reads its state), or
-        clears the active binding when none is left.  A device is declared lost
-        after two consecutive absent polls, matching the previous single-device
-        behaviour.  Skipped entirely while a session/worker/monitor is active so
-        it can never race a write.
+        Enumeration only (no session, no device lock).  A vanished active path
+        is followed to the same physical keyboard re-enumerated path by
+        identity (serial / effective uid).  When that fails the active binding
+        is cleared after DEVICE_LOSS_POLLS absent polls: the home page then has
+        no active card and the user picks the next device explicitly.  The
+        backend never fails over to another enumerated keyboard.  Skipped
+        entirely while a session/worker/monitor is active so it can never race
+        a write.
         """
         if not self._can_scan_devices():
             return
@@ -1475,7 +1649,7 @@ class Backend(QObject):
             self._device_lost_notified = False
             return
         # The path may only have changed (polling rate / debounce / replug):
-        # follow the same keyboard by serial before declaring it unplugged.
+        # follow the same keyboard by identity before declaring it unplugged.
         if self._refresh_active_path():
             self._missing_polls = 0
             self._device_lost_notified = False
@@ -1484,20 +1658,9 @@ class Backend(QObject):
         if self._missing_polls < DEVICE_LOSS_POLLS or self._device_lost_notified:
             return
         was_connected = bool(self._info.get("ok"))
-        replacement = self._failover_active_path()
-        if replacement:
-            try:
-                self._info = self._read_state(replacement)
-                self._mark_device_seen()
-                if self._info.get("ok"):
-                    # The replacement is healthy again: re-arm loss detection
-                    # so a later unplug of the new device is reported too.
-                    self._missing_polls = 0
-                    self._device_lost_notified = False
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("设备丢失后切换失败（{}）：{}", replacement, exc)
-                self._info = {"ok": False, "error": str(exc)}
-            self.profilesChanged.emit()
+        self._clear_active_binding()
+        self._device_lost_notified = True
+        self.profilesChanged.emit()
         self.updated.emit()
         if was_connected:
             self.deviceLost.emit()
@@ -1514,12 +1677,13 @@ class Backend(QObject):
             self._home_scan_timer.stop()
 
     def _check_home_arrival(self) -> None:
-        """Home-page poll: recover device state after arrival/re-enumeration.
+        """Home-page poll: recover device state after arrival/re-enumeration (A).
 
-        Covers three cases the QML home page relies on: no active device yet,
-        active path stale after a USB re-enumeration, and a previously failed
-        read.  Scans/probes first (cheap, no session), follows a changed path or
-        fails over, then reads the active state exactly once.
+        Covers the QML home cases: a stale active path after USB re-enumeration
+        and a previously failed read.  Scans/probes first (cheap, no session),
+        follows a changed path by identity and otherwise clears the stale
+        binding.  It never selects a device automatically: with no active
+        binding the user clicks the card they want (home shows all cards).
         """
         if not self._home_polling or not self._can_scan_devices() or self._info.get("ok"):
             return
@@ -1527,12 +1691,14 @@ class Backend(QObject):
             self._scan_devices(probe=True)
         except Exception:  # noqa: BLE001
             return
-        if self._device_path and self._device_path not in self._present_paths:
-            if not self._refresh_active_path():
-                self._failover_active_path()
-        self._auto_select_active()
         if not self._device_path:
             return
+        if self._device_path not in self._present_paths:
+            if not self._refresh_active_path():
+                self._clear_active_binding()
+                self.profilesChanged.emit()
+                self.updated.emit()
+                return
         try:
             self._info = self._read_state()
             self._mark_device_seen()
@@ -1543,23 +1709,27 @@ class Backend(QObject):
             self.updated.emit()
 
     def _migrate_legacy_device_data(self, legacy_uid: str, uid: str) -> dict:
-        """Move local data keyed by the old path-hash uid to the serial-first uid.
+        """Move local data keyed by one device identity to another.
 
-        Old versions derived the profile folder and the devices.json custom name
-        from the legacy "<serial>:<sha1(path)>" uid, so a USB port change made
-        the name/folder look lost.  The serial-first uid is stable, so the first
-        state read of a serial device moves:
+        Used for two migrations:
 
-        * the profile folder with os.replace() - only when the legacy folder
-          exists and the new folder does not (same filesystem: atomic rename);
-        * the devices.json custom name key - only when the new uid has no name.
+        * old path-hash uid ("<serial>:<sha1(path)>") -> serial-first uid, so a
+          USB port change does not make the profile folder / custom name look
+          lost;
+        * serial-first uid -> path-qualified effective uid (and back) when a
+          duplicate HID serial appears (or disappears), so two keyboards that
+          share a vendor serial never use the same local data.
 
-        On a conflict the new location wins and the legacy copy is left
-        untouched (never delete user data).  Each (legacy, new) pair is
-        attempted once per process; after a restart the legacy folder is gone,
-        so the check is a no-op.  Failures are logged and swallowed: a device
-        connection must never fail because local data could not be moved (the
-        old data stays for a later save/restart).
+        The profile folder moves with os.replace() - only when the old folder
+        exists and the new one does not (same filesystem: atomic rename); the
+        devices.json custom name key moves only when the new uid has no name.
+
+        On a conflict the new location wins and the old copy is left untouched
+        (never delete user data).  A pair whose migration failed is not retried
+        in this process (a later restart/save can retry); a successful move may
+        run again if identities flap, which is a cheap no-op once the old
+        folder is gone.  Failures are logged and swallowed: a device connection
+        must never fail because local data could not be moved.
 
         Returns {"profiles": bool, "name": bool} for the QML notifications.
         """
@@ -1571,7 +1741,7 @@ class Backend(QObject):
         pair = (legacy_uid, uid)
         if pair in self._legacy_migrations:
             return moved
-        self._legacy_migrations.add(pair)
+        failed = False
         old_dir = _profiles_dir(legacy_uid)
         new_dir = _profiles_dir(uid)
         try:
@@ -1585,6 +1755,7 @@ class Backend(QObject):
                     moved["profiles"] = True
                     logger.info("设备配置目录已迁移：{} -> {}", old_dir, new_dir)
         except Exception as exc:  # noqa: BLE001 - migration is best effort
+            failed = True
             logger.warning("设备配置目录迁移失败（旧数据保留）：{}", exc)
         if legacy_uid in self._device_names:
             try:
@@ -1597,28 +1768,44 @@ class Backend(QObject):
                     try:
                         _save_device_names(self._device_names)
                     except Exception as exc:  # noqa: BLE001
+                        failed = True
                         logger.warning("设备名已迁移但 devices.json 保存失败：{}", exc)
                     else:
                         logger.info("设备名已迁移：{} -> {}", legacy_uid, uid)
             except Exception as exc:  # noqa: BLE001
+                failed = True
                 logger.warning("旧设备名迁移失败（旧键保留）：{}", exc)
+        if failed:
+            # Do not retry this pair in-process (e.g. cross-volume rename).
+            self._legacy_migrations.add(pair)
         return moved
 
     def _apply_device_identity(self, uid: str, serial: str) -> None:
-        """Apply the active uid/serial/name and migrate pre-serial-first data.
+        """Apply the effective active uid/serial/name and migrate local data.
 
         Called on every state read before profileList()/deviceName are used.
-        For a serial device the legacy uid is derived from the current HID path
-        and the serial; when it differs from the new uid, the old profile folder
-        and custom name are moved to the stable uid (one attempt per process).
-        The migration is best effort and never blocks the connection.
+        Local data from the previous identity of this active keyboard and from
+        the pre-serial-first path-hash uid is moved to *uid* when it exists: the
+        duplicate-serial rule changes the effective uid when a second keyboard
+        with the same serial appears (or disappears), and the profile folder /
+        custom name must follow it so two devices never share them.  The
+        migration is best effort and never blocks the connection.
         """
         if not uid:
             return
-        legacy_uid = ""
+        candidates = []
+        previous_uid = self._device_uid
+        if previous_uid and previous_uid != uid:
+            candidates.append(previous_uid)
         if self._device_path and serial:
             legacy_uid = n68.legacy_device_uid(self._device_path, serial)
-        moved = self._migrate_legacy_device_data(legacy_uid, uid)
+            if legacy_uid and legacy_uid != uid and legacy_uid not in candidates:
+                candidates.append(legacy_uid)
+        moved = {"profiles": False, "name": False}
+        for old_uid in candidates:
+            result = self._migrate_legacy_device_data(old_uid, uid)
+            moved["profiles"] = moved["profiles"] or bool(result.get("profiles"))
+            moved["name"] = moved["name"] or bool(result.get("name"))
         changed_id = uid != self._device_uid
         self._device_uid = uid
         self._device_serial = serial or ""
@@ -2001,6 +2188,10 @@ class Backend(QObject):
         *path* pins the read to one physical keyboard; None uses the active path.
         """
         target = self._device_path if path is None else str(path or "")
+        if not target:
+            # Never fall back to "the first enumerated keyboard": with no user
+            # selected device that would read an arbitrary keyboard.
+            raise RuntimeError(T("未连接设备，请先在首页选择键盘"))
         with self._device_session(target) as kb:
             kb.start()
             info = kb.get_info() or {}
@@ -2140,7 +2331,9 @@ class Backend(QObject):
         Also the owner-thread rebinding point for USB re-enumeration: if the
         session reported a different HID path than the active binding, the
         active path follows the same keyboard (M3) and the descriptor/meta/card
-        identity is refreshed from the session (M5).
+        identity is refreshed (M5).  The identity applied is the backend
+        effective uid (duplicate-serial rule), never the session uid alone: a
+        session uid is serial-only and two keyboards can share a USB serial.
         """
         snapshot = snapshot or {}
         device = snapshot.get("device") or {}
@@ -2154,12 +2347,28 @@ class Backend(QObject):
         elif path:
             # Legacy first-device fallback: the session resolved a path for us.
             self._set_active_path(path)
-        self._apply_device_identity(device.get("uid", ""), device.get("serial", ""))
+        serial = str(device.get("serial") or "")
         meta_path = path or self._device_path
         if meta_path:
             self._present_paths.add(meta_path)
             self._known_paths.add(meta_path)
             self._path_absent_polls.pop(meta_path, None)
+            meta = self._device_meta.setdefault(meta_path, {})
+            if serial:
+                meta["serial"] = serial
+                cached = self._descriptor_cache.get(meta_path)
+                if cached is not None and str(cached.serial or "") != serial:
+                    self._descriptor_cache[meta_path] = cached.copy_with(serial=serial)
+        # Effective identity for this path, applying the duplicate-serial rule
+        # with the just-read serial included in the present inventory.
+        self._recompute_device_identities(sync_active=False)
+        effective = ""
+        if meta_path:
+            effective = str(self._effective_uids.get(meta_path) or "")
+        if not effective and (meta_path or serial):
+            effective = _effective_device_uid(meta_path, serial, False)
+        self._apply_device_identity(effective, serial)
+        if meta_path:
             meta = self._device_meta.setdefault(meta_path, {})
             meta["uid"] = self._device_uid or meta.get("uid", "")
             meta["serial"] = self._device_serial or meta.get("serial", "")
@@ -2529,27 +2738,23 @@ class Backend(QObject):
 
         Cheap by design: no session is opened and no configuration is read.
         Serial/uid probing is cached per path and skipped while the device is
-        busy. The active device is auto-selected (path-sorted first) when none
-        is active yet, which keeps single-device startup behaviour unchanged.
-        A vanished active path is first followed by identity (USB
-        re-enumeration); if another device is already present the binding
-        fails over to it so returning home never shows a dead active card.
+        busy.  No device is ever selected or switched automatically: with no
+        active binding the home page asks the user to pick a card, and a
+        vanished active path is only followed to the *same* keyboard by
+        identity; when that fails the binding is cleared instead of failing
+        over to another enumerated keyboard.
         """
         try:
             self._scan_devices(probe=True)
             if (self._can_scan_devices() and self._device_path
                     and self._device_path not in self._present_paths):
-                # Path re-enumeration or unplug: follow the same keyboard by
-                # identity first.  If that fails and another device is already
-                # present, switch to it now (QML home only calls refreshDevices
-                # when leaving the config page).  When nothing is enumerated,
-                # leave the binding alone: a transient SetupAPI failure must
-                # not clear a connected keyboard - the presence timer owns
-                # loss detection and failover.
-                if not self._refresh_active_path() and self._present_paths:
-                    if self._failover_active_path():
-                        self.updated.emit()
-            self._auto_select_active()
+                # USB re-enumeration or unplug: follow the same keyboard by
+                # identity.  Otherwise clear the binding (no failover); the
+                # home page then has no active card and the user picks one.
+                if not self._refresh_active_path():
+                    self._clear_active_binding()
+                    self.profilesChanged.emit()
+                    self.updated.emit()
         except Exception as exc:  # noqa: BLE001
             logger.warning("刷新设备列表失败：{}", exc)
             return {"ok": False, "message": str(exc), "devices": self.devices,
@@ -2561,12 +2766,15 @@ class Backend(QObject):
 
     @Slot()
     def scanDevices(self) -> None:
-        """Enumeration-only rescan (no probe/session); updates the device cards."""
+        """Enumeration-only rescan (no probe/session); updates the device cards.
+
+        Never selects a device: an active binding is only followed to the same
+        keyboard (identity) and otherwise left/cleared by the presence policy.
+        """
         if not self._can_scan_devices():
             return
         try:
             self._scan_devices(probe=False)
-            self._auto_select_active()
         except Exception:  # noqa: BLE001
             logger.exception("扫描设备失败")
 
@@ -2575,10 +2783,16 @@ class Backend(QObject):
         """Make one enumerated device active, then read its state (path-aware).
 
         Refused while a device operation/worker/real-time monitor is running so
-        an in-flight write can never land on a different keyboard. On success
+        an in-flight write can never land on a different keyboard.  On success
         the old per-device state is cleared, the new device state is read and
         the usual signals (updated/profilesChanged/deviceNameChanged/
         devicesChanged/activeDeviceChanged) fire.
+
+        On a read failure the previous active binding is restored when that
+        keyboard is still enumerated; otherwise the active binding is cleared
+        (an empty activeDeviceId, QML stays on the home page).  The backend
+        never opens another enumerated keyboard on its own: selectDevice is
+        only ever driven by the user clicking a card.
         """
         target = str(device_id or "")
         if not target:
@@ -2599,6 +2813,7 @@ class Backend(QObject):
         if card is None or not card.get("connected"):
             return self._device_switch_summary(False, T("未找到兼容的键盘"))
         if target == self._device_path:
+            previous = self._snapshot_active_binding()
             try:
                 self._refresh_active_path()
                 self._info = self._read_state()
@@ -2608,8 +2823,14 @@ class Backend(QObject):
                 return self._device_switch_summary(
                     True, T("已连接 NANO68（固件 %s）") % self._info.get("version"))
             except Exception as exc:  # noqa: BLE001
-                self._info = {"ok": False, "error": str(exc)}
+                logger.warning("读取当前设备失败（{}）：{}", target, exc)
+                restored = self._recover_failed_device_switch(previous, target, exc)
+                if restored:
+                    # Same keyboard still enumerated: keep it active but expose
+                    # the read failure so the home page retries the read.
+                    self._info = {"ok": False, "error": str(exc)}
                 self.updated.emit()
+                self.profilesChanged.emit()
                 return self._device_switch_summary(False, T("连接失败：%s") % exc)
         # Optimistic switch with full rollback (M4): the snapshot is restored
         # unless the new device state could actually be read.
@@ -2631,16 +2852,32 @@ class Backend(QObject):
 
     @Slot(result="QVariantMap")
     def refresh(self) -> dict:
-        """Refresh the active device state and the device card list."""
+        """Refresh the active device state and the device card list.
+
+        Never selects a device automatically and never switches to another
+        keyboard: a stale active path is followed to the same keyboard by
+        identity and otherwise cleared.  With no active binding (fresh start,
+        just unplugged, or after a failed open) this returns {ok: False} and
+        leaves the choice to the user: QML home lists the cards and calls
+        selectDevice only when a card is clicked.
+        """
         try:
             self._scan_devices(probe=True)
             if self._device_path and self._device_path not in self._present_paths:
                 # The active path vanished: follow the same keyboard if USB
-                # re-enumerated it, otherwise fall back to discovery so the
-                # historical "未找到兼容的键盘" message / auto-select is kept.
+                # re-enumerated it, otherwise clear the binding (no failover).
                 if not self._refresh_active_path():
-                    self._set_active_path("")
-            self._auto_select_active()
+                    self._clear_active_binding()
+                    self.profilesChanged.emit()
+                    self.updated.emit()
+            if not self._device_path:
+                # Do not open the first enumerated device as a fallback: that
+                # would silently address an arbitrary keyboard.
+                self._info = {"ok": False}
+                self.updated.emit()
+                if not self.deviceCount:
+                    self._say(T("未找到兼容的键盘"))
+                return self._info
             self._info = self._read_state()
             self.updated.emit()
             self._say(T("已连接 NANO68（固件 %s）") % self._info.get("version"))
