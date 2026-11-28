@@ -859,6 +859,10 @@ class Backend(QObject):
         self._device_names = _load_device_names()
         self._device_seen = False
         self._device_path = ""
+        # 旧 UID（serial:sha1(path)）-> serial-first UID 的本地数据迁移：
+        # 每个 (legacy, new) 组合每个进程只尝试一次（进程重启后旧目录已不存在，
+        # 再检查是 no-op；失败时旧数据保留，下次启动/下次改名保存还能再迁移）。
+        self._legacy_migrations: set = set()
         # 多设备 HAL 缓存：设备卡片、已知路径、当前枚举到的路径、探测元数据。
         self._devices: list = []
         self._known_paths: set = set()
@@ -1179,8 +1183,9 @@ class Backend(QObject):
         the background worker may call it.  Returns "" when the identity is
         unknown or no present path matches.
 
-        Limitation: NANO68 uids embed a path hash and change with
-        re-enumeration, so serial-less keyboards cannot be followed.
+        Serial-first uids are stable across re-enumeration; only a keyboard
+        without a USB serial string keeps the legacy path-hash uid and cannot
+        be followed when its HID path changes (expected limitation).
         """
         serial = str(preferred_serial or self._device_serial or "")
         uid = str(preferred_uid or self._device_uid or "")
@@ -1537,9 +1542,83 @@ class Backend(QObject):
             self._info = {"ok": False, "error": str(exc)}
             self.updated.emit()
 
+    def _migrate_legacy_device_data(self, legacy_uid: str, uid: str) -> dict:
+        """Move local data keyed by the old path-hash uid to the serial-first uid.
+
+        Old versions derived the profile folder and the devices.json custom name
+        from the legacy "<serial>:<sha1(path)>" uid, so a USB port change made
+        the name/folder look lost.  The serial-first uid is stable, so the first
+        state read of a serial device moves:
+
+        * the profile folder with os.replace() - only when the legacy folder
+          exists and the new folder does not (same filesystem: atomic rename);
+        * the devices.json custom name key - only when the new uid has no name.
+
+        On a conflict the new location wins and the legacy copy is left
+        untouched (never delete user data).  Each (legacy, new) pair is
+        attempted once per process; after a restart the legacy folder is gone,
+        so the check is a no-op.  Failures are logged and swallowed: a device
+        connection must never fail because local data could not be moved (the
+        old data stays for a later save/restart).
+
+        Returns {"profiles": bool, "name": bool} for the QML notifications.
+        """
+        legacy_uid = str(legacy_uid or "")
+        uid = str(uid or "")
+        moved = {"profiles": False, "name": False}
+        if not legacy_uid or not uid or legacy_uid == uid:
+            return moved
+        pair = (legacy_uid, uid)
+        if pair in self._legacy_migrations:
+            return moved
+        self._legacy_migrations.add(pair)
+        old_dir = _profiles_dir(legacy_uid)
+        new_dir = _profiles_dir(uid)
+        try:
+            if os.path.isdir(old_dir):
+                if os.path.exists(new_dir):
+                    logger.warning(
+                        "旧设备配置目录未迁移：新目录已存在，保留新目录与旧数据（{}）",
+                        old_dir)
+                else:
+                    os.replace(old_dir, new_dir)
+                    moved["profiles"] = True
+                    logger.info("设备配置目录已迁移：{} -> {}", old_dir, new_dir)
+        except Exception as exc:  # noqa: BLE001 - migration is best effort
+            logger.warning("设备配置目录迁移失败（旧数据保留）：{}", exc)
+        if legacy_uid in self._device_names:
+            try:
+                if uid in self._device_names:
+                    logger.warning(
+                        "旧设备名未迁移：新 UID 已有名称，保留新名称（旧键保留）")
+                else:
+                    self._device_names[uid] = self._device_names.pop(legacy_uid)
+                    moved["name"] = True
+                    try:
+                        _save_device_names(self._device_names)
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("设备名已迁移但 devices.json 保存失败：{}", exc)
+                    else:
+                        logger.info("设备名已迁移：{} -> {}", legacy_uid, uid)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("旧设备名迁移失败（旧键保留）：{}", exc)
+        return moved
+
     def _apply_device_identity(self, uid: str, serial: str) -> None:
+        """Apply the active uid/serial/name and migrate pre-serial-first data.
+
+        Called on every state read before profileList()/deviceName are used.
+        For a serial device the legacy uid is derived from the current HID path
+        and the serial; when it differs from the new uid, the old profile folder
+        and custom name are moved to the stable uid (one attempt per process).
+        The migration is best effort and never blocks the connection.
+        """
         if not uid:
             return
+        legacy_uid = ""
+        if self._device_path and serial:
+            legacy_uid = n68.legacy_device_uid(self._device_path, serial)
+        moved = self._migrate_legacy_device_data(legacy_uid, uid)
         changed_id = uid != self._device_uid
         self._device_uid = uid
         self._device_serial = serial or ""
@@ -1550,6 +1629,11 @@ class Backend(QObject):
             self.deviceIdChanged.emit()
         if changed_name:
             self.deviceNameChanged.emit()
+        if moved.get("name"):
+            # Card names are keyed by uid: rebuild before QML repaints the list.
+            self._rebuild_cards()
+        if moved.get("profiles"):
+            self.profilesChanged.emit()
 
     @Slot()
     def dismissDisconnectedDevice(self) -> None:

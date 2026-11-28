@@ -1919,6 +1919,299 @@ else:
             finally:
                 _close_backend(_open_backend)
                 _device_registry.set_adapters(None)
+
+            # ---- serial-first uid + legacy local-data migration ----
+            # Offline only: fake descriptors/sessions and the per-run temporary
+            # LOCALAPPDATA above, so no real profile/device-name data is touched.
+            import hashlib as _hashlib  # noqa: E402
+
+            _mig_serial = "2024-04-25"      # real vendor serial string format
+            _mig_path = _fake_adapter.fake_path(81)
+            _mig_uid = n68._device_uid(_mig_path, _mig_serial)
+            _mig_legacy = n68.legacy_device_uid(_mig_path, _mig_serial)
+            _noser_path = _fake_adapter.fake_path(85)
+            _noser_uid = n68._device_uid(_noser_path, "")
+            check("UID serial-first stable across USB paths",
+                  _mig_uid == "serial:" + _mig_serial
+                  and n68._device_uid(_fake_adapter.fake_path(82), _mig_serial)
+                      == _mig_uid
+                  and _mig_legacy != _mig_uid)
+            check("UID no-serial path-hash fallback",
+                  _noser_uid.startswith("no-serial:")
+                  and _noser_uid == n68.legacy_device_uid(_noser_path, "")
+                  and len(_noser_uid) == len("no-serial:") + 12
+                  and _noser_uid
+                      != n68._device_uid(_fake_adapter.fake_path(86), ""))
+            check("legacy uid keeps old path-hash format",
+                  _mig_legacy
+                      == _mig_serial + ":" + _hashlib.sha1(
+                          _mig_path.lower().encode("utf-8")).hexdigest()[:12]
+                  and n68.legacy_device_uid(_noser_path, "")
+                      == "no-serial:" + _hashlib.sha1(
+                          _noser_path.lower().encode("utf-8")).hexdigest()[:12])
+            _orig_probe_serial = n68.read_serial
+            try:
+                n68.read_serial = lambda path: "SER-PROBE-1"
+                _probed_serial_desc = _nano68_adapter.Nano68Adapter().probe(
+                    _fake_adapter.fake_path(87))
+            finally:
+                n68.read_serial = _orig_probe_serial
+            check("HAL NANO68 probe uses serial-first uid",
+                  _probed_serial_desc.serial == "SER-PROBE-1"
+                  and _probed_serial_desc.uid == "serial:SER-PROBE-1")
+
+            _mig_blocks = {
+                "func": bytes(0x38), "app": bytes(0x38), "travel": bytes(0x400),
+                "keymap_layers": [bytes(0x180) for _ in range(4)],
+                "macro": bytes(0x400), "dsk": bytes(0x300), "mt": bytes(0xC0),
+                "tgl": bytes(0x60), "light": bytes(0x180),
+            }
+
+            def _write_mig_profile(dirpath, profile_id, name):
+                os.makedirs(dirpath, exist_ok=True)
+                dump = n68.dump_to_dict(_mig_blocks,
+                                        {"version": "1.10", "build": "fake"})
+                dump["_profile"] = {"id": profile_id, "name": name,
+                                    "created_at": "2026-01-01T00:00:00",
+                                    "updated_at": "2026-01-01T00:00:00"}
+                with open(os.path.join(dirpath, profile_id + ".json"), "w",
+                          encoding="utf-8") as fh:
+                    json.dump(dump, fh)
+
+            def _serial_first_desc(path, serial):
+                return _device_descriptor.DeviceDescriptor(
+                    id=path, path=path, uid=n68._device_uid(path, serial),
+                    serial=serial, adapter_id=_fake_adapter.FAKE_ADAPTER_ID,
+                    model=_fake_adapter.FAKE_MODEL,
+                    product=_fake_adapter.FAKE_PRODUCT,
+                    capabilities=_fake_adapter.FAKE_CAPABILITIES)
+
+            # (a) serial device: old profile folder + old devices.json name move
+            #     to the serial-first uid on the first state read.
+            _mig_desc = _serial_first_desc(_mig_path, _mig_serial)
+            _MultiNano68.path_map = {_mig_path: _mig_desc}
+            _MultiNano68.func_state = None
+            _mig_adapter = _fake_adapter.FakeAdapter(
+                [_mig_desc],
+                session_factory=lambda path, descriptor=None: _MultiNano68(path=path))
+            _mig_old_dir = _backend_mod._profiles_dir(_mig_legacy)
+            _mig_new_dir = _backend_mod._profiles_dir(_mig_uid)
+            _write_mig_profile(_mig_old_dir, "legacy-profile-1", "Legacy profile")
+            _backend_mod._write_active_profile(_mig_old_dir, "legacy-profile-1")
+            _backend_mod._save_device_names({_mig_legacy: "Desk keyboard"})
+            _mig_backend = None
+            _mig_events = []
+            try:
+                _mig_backend = _make_backend(_mig_adapter)
+                _mig_backend.profilesChanged.connect(
+                    lambda: _mig_events.append("profiles"))
+                _mig_backend.devicesChanged.connect(
+                    lambda: _mig_events.append("devices"))
+                _mig_backend.deviceNameChanged.connect(
+                    lambda: _mig_events.append("name"))
+                _mig_backend.deviceIdChanged.connect(
+                    lambda: _mig_events.append("id"))
+                _mig_backend.refreshDevices()
+                _mig_events.clear()
+                _mig_info = _mig_backend.refresh()
+                check("serial migration setup reads the device",
+                      _mig_info.get("ok") is True
+                      and _mig_backend.deviceId == _mig_uid)
+                check("serial migration moves legacy profile folder",
+                      os.path.isdir(_mig_new_dir)
+                      and not os.path.exists(_mig_old_dir))
+                check("serial migration preserves profile data",
+                      os.path.isfile(os.path.join(_mig_new_dir,
+                                                  "legacy-profile-1.json"))
+                      and _backend_mod._read_active_profile(_mig_new_dir)
+                          == "legacy-profile-1")
+                check("serial migration renames device-name key",
+                      _mig_backend.deviceName == "Desk keyboard"
+                      and _backend_mod._load_device_names().get(_mig_uid)
+                          == "Desk keyboard"
+                      and _mig_legacy
+                          not in _backend_mod._load_device_names())
+                check("serial migration refreshes QML name/profile state",
+                      "id" in _mig_events and "name" in _mig_events
+                      and "devices" in _mig_events and "profiles" in _mig_events)
+                check("serial migration profileList reads new uid",
+                      [item["id"] for item in _mig_backend.profileList()]
+                      == ["legacy-profile-1"])
+                # Idempotent: a second read no longer touches anything.
+                _mig_events.clear()
+                check("serial migration idempotent on re-read",
+                      _mig_backend.refresh().get("ok") is True
+                      and _mig_backend.deviceId == _mig_uid
+                      and _mig_backend.deviceName == "Desk keyboard"
+                      and "profiles" not in _mig_events
+                      and not os.path.exists(_mig_old_dir)
+                      and [item["id"] for item in _mig_backend.profileList()]
+                          == ["legacy-profile-1"])
+                # Process restart: devices.json/profile folder are new-uid now.
+                _restart_backend = _make_backend(_mig_adapter)
+                try:
+                    _restart_backend.refreshDevices()
+                    _restart_info = _restart_backend.refresh()
+                    check("serial migration restart is a no-op",
+                          _restart_info.get("ok") is True
+                          and _restart_backend.deviceId == _mig_uid
+                          and _restart_backend.deviceName == "Desk keyboard"
+                          and not os.path.exists(_mig_old_dir)
+                          and os.path.isdir(_mig_new_dir)
+                          and [item["id"]
+                               for item in _restart_backend.profileList()]
+                              == ["legacy-profile-1"])
+                finally:
+                    _close_backend(_restart_backend)
+            finally:
+                _close_backend(_mig_backend)
+                _device_registry.set_adapters(None)
+
+            # (b) both locations exist: keep the new data, never delete legacy.
+            _conf_path = _fake_adapter.fake_path(83)
+            _conf_serial = "MIG-CONFLICT"
+            _conf_uid = n68._device_uid(_conf_path, _conf_serial)
+            _conf_legacy = n68.legacy_device_uid(_conf_path, _conf_serial)
+            _conf_old_dir = _backend_mod._profiles_dir(_conf_legacy)
+            _conf_new_dir = _backend_mod._profiles_dir(_conf_uid)
+            _write_mig_profile(_conf_old_dir, "old-profile", "Old profile")
+            _backend_mod._write_active_profile(_conf_old_dir, "old-profile")
+            _write_mig_profile(_conf_new_dir, "new-profile", "New profile")
+            _backend_mod._write_active_profile(_conf_new_dir, "new-profile")
+            _backend_mod._save_device_names({_conf_legacy: "Old name",
+                                             _conf_uid: "New name"})
+            _conf_desc = _serial_first_desc(_conf_path, _conf_serial)
+            _MultiNano68.path_map = {_conf_path: _conf_desc}
+            _MultiNano68.func_state = None
+            _conf_adapter = _fake_adapter.FakeAdapter(
+                [_conf_desc],
+                session_factory=lambda path, descriptor=None: _MultiNano68(path=path))
+            _conf_backend = None
+            _conf_logs = []
+            try:
+                _conf_backend = _make_backend(_conf_adapter)
+                _conf_sink = _backend_mod.logger.add(
+                    lambda message: _conf_logs.append(str(message)),
+                    level="WARNING")
+                try:
+                    _conf_backend.refreshDevices()
+                    _conf_info = _conf_backend.refresh()
+                finally:
+                    _backend_mod.logger.remove(_conf_sink)
+                check("serial migration conflict reads the device",
+                      _conf_info.get("ok") is True)
+                check("serial migration conflict keeps new folder",
+                      os.path.isdir(_conf_new_dir)
+                      and os.path.isfile(os.path.join(_conf_new_dir,
+                                                      "new-profile.json"))
+                      and _backend_mod._read_active_profile(_conf_new_dir)
+                          == "new-profile")
+                check("serial migration conflict preserves legacy folder",
+                      os.path.isdir(_conf_old_dir)
+                      and os.path.isfile(os.path.join(_conf_old_dir,
+                                                      "old-profile.json")))
+                check("serial migration conflict keeps new name",
+                      _conf_backend.deviceName == "New name"
+                      and _backend_mod._load_device_names().get(_conf_uid)
+                          == "New name"
+                      and _backend_mod._load_device_names().get(_conf_legacy)
+                          == "Old name")
+                check("serial migration conflict logs a warning",
+                      any("迁移" in line for line in _conf_logs))
+            finally:
+                _close_backend(_conf_backend)
+                _device_registry.set_adapters(None)
+
+            # (c) rename failure (e.g. cross-volume): never block the device and
+            #     never lose the legacy data; the pair is not retried in-process.
+            _fail_mig_path = _fake_adapter.fake_path(84)
+            _fail_mig_serial = "MIG-FAIL"
+            _fail_mig_uid = n68._device_uid(_fail_mig_path, _fail_mig_serial)
+            _fail_mig_legacy = n68.legacy_device_uid(_fail_mig_path,
+                                                     _fail_mig_serial)
+            _fail_old_dir = _backend_mod._profiles_dir(_fail_mig_legacy)
+            _fail_new_dir = _backend_mod._profiles_dir(_fail_mig_uid)
+            _write_mig_profile(_fail_old_dir, "keep-profile", "Keep profile")
+            _backend_mod._write_active_profile(_fail_old_dir, "keep-profile")
+            _backend_mod._save_device_names({_fail_mig_legacy: "Kept name"})
+            _fail_desc = _serial_first_desc(_fail_mig_path, _fail_mig_serial)
+            _MultiNano68.path_map = {_fail_mig_path: _fail_desc}
+            _MultiNano68.func_state = None
+            _fail_mig_adapter = _fake_adapter.FakeAdapter(
+                [_fail_desc],
+                session_factory=lambda path, descriptor=None: _MultiNano68(path=path))
+            _fail_mig_backend = None
+            _fail_mig_logs = []
+            _real_os_replace = _backend_mod.os.replace
+
+            def _failing_dir_replace(src, dst):
+                if os.path.isdir(src):
+                    raise OSError("simulated cross-volume rename failure")
+                return _real_os_replace(src, dst)
+
+            try:
+                _fail_mig_backend = _make_backend(_fail_mig_adapter)
+                _fail_sink = _backend_mod.logger.add(
+                    lambda message: _fail_mig_logs.append(str(message)),
+                    level="WARNING")
+                try:
+                    _backend_mod.os.replace = _failing_dir_replace
+                    _fail_info = _fail_mig_backend.refresh()
+                finally:
+                    _backend_mod.os.replace = _real_os_replace
+                    _backend_mod.logger.remove(_fail_sink)
+                check("serial migration failure keeps device connected",
+                      _fail_info.get("ok") is True
+                      and _fail_mig_backend.current().get("ok") is True
+                      and _fail_mig_backend.deviceId == _fail_mig_uid
+                      and _fail_mig_backend.deviceName == "Kept name")
+                check("serial migration failure preserves legacy data",
+                      os.path.isdir(_fail_old_dir)
+                      and os.path.isfile(os.path.join(_fail_old_dir,
+                                                      "keep-profile.json"))
+                      and _backend_mod._read_active_profile(_fail_old_dir)
+                          == "keep-profile"
+                      and not os.path.exists(_fail_new_dir)
+                      and _fail_mig_backend.profileList() == []
+                      and any("迁移失败" in line for line in _fail_mig_logs))
+                _fail_mig_backend.refresh()
+                check("serial migration failure is not retried in-process",
+                      os.path.isdir(_fail_old_dir)
+                      and not os.path.exists(_fail_new_dir))
+            finally:
+                _backend_mod.os.replace = _real_os_replace
+                _close_backend(_fail_mig_backend)
+                _device_registry.set_adapters(None)
+
+            # (d) serial-less device: the legacy path-hash uid is still the
+            #     identity, so nothing is migrated and its folder keeps working.
+            _noser_old_dir = _backend_mod._profiles_dir(_noser_uid)
+            _write_mig_profile(_noser_old_dir, "noser-profile",
+                               "No-serial profile")
+            _backend_mod._save_device_names({_noser_uid: "No-serial name"})
+            _noser_desc = _serial_first_desc(_noser_path, "")
+            _MultiNano68.path_map = {_noser_path: _noser_desc}
+            _MultiNano68.func_state = None
+            _noser_adapter = _fake_adapter.FakeAdapter(
+                [_noser_desc],
+                session_factory=lambda path, descriptor=None: _MultiNano68(path=path))
+            _noser_backend = None
+            try:
+                _noser_backend = _make_backend(_noser_adapter)
+                _noser_backend.refreshDevices()
+                _noser_info = _noser_backend.refresh()
+                check("no-serial device keeps legacy uid without migration",
+                      _noser_info.get("ok") is True
+                      and _noser_backend.deviceId == _noser_uid
+                      and _noser_backend.deviceName == "No-serial name"
+                      and not _noser_backend._legacy_migrations
+                      and os.path.isdir(_noser_old_dir)
+                      and [item["id"] for item in _noser_backend.profileList()]
+                          == ["noser-profile"])
+            finally:
+                _close_backend(_noser_backend)
+                _device_registry.set_adapters(None)
+
         finally:
             _backend_mod.n68.Nano68 = _reg_nano68
             _backend_mod.n68.Hid = _reg_hid

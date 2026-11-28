@@ -74,12 +74,28 @@ def _hid_serial(handle) -> str:
 
 
 def _device_uid(path: str, serial: str) -> str:
-    """Stable-ish local identity: USB serial + HID port instance hash.
+    """Stable local identity: USB serial first, HID path hash fallback only.
 
-    The port token changes when the interface is re-enumerated (polling-rate
-    / debounce change, replug), so this uid is stable only while the HID path
-    stays the same.  Cross-path rediscovery must match on the serial instead
-    (see Backend._resolve_active_path).
+    A keyboard with a readable USB serial string is identified by that serial
+    alone ("serial:<serial>"), so its local device name and profile folder
+    survive a USB port change or HID re-enumeration.  A keyboard without a
+    serial string keeps the legacy path-hash uid, which can only stay stable
+    while the HID path does - a serial-less device cannot be followed across
+    re-enumeration (expected limitation).
+    """
+    serial = str(serial or "").strip()
+    if serial:
+        return "serial:" + serial
+    return legacy_device_uid(path, "")
+
+
+def legacy_device_uid(path: str, serial: str) -> str:
+    """Pre-serial-first uid: "<serial>:<sha1(lower(path))[:12]>".
+
+    This is the identity older versions used.  It is kept only to locate and
+    migrate data written by them (local profile folder, custom device name in
+    devices.json): new identities never contain a path hash, because the HID
+    path changes with the USB port.  Serial-less devices keep this format.
     """
     token = hashlib.sha1((path or "").lower().encode("utf-8")).hexdigest()[:12]
     return "%s:%s" % (serial or "no-serial", token)
