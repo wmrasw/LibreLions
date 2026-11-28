@@ -5,8 +5,8 @@ import json
 import os
 import tempfile
 
-_DEFAULT_THEME_MODE = 1  # 0 = light, 1 = dark, 2 = follow system
-_DEFAULT_ACCENT_MODE = "system"
+_DEFAULT_THEME_MODE = 2  # 0 = light, 1 = dark, 2 = follow system
+_DEFAULT_ACCENT_MODE = "default"
 _DEFAULT_CUSTOM_ACCENT = "#722ED1"
 
 

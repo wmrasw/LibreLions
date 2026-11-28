@@ -26,6 +26,7 @@ import sys
 from loguru import logger
 from PySide6.QtCore import (
     QCoreApplication,
+    QLocale,
     QObject,
     Property,
     QTranslator,
@@ -98,10 +99,40 @@ def normalize_language(value: object) -> str:
     return _canonical_language(value) or DEFAULT_LANGUAGE
 
 
-def load_ui_language() -> str:
-    """读取持久化 uiLanguage；缺失/非法时返回默认 zh_CN。"""
+def system_default_language() -> str:
+    """First-launch default from the Qt system locale.
+
+    Simplified Chinese -> zh_CN; English -> en_US; any other locale -> en_US;
+    if Qt cannot provide a locale, fall back to zh_CN.
+    """
     try:
-        return normalize_language(load_ui_settings().get("uiLanguage", DEFAULT_LANGUAGE))
+        locale = QLocale.system()
+        name = str(locale.name() or "").replace("-", "_").lower()
+        language = locale.language()
+        script = locale.script()
+        if language == QLocale.Language.Chinese:
+            if (script == QLocale.Script.SimplifiedHanScript
+                    or name in ("zh_cn", "zh_sg", "zh_hans")
+                    or name.startswith("zh_hans")):
+                return "zh_CN"
+            return "en_US"
+        if language == QLocale.Language.English:
+            return "en_US"
+        return "en_US"
+    except Exception as exc:  # noqa: BLE001 - missing Qt/UI locale must not break startup
+        logger.warning("获取系统语言失败，回落 {}：{}", DEFAULT_LANGUAGE, exc)
+        return DEFAULT_LANGUAGE
+
+
+def load_ui_language() -> str:
+    """读取持久化 uiLanguage；第一次启动时按系统语言选择。"""
+    try:
+        saved = load_ui_settings().get("uiLanguage")
+        if saved:
+            canonical = _canonical_language(saved)
+            if canonical is not None:
+                return canonical
+        return system_default_language()
     except Exception as exc:  # noqa: BLE001 - 设置文件异常不应阻断启动
         logger.warning("读取 uiLanguage 失败，回落 {}：{}", DEFAULT_LANGUAGE, exc)
         return DEFAULT_LANGUAGE

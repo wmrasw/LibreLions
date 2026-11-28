@@ -6,6 +6,7 @@ import "../components"
 
 Item {
     id: root
+    objectName: "settingsPage"
     signal closeRequested()
     signal sectionEntered(int index)
 
@@ -430,17 +431,25 @@ Item {
                                 color: HusTheme.Primary.colorTextPrimary
                             }
 
-                            HusText {
-                                text: qsTr("当前版本：V ") + backend.appVersion()
-                                font.bold: true
-                                color: HusTheme.Primary.colorTextPrimary
-                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
 
-                            HusText {
-                                objectName: "aboutCommitHash"
-                                text: qsTr("提交：") + backend.commitHash()
-                                font.pixelSize: 11
-                                color: HusTheme.Primary.colorTextTertiary
+                                HusText {
+                                    text: qsTr("当前版本：V ") + backend.appVersion()
+                                    font.bold: true
+                                    color: HusTheme.Primary.colorTextPrimary
+                                }
+
+                                HusText {
+                                    objectName: "aboutCommitHash"
+                                    text: qsTr("提交：") + backend.commitHash()
+                                    font.pixelSize: 11
+                                    color: HusTheme.Primary.colorTextTertiary
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
+
+                                Item { Layout.fillWidth: true }
                             }
 
                             Rectangle {

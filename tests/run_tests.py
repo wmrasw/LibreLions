@@ -20,6 +20,37 @@ def check(name, cond):
     if not cond:
         FAILS.append(name)
 
+# ---- fresh UI defaults / first-launch language (temp isolated) ----
+try:
+    import app.ui_settings as _ui_settings
+    from app.i18n import load_ui_language as _load_ui_language
+    from app.i18n import save_ui_language as _save_ui_language
+    from app.i18n import system_default_language as _system_default_language
+except Exception as _ui_exc:  # noqa: BLE001
+    print("SKIP  fresh UI defaults (%s)" % _ui_exc)
+else:
+    _ui_tmp = tempfile.mkdtemp(prefix="librelions-ui-defaults-")
+    _ui_old = os.environ.get("LOCALAPPDATA")
+    try:
+        os.environ["LOCALAPPDATA"] = _ui_tmp
+        check("fresh UI theme follows system",
+              _ui_settings.load_theme_mode() == 2)
+        check("fresh UI accent defaults to purple",
+              _ui_settings.load_accent_mode() == "default")
+        check("fresh language uses system default",
+              _load_ui_language() == _system_default_language()
+              and _load_ui_language() in ("zh_CN", "en_US"))
+        _save_ui_language("en_US")
+        check("saved language overrides system default",
+              _load_ui_language() == "en_US")
+    finally:
+        import shutil as _ui_shutil
+        if _ui_old is None:
+            os.environ.pop("LOCALAPPDATA", None)
+        else:
+            os.environ["LOCALAPPDATA"] = _ui_old
+        _ui_shutil.rmtree(_ui_tmp, ignore_errors=True)
+
 # ---- local-data reset helper (temp isolated; no real LOCALAPPDATA touched) ----
 try:
     import app.local_data as _local_data
