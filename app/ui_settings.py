@@ -65,6 +65,24 @@ def save_experimental_acknowledged(key: str, acknowledged: bool = True) -> list:
     return values
 
 
+def load_firmware_acknowledged() -> list:
+    """Return the device+firmware keys whose firmware warning was acknowledged."""
+    value = load_ui_settings().get("firmwareWarningsAcknowledged", [])
+    if not isinstance(value, (list, tuple)):
+        return []
+    return sorted({str(item).strip() for item in value if str(item).strip()})
+
+
+def save_firmware_acknowledged(device_uid: str, firmware: str) -> list:
+    """Persist one device/firmware warning acknowledgement."""
+    key = "%s|%s" % (str(device_uid or "").strip(), str(firmware or "").strip())
+    current = set(load_firmware_acknowledged())
+    current.add(key)
+    values = sorted(current)
+    save_ui_settings({"firmwareWarningsAcknowledged": values})
+    return values
+
+
 def load_theme_mode() -> int:
     value = load_ui_settings().get("themeMode", _DEFAULT_THEME_MODE)
     try:

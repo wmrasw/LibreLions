@@ -2500,6 +2500,9 @@ check("NANO68 family whitelists base/Pro/Plus",
       and _fam_base["default_name"] == "MADLIONS Nano 68"
       and _fam_pro["default_name"] == "MADLIONS Nano 68 Pro"
       and _fam_plus["default_name"] == "MADLIONS Nano 68 Plus"
+      and _fam_base["firmware_tested"] == "1.10"
+      and _fam_pro["firmware_tested"] == ""
+      and _fam_plus["firmware_tested"] == ""
       and not _fam_base["experimental"]
       and _fam_pro["experimental"] and _fam_pro["experimental_key"] == "NANO68 Pro"
       and _fam_plus["experimental"] and _fam_plus["experimental_key"] == "NANO68 Plus")
@@ -3031,12 +3034,24 @@ else:
                   and _plus_card.get("experimentalKey") == "NANO68 Plus"
                   and _plus_card.get("name") == "MADLIONS Nano 68 Plus"
                   and _ultra_card.get("experimental") is False)
+            _base_card = _hal_backend._card_dict("x\\vid_373b&pid_1064&mi_01")
+            check("tested firmware parameter exposed only where declared",
+                  _base_card.get("testedFirmware") == "1.10"
+                  and _pro_card.get("testedFirmware") == ""
+                  and _plus_card.get("testedFirmware") == "")
             check("experimental acknowledgement defaults off",
                   _hal_backend.experimentalAcknowledged("NANO68 Pro") is False)
             check("experimental acknowledgement persists per model",
                   _hal_backend.acknowledgeExperimental("NANO68 Pro") is True
                   and _hal_backend.experimentalAcknowledged("NANO68 Pro") is True
                   and _hal_backend.experimentalAcknowledged("NANO68 Plus") is False)
+            check("firmware acknowledgement defaults off",
+                  _hal_backend.firmwareWarningAcknowledged("uid-x", "1.11") is False)
+            check("firmware acknowledgement scoped to device+firmware",
+                  _hal_backend.acknowledgeFirmwareWarning("uid-x", "1.11") is True
+                  and _hal_backend.firmwareWarningAcknowledged("uid-x", "1.11") is True
+                  and _hal_backend.firmwareWarningAcknowledged("uid-x", "1.12") is False
+                  and _hal_backend.firmwareWarningAcknowledged("uid-y", "1.11") is False)
         finally:
             if _hal_backend is not None:
                 _hal_backend._presence_timer.stop()

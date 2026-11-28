@@ -60,8 +60,10 @@ if ROOT not in sys.path:
 import n68  # noqa: E402
 from .ui_settings import (  # noqa: E402
     load_experimental_acknowledged,
+    load_firmware_acknowledged,
     load_theme_mode,
     save_experimental_acknowledged,
+    save_firmware_acknowledged,
     save_theme_mode,
 )
 from .i18n import T  # noqa: E402
@@ -1020,6 +1022,10 @@ class Backend(QObject):
             "identityWarning": str(meta.get("identityWarning") or ""),
             "experimental": bool(n68.is_experimental(path)),
             "experimentalKey": str(n68.experimental_key(path)),
+            # Only a real whitelisted family path carries a tested-firmware
+            # parameter; fake/unknown cards leave it empty (no warning).
+            "testedFirmware": (str(n68.family_info(path).get("firmware_tested") or "")
+                               if n68.is_family_pid(path) else ""),
         }
 
     def _rebuild_cards(self) -> bool:
@@ -1742,6 +1748,26 @@ class Backend(QObject):
             save_experimental_acknowledged(key)
         except OSError as exc:
             logger.warning("保存实验性提示设置失败：{}", exc)
+            return False
+        return True
+
+    @Slot(str, str, result=bool)
+    def firmwareWarningAcknowledged(self, device_uid, firmware) -> bool:
+        """True when this device/firmware pair already saw the firmware notice."""
+        key = "%s|%s" % (str(device_uid or "").strip(),
+                         str(firmware or "").strip())
+        return bool(str(device_uid or "").strip() and str(firmware or "").strip()
+                    and key in load_firmware_acknowledged())
+
+    @Slot(str, str, result=bool)
+    def acknowledgeFirmwareWarning(self, device_uid, firmware) -> bool:
+        """Persist the one-time firmware notice for this device/version."""
+        if not str(device_uid or "").strip() or not str(firmware or "").strip():
+            return False
+        try:
+            save_firmware_acknowledged(device_uid, firmware)
+        except OSError as exc:
+            logger.warning("保存固件提示设置失败：{}", exc)
             return False
         return True
 

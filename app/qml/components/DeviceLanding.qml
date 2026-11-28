@@ -54,6 +54,12 @@ Item {
     property string pendingExperimentalName: ""
     property bool experimentalDontShow: false
 
+    // 固件版本提示：参数由型号元数据声明；目前只有基础 NANO68 = 1.10。
+    // Pro/Plus 未声明 testedFirmware，因此不触发这个提示。
+    property var pendingEnterDevice: null
+    property string pendingFirmwareVersion: ""
+    property string pendingTestedFirmware: ""
+
     function deviceId(dev) {
         if (!dev)
             return "";
@@ -137,18 +143,66 @@ Item {
         return String(dev.experimentalKey);
     }
 
+    function deviceTestedFirmware(dev) {
+        if (!dev || dev.testedFirmware === undefined || dev.testedFirmware === null)
+            return "";
+        return String(dev.testedFirmware).trim();
+    }
+
+    function latestCard(dev) {
+        // selectDevice 成功后卡片/固件信息可能已刷新，不要用点击前的旧对象读版本。
+        var wanted = root.deviceId(dev);
+        var items = backend.devices || [];
+        for (var i = 0; i < items.length; i++) {
+            if (root.deviceId(items[i]) === wanted)
+                return items[i];
+        }
+        return dev;
+    }
+
+    function deviceUid(dev) {
+        if (dev && dev.uid !== undefined && dev.uid !== null && String(dev.uid) !== "")
+            return String(dev.uid);
+        return root.deviceId(dev);
+    }
+
     function requestEnter(dev) {
-        var key = root.deviceExperimentalKey(dev);
-        if (root.deviceExperimental(dev) && key !== ""
+        var latest = root.latestCard(dev);
+        root.pendingEnterDevice = latest;
+        var key = root.deviceExperimentalKey(latest);
+        if (root.deviceExperimental(latest) && key !== ""
                 && (typeof backend.experimentalAcknowledged !== "function"
                     || !backend.experimentalAcknowledged(key))) {
             root.pendingExperimentalKey = key;
-            var model = root.deviceModelText(dev);
-            root.pendingExperimentalName = model !== "" ? model : root.deviceTitle(dev);
+            var model = root.deviceModelText(latest);
+            root.pendingExperimentalName = model !== "" ? model : root.deviceTitle(latest);
             root.experimentalDontShow = false;
             experimentalDeviceDialog.open();
             return;
         }
+        root.continueEnter();
+    }
+
+    function continueEnter() {
+        var dev = root.pendingEnterDevice;
+        if (!dev) {
+            root.enterRequested();
+            return;
+        }
+        // 固件提示由卡片的 testedFirmware 参数决定；没有声明（Pro/Plus）
+        // 就不启用，未来型号可填入自己实测过的版本。
+        var tested = root.deviceTestedFirmware(dev);
+        var firmware = root.deviceFirmware(dev).trim();
+        var uid = root.deviceUid(dev);
+        if (tested !== "" && firmware !== "" && firmware !== tested && uid !== ""
+                && (typeof backend.firmwareWarningAcknowledged !== "function"
+                    || !backend.firmwareWarningAcknowledged(uid, firmware))) {
+            root.pendingTestedFirmware = tested;
+            root.pendingFirmwareVersion = firmware;
+            firmwareNoticeDialog.open();
+            return;
+        }
+        root.pendingEnterDevice = null;
         root.enterRequested();
     }
 
@@ -636,11 +690,12 @@ Item {
             root.pendingExperimentalKey = "";
             root.pendingExperimentalName = "";
             close();
-            root.enterRequested();
+            root.continueEnter();
         }
         onCancel: {
             root.pendingExperimentalKey = "";
             root.pendingExperimentalName = "";
+            root.pendingEnterDevice = null;
             close();
         }
 
@@ -653,6 +708,38 @@ Item {
                 checked: root.experimentalDontShow
                 onToggled: root.experimentalDontShow = checked
             }
+        }
+    }
+
+    // 固件版本提示：只有确认按钮；确认后自动按“设备 + 固件版本”记住。
+    LModal {
+        id: firmwareNoticeDialog
+        objectName: "firmwareNoticeDialog"
+        modal: true
+        closable: false
+        maskClosable: false
+        tone: "warning"
+        title: qsTr("固件版本提示")
+        description: qsTr("本工具目前只验证过固件 %1；当前设备固件版本为 %2。一般不会影响配置，写入前建议先备份。")
+                     .arg(root.pendingTestedFirmware !== ""
+                          ? root.pendingTestedFirmware : qsTr("未知"))
+                     .arg(root.pendingFirmwareVersion !== ""
+                          ? root.pendingFirmwareVersion : qsTr("未知"))
+        cancelText: ""
+        confirmText: qsTr("知道了")
+        onConfirm: {
+            var dev = root.pendingEnterDevice;
+            if (dev && typeof backend.acknowledgeFirmwareWarning === "function") {
+                var uid = root.deviceUid(dev);
+                var firmware = root.pendingFirmwareVersion;
+                if (uid !== "" && firmware !== "")
+                    backend.acknowledgeFirmwareWarning(uid, firmware);
+            }
+            root.pendingFirmwareVersion = "";
+            root.pendingTestedFirmware = "";
+            root.pendingEnterDevice = null;
+            close();
+            root.enterRequested();
         }
     }
 }
