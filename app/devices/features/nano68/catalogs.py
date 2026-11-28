@@ -465,3 +465,19 @@ def map_layout(km0, layers):
             "labels": labels,
         })
     return out
+
+
+def rate_name(value) -> str:
+    """Human-readable performance rate label (model catalog boundary)."""
+    try:
+        return n68.RATE_NAMES.get(int(value), "?")
+    except (TypeError, ValueError):
+        return "?"
+
+
+def decode_action(entry) -> str:
+    """Decode one keymap entry for user-facing messages."""
+    try:
+        return n68.decode_action(bytes(entry))
+    except Exception:
+        return "?"

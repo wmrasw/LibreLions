@@ -2072,7 +2072,7 @@ class Backend(QObject):
                 self._apply_read_state(snapshot)
             self.updated.emit()
             if op == "applyPerf":
-                text = T("性能设置已应用（轮询率 %s）") % n68.RATE_NAMES.get(result.get("rate"), "?")
+                text = T("性能设置已应用（轮询率 %s）") % nano68_catalogs.rate_name(result.get("rate"))
             else:
                 text = T("已恢复出厂设置（配置备份：%s）") % result.get("saved")
             self._say(text)
@@ -2958,7 +2958,7 @@ class Backend(QObject):
                 raise RuntimeError(T("回读校验不一致"))
             self._info = self._read_state()
             self.updated.emit()
-            self._say(T("已改键：%s") % n68.decode_action(entry))
+            self._say(T("已改键：%s") % nano68_catalogs.decode_action(entry))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
             self._say(T("改键失败：%s") % exc)
@@ -2985,7 +2985,7 @@ class Backend(QObject):
                 if bytes(back[3 * idx:3 * idx + 3]) != entry:
                     raise RuntimeError(T("改键回读不一致（键 %d）") % idx)
             self._refresh_after_write()
-            self._say(T("已把 %d 个选中键改为 %s") % (len(targets), n68.decode_action(entry)))
+            self._say(T("已把 %d 个选中键改为 %s") % (len(targets), nano68_catalogs.decode_action(entry)))
             return {"ok": True, "count": len(targets)}
         except Exception as exc:  # noqa: BLE001
             self._say(T("多键改键失败：%s") % exc)

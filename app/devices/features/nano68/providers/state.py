@@ -214,6 +214,13 @@ class Nano68StateProvider(StateFeature):
             # (24 backlight modes / off index 23, 5 side modes / off index 4).
             "lighting": {
                 "modeCount": _LIGHTING_MODE_COUNT,
+                # NANO68 protocol/UI semantics of individual lighting modes,
+                # exposed as catalogs so QML does not hard-code mode numbers.
+                "mainForcedFullColor": [1, 5],
+                "mainNoSpeed": [2, 3],
+                "sideSpectrum": [1],
+                "sideUsesSpeed": [0, 1, 3],
+                "sideUsesColor": [0, 2, 3],
                 "offIndex": _LIGHTING_OFF_INDEX,
                 "sideModeCount": _SIDE_MODE_COUNT,
                 "sideOffIndex": _SIDE_OFF_INDEX,

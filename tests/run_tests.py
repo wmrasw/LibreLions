@@ -3087,7 +3087,12 @@ check("HAL NANO68 canonical golden limits additive",
           for key, value in _legacy_limits.items())
       and set(_new_limits) - set(_legacy_limits) == {"lighting", "matrixKeys"}
       and _new_limits["lighting"] == {"modeCount": 24, "offIndex": 23,
-                                      "sideModeCount": 5, "sideOffIndex": 4}
+                                      "sideModeCount": 5, "sideOffIndex": 4,
+                                      "mainForcedFullColor": [1, 5],
+                                      "mainNoSpeed": [2, 3],
+                                      "sideSpectrum": [1],
+                                      "sideUsesSpeed": [0, 1, 3],
+                                      "sideUsesColor": [0, 2, 3]}
       and _new_limits["matrixKeys"] == 128)
 _new_layout = _new_info["layout"]
 check("HAL NANO68 canonical golden layout labels/adv",
@@ -3157,7 +3162,12 @@ check("HAL NANO68 state limits span layers/keys/macros/travel/lighting",
       and _provider_info["limits"]["slots"] == _provider_info["slots"]
       and _provider_info["limits"]["lighting"] == {
           "modeCount": 24, "offIndex": 23,
-          "sideModeCount": 5, "sideOffIndex": 4})
+          "sideModeCount": 5, "sideOffIndex": 4,
+          "mainForcedFullColor": [1, 5],
+          "mainNoSpeed": [2, 3],
+          "sideSpectrum": [1],
+          "sideUsesSpeed": [0, 1, 3],
+          "sideUsesColor": [0, 2, 3]})
 check("HAL NANO68 state catalogs/schema mirror model constants",
       _provider_info["layerNames"]
           == list(_nano68_features.catalogs.LAYER_NAMES)
@@ -4773,7 +4783,12 @@ else:
                           == len(_cap_dev.get("layout") or [])
                       and _cap_dev["limits"].get("lighting") == {
                           "modeCount": 24, "offIndex": 23,
-                          "sideModeCount": 5, "sideOffIndex": 4}
+                          "sideModeCount": 5, "sideOffIndex": 4,
+                          "mainForcedFullColor": [1, 5],
+                          "mainNoSpeed": [2, 3],
+                          "sideSpectrum": [1],
+                          "sideUsesSpeed": [0, 1, 3],
+                          "sideUsesColor": [0, 2, 3]}
                       and _cap_dev.get("schema", {}).get("canonical") == 1
                       and _cap_dev.get("schema", {}).get("capabilities") == 1
                       and _cap_dev.get("identity", {}).get("uid") == _cap_desc.uid
@@ -5683,7 +5698,12 @@ else:
                           == list(_nano68_features.catalogs.MODE_NAMES)
                       and _state_snapshot["info"]["limits"]["lighting"]
                           == {"modeCount": 24, "offIndex": 23,
-                              "sideModeCount": 5, "sideOffIndex": 4})
+                              "sideModeCount": 5, "sideOffIndex": 4,
+                              "mainForcedFullColor": [1, 5],
+                              "mainNoSpeed": [2, 3],
+                              "sideSpectrum": [1],
+                              "sideUsesSpeed": [0, 1, 3],
+                              "sideUsesColor": [0, 2, 3]})
                 _facade = _h["backend"]._features()
                 check("all nine feature domains expose providers",
                       set(_facade.providers) == _ALL_PROVIDER_KEYS

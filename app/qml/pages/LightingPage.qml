@@ -108,6 +108,22 @@ Item {
         return range;
     }
 
+    function lightingModeList(key, fallback) {
+        var value = root.lightingLimitValue(key);
+        if (value && typeof value !== "string" && typeof value.length === "number")
+            return value;
+        return fallback;
+    }
+
+    function lightingModeHas(key, index, fallback) {
+        var list = root.lightingModeList(key, fallback);
+        for (var i = 0; i < list.length; i++) {
+            if (Number(list[i]) === Number(index))
+                return true;
+        }
+        return false;
+    }
+
     // Phase 0 能力门控：细分能力缺失时回退粗粒度能力；旧后端无 capabilities
     // 映射时保持可见（NANO68 全能力 → 视觉完全不变）。
     readonly property bool perkeyEnabled: featureEnabled("lighting.perkey")
@@ -128,13 +144,18 @@ Item {
     property bool dirty: false
     property var deviceSnapshot: null
 
-    readonly property bool mainForcedFullColor: modeIndex === 1 || modeIndex === 5
-    readonly property bool mainNoSpeed: modeIndex === 2 || modeIndex === 3
+    readonly property bool mainForcedFullColor: root.lightingModeHas(
+                                                  "mainForcedFullColor", modeIndex, [1, 5])
+    readonly property bool mainNoSpeed: root.lightingModeHas(
+                                          "mainNoSpeed", modeIndex, [2, 3])
     readonly property bool mainOff: modeIndex === root.offIndex
-    readonly property bool sideSpectrum: sideIndex === 1
+    readonly property bool sideSpectrum: root.lightingModeHas(
+                                           "sideSpectrum", sideIndex, [1])
     readonly property bool sideOff: sideIndex === root.sideOffIndex
-    readonly property bool sideUsesSpeed: sideIndex === 0 || sideIndex === 1 || sideIndex === 3
-    readonly property bool sideUsesColor: sideIndex === 0 || sideIndex === 2 || sideIndex === 3
+    readonly property bool sideUsesSpeed: root.lightingModeHas(
+                                            "sideUsesSpeed", sideIndex, [0, 1, 3])
+    readonly property bool sideUsesColor: root.lightingModeHas(
+                                            "sideUsesColor", sideIndex, [0, 2, 3])
 
     function syncFromDev() {
         if (!dev || dev.ok !== true) return;
