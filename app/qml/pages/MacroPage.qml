@@ -7,6 +7,17 @@ import "../components"
 Item {
     id: root
     property var dev: ({})
+    property var canonical: ({})
+    function canonicalSection(name) {
+        var value = root.canonical ? root.canonical[name] : null;
+        return (value && typeof value === "object") ? value : null;
+    }
+    function deviceReady() {
+        var status = canonicalSection("status");
+        if (status && typeof status.ok === "boolean")
+            return status.ok === true;
+        return !!(root.dev && root.dev.ok === true);
+    }
 
     // 未写入修改保护：当前选中宏的步骤 vs 上次从设备读取的步骤。
     property bool dirty: false
@@ -84,12 +95,14 @@ Item {
     }
 
     readonly property int macroSlotCount: {
-        var value = root.dev && root.dev.limits ? root.dev.limits.macroSlots : undefined;
+        var limits = canonicalSection("limits");
+        var value = limits ? limits.macroSlots
+                           : (root.dev && root.dev.limits ? root.dev.limits.macroSlots : undefined);
         return (typeof value === "number" && value > 0) ? Math.floor(value) : 10;
     }
 
     function loadMacros(quiet) {
-        if (!root.dev.ok)
+        if (!root.deviceReady())
             return false;
         // quiet=true 用于进入页面时自动重置：真实读取设备但不闪全屏遮罩。
         var read = quiet ? backend.readMacrosQuiet() : backend.readMacros();
@@ -354,7 +367,7 @@ Item {
         // 每次进入宏页都回到第一个槽位（M1），再重新从设备读取并重置步骤编辑状态；
         // 读取失败时保留现有编辑与 dirty（loadMacros 内部已处理）。
         root.selectedMacro = 1;
-        if (root.dev.ok) {
+        if (root.deviceReady()) {
             loadMacros(true);
         } else {
             root.dirty = false;
@@ -383,11 +396,11 @@ Item {
 
     Component.onCompleted: {
         rebuildOptions();
-        if (root.dev.ok) loadMacros();
+        if (root.deviceReady()) loadMacros();
     }
 
     onDevChanged: {
-        if (!root.dev.ok) {
+        if (!root.deviceReady()) {
             macroLoaded = false;
             return;
         }

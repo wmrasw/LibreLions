@@ -8,6 +8,17 @@ import "../components"
 Item {
     id: root
     property var dev: ({})
+    property var canonical: ({})
+    function canonicalSection(name) {
+        var value = root.canonical ? root.canonical[name] : null;
+        return (value && typeof value === "object") ? value : null;
+    }
+    function deviceReady() {
+        var status = canonicalSection("status");
+        if (status && typeof status.ok === "boolean")
+            return status.ok === true;
+        return !!(root.dev && root.dev.ok === true);
+    }
     property var profiles: []
     property string draftName: ""
     property string pendingId: ""
@@ -24,7 +35,7 @@ Item {
     readonly property bool factoryResetEnabled: featureEnabled("factory_reset")
 
     function featureEnabled(capKey) {
-        var caps = root.dev ? root.dev.capabilities : null;
+        var caps = (canonicalSection("capabilities")) || (root.dev ? root.dev.capabilities : null);
         if (!caps || typeof caps !== "object")
             return true;
         var value = caps[capKey];
@@ -40,7 +51,7 @@ Item {
         var active = false;
         for (var i = 0; i < profiles.length; i++)
             if (profiles[i].active) active = true;
-        onboardVisible = root.dev.ok === true && !active;
+        onboardVisible = root.deviceReady() && !active;
     }
 
     function notifyResult(r) {
@@ -162,7 +173,7 @@ Item {
                 focusPolicy: Qt.NoFocus
                 text: qsTr("新建配置")
                 type: HusButton.Type_Primary
-                enabled: root.dev.ok === true
+                enabled: root.deviceReady()
                 onClicked: root.openCreate()
             }
         }
@@ -473,7 +484,7 @@ Item {
                         text: qsTr("恢复出厂设置")
                         sizeHint: "small"
                         type: HusButton.Type_Primary
-                        enabled: root.dev.ok
+                        enabled: root.deviceReady()
                         colorText: "#ffffff"
                         colorBg: factoryResetButton.active ? root.factoryRedActive
                                  : (factoryResetButton.hovered ? root.factoryRedHover : root.factoryRed)

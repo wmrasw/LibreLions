@@ -814,6 +814,7 @@ HusWindow {
                         id: macroPage
                         objectName: "macroPage"
                         dev: window.dev
+                        canonical: backend.canonicalState
                         onGuardNavigationRequested: (action) => window.requestGuardedNavigation(action)
                     }
                     CalibrationPage {
@@ -823,6 +824,7 @@ HusWindow {
                     ConfigPage {
                         objectName: "configPage"
                         dev: window.dev
+                        canonical: backend.canonicalState
                     }
                     }
                 }
