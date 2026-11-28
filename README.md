@@ -2,7 +2,7 @@
 
 美加狮 MADLIONS NANO68（USB 373B:1064）的原生离线配置工具，包含命令行 n68.py 与图形界面 app/（PySide6 + HuskarUI/QML，Ant Design 风格）。不依赖官方网页驱动、不需要联网、不需要管理员权限。协议由官方 WebHID 驱动的 bundle 逆向，并用实体键盘逐项验证，完整逆向记录见 [REPORT.md](REPORT.md)。
 
-- 文档版本：v1.113.0（2026-11-28，功能 provider 完整迁移 + identityWarning + 守卫 i18n）
+- 文档版本：v1.114.0（2026-11-28，NANO68 Pro/Plus 实验性支持 + 角标/提示）
 - 审计与路线：[AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)
 - 当前状态与交接：[HANDOFF.md](HANDOFF.md)
 - 多设备与 HAL（实验性）：[docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)
@@ -25,7 +25,7 @@
 - Windows 10/11，Python 3.10+。
 - 命令行 n68.py 只用 Python 标准库，无需 pip 安装。
 - 图形界面（app/，PySide6 6.11+ + PyHuskarUI/QML）依赖安装：双击 install.bat（或 pip install -r requirements.txt）。启动：双击 start.bat，或 python run_app.py。
-- 自测：`python tests/run_tests.py`（**384** 项离线测试，无需设备，含 3 项兼容锁回归 + 多设备/HAL 66 项 + 18 项 per-device 锁 + 21 项 UID/迁移 + 30 项选择/冲突 + 46 项 Phase 0 契约/门控 + 101 项 Phase 1 provider/golden/路由/契约：9 域 provider、catalogs、adapter.features、backend 编排、黄金向量）、`python tests/i18n_check.py`（**17** 项 i18n 检查）与 `python tests/visual_check.py`（**39** 图 / **14** 组亮暗对的结构检查，需先有截图）。
+- 自测：`python tests/run_tests.py`（**400** 项离线测试，无需设备，含 3 项兼容锁回归 + 多设备/HAL 66 项 + 18 项 per-device 锁 + 21 项 UID/迁移 + 30 项选择/冲突 + 46 项 Phase 0 契约/门控 + 101 项 Phase 1 provider/golden/路由/契约 + 16 项 NANO68 家族/实验性：白名单/adapter matches/descriptor model/卡片实验性字段/ack 按 model 持久化/dump PID）、`python tests/i18n_check.py`（**17** 项 i18n 检查）与 `python tests/visual_check.py`（**39** 图 / **14** 组亮暗对的结构检查，需先有截图）。
 - 日志：loguru 写到 `%LOCALAPPDATA%\LibreLions\logs\librelions.log`（1MB 轮转，保留 3 份）。v1.110.2 起退出/重启顺序修正：先关闭根窗口并销毁 QML 引擎（此时 backend/themeBridge/i18n 仍存活），再执行 backend.shutdown；关闭期的 QML 警告降级为 DEBUG，日志文件不再出现成批 `Cannot read property 'xxx' of null` 的 WARNING。
 - 界面截图：docs/ui-*.png 共 **39** 张（14 个页面浅色 + 14 个页面暗色 + ui-main/ui-empty/ui-backup 等状态图 + 2 张多设备 fake 证据 ui-devices-multi.png / ui-devices-multi-dark.png，后者来自 fake 多设备 harness、非真机）；`python -m app --shots` / `--shots-dark` 生成，ui-main.png 由 `--selftest` 重生成，`python tests/visual_check.py` 检查 39 图 / 14 组亮暗对（尺寸/非空白/亮暗差异，结构级检查）。
 - 键盘图：改键页按 68 键物理布局显示，支持 4 层切换、单键改键与「恢复默认键值」；行程页、自定义键灯页复用同一键盘图，多选后批量调参。底部行真实排列无空洞：SPACE 占 7u（x3），RAlt/@FN/RCtrl 在 x10/11/12，方向键在 x13/14/15，16 列全部覆盖；所有键盘形象（KeysPage/RemapPage/TestPage/DeviceLanding）统一由 `app/layout.json` 驱动。
@@ -516,7 +516,19 @@ start.bat         :: 启动 LibreLions
 - 测试 384（原 283 + 101：provider/路由/契约/golden 黄金向量）。i18n 17、visual 39 不变；单真机 selftest 0 QML warning；qmllint 0 syntax。
 - 规模：backend 4270 行、features/nano68 2476 行（catalogs 467、providers 1844、features+init 165）、tests/run_tests.py 5219 行/384 项、app/devices 共 4064 行；n68 3051、main 323、QML 10440（Main 954 + 11 页面 6992 + 12 组件 2474 + qmldir 20）、TS 4311/770、QM 92533、docs/ui 39。
 - 剩余/风险：无第二型号/第二真机；真机双设备/热插拔时序未验证；CanonicalState 全量投影未做；backend 旧 shim/路径回滚编排仍在；QML 仍有型号常量硬编码；能力守卫只对非 NANO68 fake 子集可见；锁/GUI 单 active/重复 serial 冲突身份等限制延续 v1.111.x。
-- 已知限制：无第二把真机（fake/patched 验证，真机双设备时序未验证）；锁按 serial/path 分设备后不同键盘可并行、同键盘串行，但 GUI 仍是单 active 门面；无 serial 设备重枚举会换锁（`N68_DEVICE_LOCK_NAME` 可强制单锁）；`device_lock()` 默认产品锁仅 legacy/test helper；serial 设备 UID 稳定并自动迁移旧 profile/名称，但重复 serial 无法完美区分——冲突出现/消失时 effective uid 会变化、历史共用数据无法拆分时保留（仅 warning）；无 serial 设备仍按 path（换口会变）、升级前已换过口可能反推不到旧 uid、旧/新目录冲突时旧不删不合并；NANO68 9 域 provider 已迁移（Phase 1），但 backend 仍保留 legacy n68 fallback/旧 shim/路径回滚编排、CanonicalState 未全量投影、第二型号全功能未做；capabilities 已驱动 QML 门控，来源仍是适配器/代码静态声明而非设备上报；断连卡 TTL 按扫描次数而非墙钟；设备丢失检测约 2 次 poll（≤5s，只清空不自动切）。
+- 已知限制：无第二把真机（fake/patched 验证，真机双设备时序未验证）；锁按 serial/path 分设备后不同键盘可并行、同键盘串行，但 GUI 仍是单 active 门面；无 serial 设备重枚举会换锁（`N68_DEVICE_LOCK_NAME` 可强制单锁）；`device_lock()` 默认产品锁仅 legacy/test helper；serial 设备 UID 稳定并自动迁移旧 profile/名称，但重复 serial 无法完美区分——冲突出现/消失时 effective uid 会变化、历史共用数据无法拆分时保留（仅 warning）；无 serial 设备仍按 path（换口会变）、升级前已换过口可能反推不到旧 uid、旧/新目录冲突时旧不删不合并；NANO68 9 域 provider 已迁移（Phase 1），但 backend 仍保留 legacy n68 fallback/旧 shim/路径回滚编排、CanonicalState 未全量投影；Pro/Plus 仅实验性白名单（无真机验证，写入前备份；Ultra/LL 未白名单），第二型号全功能未做；capabilities 已驱动 QML 门控，来源仍是适配器/代码静态声明而非设备上报；断连卡 TTL 按扫描次数而非墙钟；设备丢失检测约 2 次 poll（≤5s，只清空不自动切）。
+
+### NANO68 家族与实验性设备（v1.114.0）
+
+> 状态：**Pro/Plus 只是实验性白名单**。协议证据来自本地官方 WebHID bundle（NANO68/Pro/Plus/Ultra 共用官方 Fire controller / Nano68Profile / firmwareMark Nano68，仅 product ID/轴体/主题不同），**没有真机验证**；使用前请先备份，写入风险自负。
+
+- 白名单：base **0x1064**（非实验）；Pro **0x106B / 0x106D / 0x10FF / 0x1100 / 0x110C / 0x113A / 0x1143**（实验性，model `NANO68 Pro`）；Plus **0x1101**（实验性，model `NANO68 Plus`）；未发布/未验证的 Ultra（0x11A1 等）/ LL **不在白名单**。
+- n68.py：新增 `NANO68_FAMILY` / `FAMILY_PIDS` / `family_info()` / `is_family_pid()` / `is_experimental()` / `experimental_key()` / `product_id_for_path()`；`device_paths` 接受 family PID；dump 的 PID 跟随实际 path；`Nano68Adapter.matches/handles_path/_descriptor` 按 PID 返回 Pro/Plus 型号；backend restore 校验接受 family PID、读状态保留 family model。
+- 卡片与提示：DeviceCard 左上角常驻「实验性」角标（避开右上角 active/×）；进入配置前弹 LModal 警告，动态文案「%1 尚未经过充分测试，部分功能可能无法正常工作，请知悉。」+ HusCheckBox「不再提示」；勾选并确认后写 `%LOCALAPPDATA%\LibreLions\ui-settings.json` 的 `experimentalAcknowledged`（按 model key 分别记录 NANO68 Pro / NANO68 Plus）；不勾选则每次进卡片都提示；角标始终显示（不受 ack 影响）。
+- 翻译：新增「实验性 / Experimental」「实验性设备」「警告文案」「不再提示」「该设备」「继续」「取消」等（TS 4363 行/780 条、qm 93597 字节）。
+- 测试 400（384 + 16：family whitelist、adapter matches、descriptor model、card experimental fields、ack 持久化按 model、dump PID）。i18n 17；单真机 selftest 0 QML warning；qmllint 0 syntax。
+- 规模：n68.py 3138 行、backend 4340 行（85 @Slot / 25 Signal / 11 Property）、ui_settings 103 行、nano68_adapter 133 行、tests 5290 行/400 项、QML 10621（Main 954 + 11 页面 6994 + 12 组件 2653 + qmldir 20）、TS 4363/780、QM 93597、docs/ui 39。
+- **诚实限制**：Pro/Plus 无真机验证（官方同 controller 仅为协议证据），写入前备份；Ultra 未发布不白名单；QML 仍有型号硬编码；双设备真机/热插拔时序未验证；CanonicalState 未全量投影；Pro/Plus 的轴体/主题差异未逐项验证。
 
 ## 18. 安全提示与已知限制
 
@@ -2282,5 +2294,15 @@ payload:
 - QML/i18n：DeviceCard 显示 identityWarning（重复 HID serial）；守卫消息改 T("当前型号不支持该功能") 并有英文翻译；新增 3 条翻译（TS 4311 行/770 条、qm 92533 字节）。
 - 测试 384（283 + 101：provider/路由/契约/golden）；i18n 17；visual 39；单真机 selftest 0 QML warning；qmllint 0。
 - 规模：backend 4270、features/nano68 2476（catalogs 467/providers 1844/features+init 165）、tests 5219/384、app/devices 4064、QML 10440（Main 954 + 页面 6992 + 组件 2474 + qmldir 20）、TS 4311/770、QM 92533；n68 3051、main 323。
-- 剩余/风险：无第二型号/第二真机；真机双设备/热插拔时序未验证；CanonicalState 全量投影未做；backend 旧 shim/路径回滚编排仍在；QML 仍有型号常量硬编码；能力守卫只对非 NANO68 fake 子集可见。
+- 剩余/风险：Pro/Plus 仅实验性白名单（协议证据来自官方 bundle，无真机验证）；无第二真机/真机双设备时验证；CanonicalState 全量投影未做；backend 旧 shim/路径回滚编排仍在；QML 仍有型号常量硬编码；能力守卫只对非 NANO68 fake 子集可见。
 - 版本入口 app/main.py 的 setApplicationVersion 设为 1.113.0。
+
+### v1.114.0 NANO68 Pro/Plus 实验性支持（2026-11-28）
+
+- 官方 bundle 解包确认 NANO68/Pro/Plus/Ultra 共用 Fire controller/Nano68Profile/firmwareMark Nano68，仅 product ID/轴体/主题不同；只白名单 Pro/Plus：base 0x1064、Pro 0x106B/0x106D/0x10FF/0x1100/0x110C/0x113A/0x1143、Plus 0x1101；未发布/未验证的 Ultra（0x11A1 等）/LL 不加入。
+- n68.py 新增 NANO68_FAMILY/FAMILY_PIDS/family_info/is_family_pid/is_experimental/experimental_key/product_id_for_path；device_paths 接受 family PID，dump PID 跟随实际 path；Nano68Adapter matches/handles_path/_descriptor 按 PID 返回 Pro/Plus 型号；backend restore 校验接受 family PID，读状态保留 family model。
+- 卡片左上角常驻「实验性」角标（避开右上角 active/×）；进入配置前 LModal 警告（动态文案「%1 尚未经过充分测试…」+ HusCheckBox「不再提示」）；勾选并确认写 ui-settings.json 的 experimentalAcknowledged（按 model key：NANO68 Pro/NANO68 Plus）；不勾选每次提示；角标始终显示。新增 7 条相关翻译（TS 4363/780、QM 93597）。
+- 测试 400（384+16：白名单/adapter/descriptor/卡片字段/ack 持久化/dump PID）；i18n 17；单真机 selftest 0 QML warning；qmllint 0。
+- 规模：n68 3138、backend 4340（85 @Slot/25 Signal/11 Property）、ui_settings 103、nano68_adapter 133、tests 5290/400、QML 10621（Main 954 + 页面 6994 + 组件 2653 + qmldir 20）、TS 4363/780、QM 93597、docs/ui 39。
+- 诚实限制：Pro/Plus 无真机验证（仅官方 bundle 协议证据），写入前备份；Ultra 未发布不白名单；QML 型号硬编码/双设备真机时序等既有边界仍在。
+- 版本入口 app/main.py 的 setApplicationVersion 设为 1.114.0。
