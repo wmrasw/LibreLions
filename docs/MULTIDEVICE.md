@@ -1,8 +1,8 @@
-# 多键盘与硬件抽象层（实验性，v1.111.0）
+# 多键盘与硬件抽象层（实验性，v1.111.1）
 
 > 状态：**实验性**。已用单台真机 + fake/patched 多设备测试验证；没有第二把实体键盘，
 > 真机双设备并发/热插拔时序尚未验证。当前目标是先把单设备功能安全地放到多设备/HAL
-> 骨架上，而不是一次性承诺所有型号全功能兼容。相关入口：README「多设备与硬件抽象层（HAL，实验性）」、PROJECT「架构与数据流」；本文件 112 行。
+> 骨架上，而不是一次性承诺所有型号全功能兼容。相关入口：README「多设备与硬件抽象层（HAL，实验性）」、PROJECT「架构与数据流」；本文件 113 行。
 
 ## 1. 为什么这样设计
 
@@ -22,7 +22,7 @@ app/devices/
   ├─ registry.py       适配器注册表 + enumerate/probe/adapter_for
   └─ fake_adapter.py   离线 fake（测试/演示，不进入生产 registry）
         │
-n68.py（NANO68 USB HID 协议、Nano68 会话、全局设备锁）
+n68.py（NANO68 USB HID 协议、Nano68 会话、按设备 serial/path 的跨进程锁）
 ```
 
 **HAL 当前统一的是 discovery / identity / session 边界**：适配器负责“这台设备是
@@ -91,9 +91,10 @@ connected, active, firmware, capabilities}`。
 
 **不建议**在没有第二套协议实现前声称“适配器即插即用全功能”。
 
-## 6. 已知限制（v1.111.0）
+## 6. 已知限制（v1.111.1）
 
-1. **全局产品级设备锁**：两把 NANO68 串行访问，不能同时开两个会话；后续按 path 分锁。
+1. **按物理设备的跨进程锁**（v1.111.1）：不同键盘（serial 优先；无 serial 时不同 path hash）可并行；
+   同一把键盘的两个会话仍串行。`N68_DEVICE_LOCK_NAME` 可强制所有设备映射到同一锁（测试/兼容）；无 serial 设备重枚举会换锁（锁 key 由 path 派生）。GUI 仍是单 active 门面，多键盘并发写入需应用层后续调度。
 2. **uid 含 path hash**（`n68._device_uid = serial:sha1(path)`）：换 USB 口后设备名/profile
    目录可能变化；失败转移按 serial 兜底，但 profile 迁移尚未做。
 3. **feature 层仍 NANO68-specific**（见 §5）；`_device_hid` 校准仍是 NANO68 0xA0 专用。
@@ -105,8 +106,8 @@ connected, active, firmware, capabilities}`。
 
 ## 7. 测试
 
-- `python tests/run_tests.py`：168 项离线测试（1645 行；含 HAL、fake 多设备、热插拔/failover、失败切换回滚、
+- `python tests/run_tests.py`：186 项离线测试（1934 行；含 HAL、fake 多设备、热插拔/failover、失败切换回滚、per-device 锁、
   path 重枚举、同路径换机、cache TTL、profile 按 uid 独立）。
 - `python tests/i18n_check.py`：17 项。
 - `python tests/visual_check.py`：docs 截图 39 张（37 张单设备 + 2 张多设备 fake 证据；均为 fake harness/常规截图流程，非真机双设备）。
-- 真机单设备只读：`python -m app --selftest`（0 QML warning/0 ERROR）。没有第二把键盘，禁止把 fake 结果当作真机多设备验证。规模（v1.111.0）：n68.py 2878 行；backend 4247 行（82 @Slot / 24 Signal / 10 Property）；app/devices/ 6 文件 728 行；QML 10276 行（Main 872 + 11 页面 6932 + 12 组件 2452 + qmldir 20）；tests/run_tests.py 1645 行/168 项；i18n_check 157/17。
+- 真机单设备只读：`python -m app --selftest`（0 QML warning/0 ERROR）。没有第二把键盘，禁止把 fake 结果当作真机多设备验证。规模（v1.111.1）：n68.py 3035 行；backend 4250 行（82 @Slot / 24 Signal / 10 Property）；app/devices/ 6 文件 728 行；QML 10276 行（Main 872 + 11 页面 6932 + 12 组件 2452 + qmldir 20）；tests/run_tests.py 1934 行/186 项；i18n_check 157/17。

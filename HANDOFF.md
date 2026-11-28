@@ -1,14 +1,14 @@
 # LibreLions 交接说明（HANDOFF）
 
-> 当前版本：**v1.111.0**（2026-11-28）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.111.0，审计/路线见 AUDIT.md / ROADMAP.md。
+> 当前版本：**v1.111.1**（2026-11-28）。新对话优先读本文件 + README.md；PROJECT.md 已同步到 v1.111.1，审计/路线见 AUDIT.md / ROADMAP.md。
 
 ## 1. 项目与运行
 
 - 项目：Madlions NANO68（USB `373B:1064`，固件 1.10）的第三方离线本地驱动。
 - 代码：Python 3.10+ / PySide6 / PyHuskarUI QML / `n68.py` HID 核心。
 - 启动：`python run_app.py` 或 `start.bat`。
-- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.111.0")`；离线测试 **168** 项 + i18n check 17 项。
-- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.111.0（另有多设备/HAL 设计文档 docs/MULTIDEVICE.md；REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.111.0 的修复状态）。
+- 当前版本入口：`app/main.py` 的 `setApplicationVersion("1.111.1")`；离线测试 **186** 项 + i18n check 17 项。
+- 文档版本：README / PROJECT / AUDIT / ROADMAP / REVIEW 均为 v1.111.1（另有多设备/HAL 设计文档 docs/MULTIDEVICE.md，113 行；REVIEW.md 保留 v0.38 历史正文，文末 §13 为截至 v1.111.1 的修复状态）。
 
 ### v1.81 改动（2026-11-26，历史）
 
@@ -330,15 +330,26 @@
 - 无 UI/截图变化；验证：qmllint LightingPage 0 syntax、tests/run_tests 102 PASS、tests/i18n_check 17 PASS、全量 qmllint 0、无设备写入。
 - 规模：LightingPage.qml 555 行、11 页面 6932 行、QML 9953 行；102 + 17 项检查全通过；版本入口 1.110.4。
 
-### 本轮 v1.111 多设备/HAL 改动（2026-11-28，实验性）
+### v1.111 多设备/HAL 改动（2026-11-28，历史）
 
 - 多设备首页：backend 新增 devices/activeDeviceId/deviceCount/selectDevice/refreshDevices；DeviceLanding 由 devices 驱动（0 空状态/1 台 480×410 居中大卡/多台响应式 Flow 2 列→1 列+滚动）；新增 DeviceCard.qml（272 行）；点击非 active 卡 selectDevice 成功才进入配置；active 高亮/「当前设备」角标；断连卡变暗不可点；header 按真实 connectedCount 显示连接数（全断「未连接设备」）。
 - 每设备独立配置/profile：切换 active 时 backend 重新读取该设备状态，profile 目录仍按真实 _device_uid，device names 按 uid；QML 现有页面/面包屑仍使用 active backend，不需要额外设备参数。
 - HAL/适配器：新增 app/devices/（descriptor/base/nano68_adapter/registry/fake_adapter；6 文件 728 行）；KeyboardAdapter 统一 discovery/identity/session（matches/enumerate/probe/open/capabilities）；Nano68Adapter 量产实现；backend _device_session 走 registry.adapter_for(path).open(path)，n68 仅 session 内部协议；FakeAdapter 离线构造多设备。**诚实边界**：feature 层（remap/lighting/travel/advanced/macro/calibration）仍 NANO68-specific，capabilities 只上报未消费；新增型号目前 discovery/identity/session 可插拔，全功能仍需 adapter feature facade/backend 路由，不能声称「无需改 backend 全功能支持」。
-- 多设备可靠性（评审后已修）：selectDevice 读失败回滚旧 active；active 拔掉 2 次 poll 后自动 failover 到其它 present 设备，无其它则清空；USB path 重枚举用 serial（其次 uid）重新绑定，applyPerf 回读/restore 等待跟随新 path；同路径换机 absent→present 清 identity 重 probe，读状态同步卡片；非 active 长期不在卡按扫描 TTL 清理；全局产品级设备锁仍串行。
+- 多设备可靠性（评审后已修）：selectDevice 读失败回滚旧 active；active 拔掉 2 次 poll 后自动 failover 到其它 present 设备，无其它则清空；USB path 重枚举用 serial（其次 uid）重新绑定，applyPerf 回读/restore 等待跟随新 path；同路径换机 absent→present 清 identity 重 probe，读状态同步卡片；非 active 长期不在卡按扫描 TTL 清理；全局产品级设备锁仍串行。（v1.111.1 起改为 per-device 锁，见下）
 - 验证/规模：tests/run_tests.py **168 PASS**（原 102 + 多设备/HAL 66 项：fake 多设备/热插拔/failover/失败切换回滚/path 重枚举/同路径换机/cache TTL/profile 独立）；tests/i18n_check 17 PASS；visual 39 图/14 对 PASS；全量 qmllint 0 syntax；单真机 selftest 0 QML warning/0 ERROR；无设备写入。n68.py 2878 行；backend 4247 行（82 @Slot / 24 Signal / 10 Property）；app/devices/ 728 行；Main.qml 872 行；DeviceLanding 542、DeviceCard 272；QML 10276 行（Main 872 + 11 页面 6932 + 12 组件 2452 + qmldir 20）；tests/run_tests.py 1645 行/168 项、i18n_check 157/17；TS 4293 行/767 条（0 unfinished）、QM 91904 字节；docs/ui 39 张（含 2 张 fake 多设备证据，非真机）。
-- 已知限制：无第二把真机（fake/patched 验证，真机双设备时序未验证）；全局锁串行；uid=serial:sha1(path)（换 USB 口可能改设备名/profile 目录，failover 按 serial 兜底，profile 迁移未做）；feature 层/校准 0xA0 仍 NANO68-only；capabilities 未驱动 UI；失败转移约 2 次 poll ≤5s；同 serial 多把设备无法区分；断连卡 TTL 按扫描次数。
+- 已知限制：无第二把真机（fake/patched 验证，真机双设备时序未验证）；uid=serial:sha1(path)（换 USB 口可能改设备名/profile 目录，failover 按 serial 兜底，profile 迁移未做）；feature 层/校准 0xA0 仍 NANO68-only；capabilities 未驱动 UI；失败转移约 2 次 poll ≤5s；同 serial 多把设备无法区分；断连卡 TTL 按扫描次数。（v1.111.1 起锁改为 per-device，见下）
 - 168 + 17 项检查全通过；版本入口 1.111.0。
+
+### 本轮 v1.111.1 改动（2026-11-28，按设备 per-device 锁）
+
+- n68.py 新增 `_device_lock_key(path, serial)`：有 serial 用 `serial:<serial>`（USB 重枚举/path 变化仍同一把锁）；无 serial 用 `path:<sha1(lower(path))[:16]>`；`_device_lock_name_for_key` 生成 `Global\LibreLions-NANO68-DeviceLock-v2-<hash>`（原始 path/serial 不进内核名）。
+- 多 named mutex 账本：按锁名独立 handle/depth/owner；不同 key 可并行（跨线程/跨进程），同 key 串行；WAIT_ABANDONED/崩溃释放保留；`DeviceBusyError` 含等待秒数和设备提示。
+- Hid：先打开 handle → HidD 读 serial（零协议、无需锁）→ 算 per-device key → acquire 对应锁；close 释放本次锁。Nano68.__enter__ 重入同一 per-device 锁（不再回退全局），close 释放两层；同线程递归保留。
+- `N68_DEVICE_LOCK_NAME` 设置时强制所有设备 key 映射到同一锁（测试/兼容）；公共 `device_lock(timeout,name)` 默认产品级锁仍保留（历史/test helper），设备会话用 per-device。
+- 新增 18 项纯离线测试（serial 优先/path fallback、name 不泄露 path、override 单锁、不同 key 双线程并发、同 key 超时/释放/递归、fake Hid/Nano68 生命周期、跨进程不同 key 并行/同 key 阻塞/进程退出释放）；总计 **186 PASS**（原 168 全保留）。i18n 17；visual 39 未变；单真机单设备 selftest + CLI info 正常，无写设备。
+- 规模：n68.py **3035 行**（原 2878）；tests/run_tests.py **1934 行/186 项**；backend 4250 行（仅注释同步 per-device 锁）；docs/MULTIDEVICE.md 113 行；其它不变（QML 10276、Main 872、pages 6932、components 2452、TS 4293/767、QM 91904、docs/ui 39）。
+- 锁/限制变化：锁按 serial/path 分设备，不同键盘可并行、同键盘串行；GUI 仍单 active 门面；无第二真机、真机双设备时序未验证；无 serial 设备重枚举会换锁；N68_DEVICE_LOCK_NAME 可强制单锁；device_lock() 默认产品锁仅 legacy/test helper；校准 0xA0 仍 NANO68-only。
+- 186 + 17 项检查全通过；版本入口 1.111.1。
 
 ## 2. 当前 UI 结构/约定
 
@@ -374,9 +385,9 @@
 - 宏页拖拽与清空（v1.106）：拖拽命中层固定在 `stepList` 视口左侧拖动列（`macroStepDragHandle`，不随 delegate 回收），按 `contentY + mouse.y`（行高 44）计算行号，修复最小窗口自动滚动时拖拽中断；`finishStepDrag` 记录插入下标，model 更新/`forceLayout` 后用 `positionViewAtIndex(index, ListView.Center)` 定位到插入点；「清空列表」只清空当前编辑列表并 `refreshDirty`、不写设备（toast「已清空编辑列表（未写入设备），点「保存宏」后生效」），保存宏时才真正写设备。
 - 危险操作/恢复出厂（v1.108 起；v1.108.1 调整 UI）：配置页「恢复出厂」卡片（v1.108.2 起透明背景 + 细边框、正常标题色；按钮为小号全称「恢复出厂设置」）仅设备连接时可用；强调色固定 #E5484D（hover #F06A6A / active #C93C42，白字，不跟随主题）；两步确认——第一步「恢复出厂设置」说明弹窗（红色「继续」/「取消」），第二步「二次确认」提示「校准数据不可从备份中应用」（红色「确认恢复」/「取消」），仅第二步确认后 `dismissForWork` + `Qt.callLater` 调 `backend.factoryResetAsync()`（备份→发送 0xEE→等待设备恢复→刷新，返回 saved），完成/失败由 `operationFinished` 收尾。CLI `factory-reset` 默认 dry-run，`--apply` 才发送且先自动备份。
 - 后台线程（v1.109）：长操作 applyPerf / factoryReset 走单 QThread + `_HidOpWorker`；QML 调 `applyPerfAsync` / `factoryResetAsync` 立即得 pending，完成由 `operationFinished(op, result)` 统一收尾（成功 reload/updated，失败 toast）；同步 `applyPerf`/`factoryReset` 保留兼容；普通短读写仍在主线程；backup/restore 仍同步（GUI 无入口）；n68 observer 跨线程经 `ioActivityChanged` 队列信号回主线程。
-- 设备锁（v1.109）：`Hid` / `Nano68` 会话共用 Windows 命名 mutex（默认 `Global\\LibreLions-NANO68-DeviceLock-v1`，`N68_DEVICE_LOCK_NAME` / `N68_DEVICE_LOCK_TIMEOUT` 可覆盖），默认 4s 超时抛 `DeviceBusyError`，进程崩溃自动 abandoned 释放，同线程可重入；官方网页驱动/其它 HID 工具不参与该锁，无法自动检测。
+- 设备锁（v1.109 起；v1.111.1 改为按设备）：`Hid` / `Nano68` 会话使用 `_device_lock_key(path, serial)`（serial 优先；无 serial 用 path hash）对应的 Windows named mutex `Global\\LibreLions-NANO68-DeviceLock-v2-<hash>`；多 named mutex 账本按锁名独立 handle/depth/owner——不同 key 并行、同 key 串行；Hid 先开 handle/HidD 读 serial 再取锁，Nano68 重入同一把、close 释放两层；默认 4s 超时抛 `DeviceBusyError`（含等待秒数/设备提示），崩溃 WAIT_ABANDONED 自动释放；`N68_DEVICE_LOCK_NAME` 强制所有设备共用一把锁（测试/兼容），`N68_DEVICE_LOCK_TIMEOUT` 可覆盖超时；公共 `device_lock()` 默认产品级锁仅 legacy/test helper；官方网页驱动/其它 HID 工具不参与该锁，无法自动检测。
 - i18n（v1.110）：默认 zh_CN（中文源字符串，不加载 .qm）；en_US 在 app/main.py 加载 QML 前安装 QTranslator（app/translations/librelions_en_US.qm）。设置页「语言」下拉（简体中文默认 / English，`clearEnabled:false`）由 `app/i18n.py` 的 I18n 桥驱动；选择后保存 `ui-settings.json` 的 `uiLanguage`（保留 accentMode/customAccent/themeMode），并**立即自动重启到主页**：I18n.restartApplication → main.restart_application（释放 QLockFile 单实例锁 → QProcess.startDetached 拉起 `python -m app`/打包 exe → QTimer.singleShot 退出当前进程；失败则重锁并返回 False，设置页 toast「自动重启失败，请手动重新启动 LibreLions。」）。重启会回到主页、不保留当前页。选当前语言时直接忽略（SettingsPage + I18n.setLanguage 双重 no-op，不保存/不重启）；切换语言只保存 uiLanguage，**不现场 retranslate**（重译会触发 LSegmented 回调误存 accentMode），配色字段保持不变。新增用户可见文案：QML 写 `qsTr("...")`，Python/backend 写 `T("...")`（Qt 上下文 Backend），新增/修改后运行 `python tools/build_i18n.py` 重建 .ts/.qm；新增 n68 动态标签时在 backend 的 seed 列表补一条供提取。
-- 多设备/HAL（v1.111，实验性）：backend 是单 active 门面——`devices`/`activeDeviceId`/`deviceCount`/`selectDevice`/`refreshDevices`；`selectDevice` 先乐观切换、读状态失败回滚旧 active，QML 仅 `ok===true` 才进配置页。DeviceLanding 按 0/1/多台渲染（多台响应式 Flow），`DeviceCard.qml` 处理卡片/active 角标/断连禁用。每设备 profile 目录按真实 `_device_uid` 独立；现有页面继续用 active backend，不传设备参数。`_device_session` 走 `app/devices/registry.adapter_for(path).open(path)`；HAL 只统一 discovery/identity/session，feature 层（remap/lighting/travel/advanced/macro/calibration）仍 NANO68-specific，capabilities 未驱动 UI。新增型号：先实现 KeyboardAdapter（matches/enumerate/probe/open）并注册，之后仍需 feature facade/按能力路由才能全功能。active 拔出 2 次 poll failover；path 重枚举按 serial 兜底；同路径换机 absent→present 重 probe；断连卡按扫描 TTL 清理；全局设备锁仍串行。设计细节见 [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)。
+- 多设备/HAL（v1.111，实验性）：backend 是单 active 门面——`devices`/`activeDeviceId`/`deviceCount`/`selectDevice`/`refreshDevices`；`selectDevice` 先乐观切换、读状态失败回滚旧 active，QML 仅 `ok===true` 才进配置页。DeviceLanding 按 0/1/多台渲染（多台响应式 Flow），`DeviceCard.qml` 处理卡片/active 角标/断连禁用。每设备 profile 目录按真实 `_device_uid` 独立；现有页面继续用 active backend，不传设备参数。`_device_session` 走 `app/devices/registry.adapter_for(path).open(path)`；HAL 只统一 discovery/identity/session，feature 层（remap/lighting/travel/advanced/macro/calibration）仍 NANO68-specific，capabilities 未驱动 UI。新增型号：先实现 KeyboardAdapter（matches/enumerate/probe/open）并注册，之后仍需 feature facade/按能力路由才能全功能。active 拔出 2 次 poll failover；path 重枚举按 serial 兜底；同路径换机 absent→present 重 probe；断连卡按扫描 TTL 清理。**锁（v1.111.1 起按设备）**：`_device_lock_key(path, serial)`（有 serial 用 `serial:<serial>`，否则 `path:<sha1(lower(path))[:16]>`）→ `_device_lock_name_for_key` 生成 `Global\\LibreLions-NANO68-DeviceLock-v2-<hash>`；多 named mutex 账本按锁名独立 handle/depth/owner，不同 key 并行、同 key 串行；Hid 先开 handle 并用 HidD 读 serial 再取对应锁，Nano68 重入同一把；`N68_DEVICE_LOCK_NAME` 强制单锁（测试/兼容），`device_lock()` 默认产品锁仅 legacy/test helper。设计细节见 [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)。
 - 忙碌遮罩（v1.93 起；v1.105 修正转圈范围）：BusyOverlay 使用 Overlay 层 Popup 覆盖整个窗口（含自绘标题栏），忙碌期间拦截标题栏/窗口按钮的 QML 点击，初始加载（forceVisible）同样覆盖整窗；颜色/旋转图标/文案不变。转圈规则：只有主题/配色「应用中…」遮罩无转圈，设备读写等常规忙碌与初始加载均保留转圈（`showSpinner = !applyingAppearance || initialLoading`）。已知限制：HusWindow 原生 WM_NCHITTEST 使标题栏空白处仍可拖动窗口（QML 拦不到原生命中），按钮点击已被拦截。
 - 动画约定：
   - 配置页内部换页：页面区域淡入 + 上浮（180/220ms）。
@@ -427,18 +438,18 @@
 - `app/i18n.py`：界面语言持久化 + QTranslator 安装/卸载 + QML i18n 桥（language/availableLanguages/setLanguage/restartApplication；同语言 no-op、切换只保存+重启不现场 retranslate）+ Python `T()` helper（400 行）。
 - `app/translations/librelions_en_US.ts` / `.qm`：英文翻译源（762 条、4264 行、0 unfinished）与编译产物（91618 字节）；v1.110.1 替换手动重启提示条目。
 - `tools/build_i18n.py`：翻译提取/编译（lupdate + Python T() seed、lrelease；支持 `--extract` / `--compile`，默认两者都做并保留已有翻译）（326 行）。
-- `app/backend.py`：QML ↔ n68.py；`appVersion()`、`openLogFolder()`、主题设置槽；v1.82 起高级键绑定事务化回滚（`_adv_undo_*` / `_adv_failure_message`）、孤儿槽位 `orphanReport()` / `cleanOrphanSlots()`、restore/applyPerf 连续遮罩与阶段文案；v1.85 新增只读静态布局槽 `testLayout()`；v1.90 新增静默读取槽 `readMacrosQuiet()`；v1.94 新增只读许可目录槽 `licenseCatalog()`（无设备 IO）；v1.95 在 Qt/PySide6 条目正文前生成「合规提示（LGPL-3.0 动态链接）」块；v1.96 更新为「PySide6 三选一许可」块并依次附 LGPL-3.0、GPL-3.0、GPL-2.0 全文；v1.97 版权措辞改为「归各自的著作权人所有」、catalog 的 Qt license 字段精简为「LGPL-3.0 / GPL-2.0 / GPL-3.0」；v1.108 新增恢复出厂槽 `factoryReset()`；v1.109 新增后台 QThread + `_HidOpWorker`、`applyPerfAsync`/`factoryResetAsync`、`operationStarted`/`operationFinished`、`ioActivityChanged`（worker/shutdown 加固）；v1.110 用户可见文案统一包 `T()`（Backend 上下文）；v1.111 新增多设备门面 devices/activeDeviceId/deviceCount/selectDevice/refreshDevices（82 个 @Slot / 24 个 Signal / 10 个 @Property，4247 行）。
+- `app/backend.py`：QML ↔ n68.py；`appVersion()`、`openLogFolder()`、主题设置槽；v1.82 起高级键绑定事务化回滚（`_adv_undo_*` / `_adv_failure_message`）、孤儿槽位 `orphanReport()` / `cleanOrphanSlots()`、restore/applyPerf 连续遮罩与阶段文案；v1.85 新增只读静态布局槽 `testLayout()`；v1.90 新增静默读取槽 `readMacrosQuiet()`；v1.94 新增只读许可目录槽 `licenseCatalog()`（无设备 IO）；v1.95 在 Qt/PySide6 条目正文前生成「合规提示（LGPL-3.0 动态链接）」块；v1.96 更新为「PySide6 三选一许可」块并依次附 LGPL-3.0、GPL-3.0、GPL-2.0 全文；v1.97 版权措辞改为「归各自的著作权人所有」、catalog 的 Qt license 字段精简为「LGPL-3.0 / GPL-2.0 / GPL-3.0」；v1.108 新增恢复出厂槽 `factoryReset()`；v1.109 新增后台 QThread + `_HidOpWorker`、`applyPerfAsync`/`factoryResetAsync`、`operationStarted`/`operationFinished`、`ioActivityChanged`（worker/shutdown 加固）；v1.110 用户可见文案统一包 `T()`（Backend 上下文）；v1.111 新增多设备门面 devices/activeDeviceId/deviceCount/selectDevice/refreshDevices；v1.111.1 注释同步 per-device 锁（82 个 @Slot / 24 个 Signal / 10 个 @Property，4250 行）。
 - `app/devices/`（HAL，实验性，728 行）：`descriptor.py`（DeviceDescriptor/DeviceCapabilities 118）、`base.py`（KeyboardAdapter matches/enumerate/probe/open 114）、`nano68_adapter.py`（97）、`registry.py`（注册表/adapter_for 194）、`fake_adapter.py`（离线 fake 173）、`__init__.py`（32）；backend `_device_session` 经 registry 打开 session。
 - `licenses/`：9 份许可证文本；v1.94 新增 `colorama-BSD-3-Clause.txt`、`win32-setctime-MIT.txt`、`Python-PSF-LICENSE.txt`；v1.96 新增 `GPL-2.0.txt`（官方 SPDX GPL-2.0-only 全文），与 THIRD_PARTY_NOTICES.md 及关于页许可窗口对应。
-- `n68.py`：驱动核心 + CLI（2878 行）；Windows 命名互斥跨进程设备锁（默认 `Global\\LibreLions-NANO68-DeviceLock-v1`，4s 超时 `DeviceBusyError`，崩溃自动释放，同线程可重入）；v1.82 新增纯函数 `orphan_slots()` 与子命令 `clean-orphans`（默认 dry-run），dump 增加 `schema=1`；v1.87 修复 `resolve_key()` 裸数字解析（KC 名字优先，0-9 → KC_0..KC_9，原始键码用 0x 前缀）；v1.108 新增 `factory_reset()`（0xEE 空 payload）与 CLI `factory-reset`（默认 dry-run，--apply 先备份再发送）。
-- `tests/run_tests.py`：离线协议/后端测试（1645 行，**168** 项 check，含 3 项设备锁回归 + 66 项多设备/HAL：fake 多设备/热插拔/failover/失败切换回滚/path 重枚举/同路径换机/cache TTL/profile 独立）；`tests/i18n_check.py`：i18n 检查（157 行，17 项）；`tests/visual_check.py`：截图结构/亮暗差异检查（186 行，39 图/14 对）。
+- `n68.py`：驱动核心 + CLI（3035 行）；v1.111.1 起按物理设备 serial/path 的跨进程锁（v2 named mutex `<prefix>-<hash>`、多锁账本，不同 key 并行/同 key 串行；`N68_DEVICE_LOCK_NAME` 可强制单锁；`device_lock()` 默认产品锁仅 legacy/test helper）；v1.82 新增纯函数 `orphan_slots()` 与子命令 `clean-orphans`（默认 dry-run），dump 增加 `schema=1`；v1.87 修复 `resolve_key()` 裸数字解析（KC 名字优先，0-9 → KC_0..KC_9，原始键码用 0x 前缀）；v1.108 新增 `factory_reset()`（0xEE 空 payload）与 CLI `factory-reset`（默认 dry-run，--apply 先备份再发送）。
+- `tests/run_tests.py`：离线协议/后端测试（1934 行，**186** 项 check，含 3 项兼容锁回归 + 66 项多设备/HAL + 18 项 per-device 锁：serial/path key、并发、递归、跨进程）；`tests/i18n_check.py`：i18n 检查（157 行，17 项）；`tests/visual_check.py`：截图结构/亮暗差异检查（186 行，39 图/14 对）。
 - `docs/MULTIDEVICE.md`：多设备/HAL 设计文档（112 行，实验性；HAL 架构图/接口/多设备语义/接入新型号步骤/限制/测试）。
 - `app/qml/pages/SettingsPage.qml` 的 `githubUrl` 目前硬编码为 `https://github.com/wmrasw/LibreLions`，发布前请和用户确认。
 
 ## 4. 验证命令
 
 ```bash
-python tests/run_tests.py     # 168 项离线测试，无需设备（含 3 项锁回归 + 66 项多设备/HAL fake 测试）
+python tests/run_tests.py     # 186 项离线测试，无需设备（含 3 项兼容锁回归 + 66 项多设备/HAL + 18 项 per-device 锁）
 python tests/i18n_check.py    # 17 项 i18n 检查（语言隔离/翻译完整性/QML qsTr 覆盖/同语言 no-op/切换保留 accent）
 python tools/build_i18n.py    # 重建 app/translations/*.ts/.qm（--extract / --compile 可分开）
 python tests/visual_check.py  # 39 图/14 组亮暗对结构检查（含 2 张 fake 多设备证据，需先有截图）
@@ -447,7 +458,7 @@ python -m app --shots-dark    # 暗色 14 页截图（输出 *-dark.png），需
 python -m app --selftest      # 单真机只读自检（0 QML warning/0 ERROR）；多设备时序无真机验证
 ```
 
-- 当前测试结果：168 项主测试 + 17 项 i18n check 全通过；visual_check 39 图/14 对全 PASS；单真机 selftest 0 QML warning/0 ERROR。
+- 当前测试结果：186 项主测试 + 17 项 i18n check 全通过；visual_check 39 图/14 对全 PASS；单真机 selftest 0 QML warning/0 ERROR。
 - `--shots` 现包含设置页/关于/许可页（浅色 14 页），`--shots-dark` 输出对应暗色 14 页；截图脚本不写用户 `ui-settings.json`。
 - 本机当前存在 `%LOCALAPPDATA%\LibreLions\ui-settings.json`（用户本地主题/强调色/语言设置；当前 uiLanguage=en_US），不要随意删除或覆盖。
 - 日志检查（v1.110.2）：`python -m app --selftest` 后查看 `%LOCALAPPDATA%\LibreLions\logs\librelions.log`，退出/重启流程不应再出现 `QML:` WARNING 或 `Cannot read property ... of null`（关闭期已降 DEBUG）。
@@ -481,8 +492,8 @@ python -m app --selftest      # 单真机只读自检（0 QML warning/0 ERROR）
 5. 设置页截图可纳入 `--shots` 或单独生成脚本（键盘测试页已纳入 --shots）。
 6. 键盘测试页可扩展：记录按键历史、测试结果导出（当前只有实时统计，关闭页面即清空）。
 7. 语言目前只有简体中文；若要英文需补 i18n。
-8. 发布前检查：版本已统一 v1.111.0；离线测试 168 项（含 fake 多设备）+ i18n check 17 项 + visual_check 39 图/14 对全 PASS；单真机 selftest 通过；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；分发包携带 `LICENSE`、`licenses/`（含 LGPL-3.0/GPL-3.0/GPL-2.0 全文）、`THIRD_PARTY_NOTICES.md`；二进制分发用 PyInstaller `--onedir`（不要 onefile 隐藏 Qt）；应用内关于页/「开源许可声明」窗口的 LGPL-3.0 声明可见（版权、许可证全文、源码获取方式），不得添加限制替换 Qt 库/反向调试的条款。
+8. 发布前检查：版本已统一 v1.111.1；离线测试 186 项（含 fake 多设备 + per-device 锁）+ i18n check 17 项 + visual_check 39 图/14 对全 PASS；单真机 selftest 通过；LICENSE/NOTICE/THIRD_PARTY_NOTICES 齐全；分发包携带 `LICENSE`、`licenses/`（含 LGPL-3.0/GPL-3.0/GPL-2.0 全文）、`THIRD_PARTY_NOTICES.md`；二进制分发用 PyInstaller `--onedir`（不要 onefile 隐藏 Qt）；应用内关于页/「开源许可声明」窗口的 LGPL-3.0 声明可见（版权、许可证全文、源码获取方式），不得添加限制替换 Qt 库/反向调试的条款。
 
 ## 7. 新对话开场建议
 
-> 先读 HANDOFF.md、README.md、docs/MULTIDEVICE.md 和要改的 QML/Python 文件；当前设备已按授权恢复出厂（见 §5），未经用户同意不要 restore 任何备份；固件刷写不提供，恢复出厂命令危险。下一步多设备/HAL：adapter feature facade（remap/lighting/travel/advanced/macro/calibration）、capabilities 驱动 QML 门控、真实第二把设备验证、按 path 分锁、稳定 uid（serial 优先）+ profile 迁移、同 serial 设备区分。UI/文案改动后跑 tests/run_tests.py（102 项）、tests/i18n_check.py（15 项，新增用户可见文案需补 qsTr/T()）、tests/visual_check.py 和 app --shots / --shots-dark（需设备）；改翻译后跑 tools/build_i18n.py 重建 .ts/.qm。
+> 先读 HANDOFF.md、README.md、docs/MULTIDEVICE.md 和要改的 QML/Python 文件；当前设备已按授权恢复出厂（见 §5），未经用户同意不要 restore 任何备份；固件刷写不提供，恢复出厂命令危险。下一步多设备/HAL：adapter feature facade（remap/lighting/travel/advanced/macro/calibration）、capabilities 驱动 QML 门控、真实第二把设备验证、稳定 uid（serial 优先）+ profile 迁移、同 serial 设备区分（per-device 锁已由 v1.111.1 完成）。UI/文案改动后跑 tests/run_tests.py（186 项）、tests/i18n_check.py（17 项，新增用户可见文案需补 qsTr/T()）、tests/visual_check.py 和 app --shots / --shots-dark（需设备）；改翻译后跑 tools/build_i18n.py 重建 .ts/.qm。
