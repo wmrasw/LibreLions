@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -1636,11 +1637,835 @@ from app.devices import (descriptor as _device_descriptor,  # noqa: E402
                          features as _features,
                          nano68_adapter as _nano68_adapter,
                          registry as _device_registry)
+from app.devices.features import nano68 as _nano68_features  # noqa: E402
 
 # 假设备描述符要和量产适配器报告同一种身份形态（serial-first uid），这样后端
 # 的 effective-uid 逻辑在离线测试里与真机一致；fake_adapter.fake_uid 仅是测试辅助。
 _orig_fake_uid = _fake_adapter.fake_uid
 _fake_adapter.fake_uid = lambda path, serial: n68._device_uid(path, serial)
+
+# ======================================================================
+# Phase 1 golden doubles: a deterministic in-memory NANO68 session that
+# records every protocol call, plus the pre-migration (backend-direct)
+# reference implementations (the exact code that used to live in
+# app/backend.py).  The golden tests run both against the same seed state and
+# compare the emitted command/byte sequences: provider path == old behavior.
+# ======================================================================
+def _golden_seed_blocks():
+    """Deterministic non-trivial NANO68 block state for golden runs."""
+    func = bytearray(0x38)
+    func[4] = 0x01          # polling rate 1
+    func[7] = 0x42          # debounce bits/optimize bit
+    func[8] = 3             # lighting mode
+    func[9] = 60            # brightness
+    func[10] = 2            # speed
+    func[12] = 1            # full color on
+    func[14:17] = bytes([0x72, 0x2E, 0xD1])
+    func[0x18] = 0          # side mode
+    func[0x19] = 60
+    func[0x1A] = 4
+    func[0x1B] = 0
+    func[0x1D:0x20] = bytes([0xFF, 0x00, 0x00])
+    travel = bytearray(0x400)
+    for _i in range(6):
+        travel[_i * 8:(_i + 1) * 8] = n68.patch_entry(
+            bytes(8), actuation=1.0 + 0.1 * _i, press_rt=0.2, release_rt=0.25,
+            press_deadzone=0.1, release_deadzone=0.1, trigger_type=_i % 3)
+    travel[0] = (travel[0] & 0xE0) | 2      # key 0 shaft type 2
+    keymap = bytearray(0x180)
+    for _i in range(6):
+        keymap[3 * _i:3 * _i + 3] = bytes([0x10, 0x00, 0x04 + _i])
+    defaults = bytearray(0x180)
+    for _i in range(128):
+        defaults[3 * _i:3 * _i + 3] = bytes([0x10, 0x00, 0x04 + (_i % 26)])
+    return {
+        "func": bytes(func),
+        "app": bytes(0x38),
+        "travel": bytes(travel),
+        "keymap": [bytes(keymap) for _ in range(4)],
+        "defaults": [bytes(defaults) for _ in range(4)],
+        "dsk": bytes(0x300),
+        "mt": bytes(0xC0),
+        "tgl": bytes(0x60),
+        "light": bytes(0x180),
+        "macro": bytes(0x400),
+    }
+
+
+class _GoldenDeviceState:
+    """In-memory block state of one fake NANO68 (shared by its sessions)."""
+
+    def __init__(self, blocks=None):
+        self.blocks = dict(blocks) if blocks is not None else _golden_seed_blocks()
+
+    def block(self, name):
+        return bytes(self.blocks[name])
+
+    def write(self, name, data):
+        self.blocks[name] = bytes(data)
+
+    def keymap(self, layer):
+        return bytes(self.blocks["keymap"][int(layer)])
+
+    def set_keymap(self, layer, data):
+        self.blocks["keymap"][int(layer)] = bytes(data)
+
+    def defaults(self, layer):
+        return bytes(self.blocks["defaults"][int(layer)])
+
+
+class _GoldenHid:
+    def __init__(self, path):
+        self.path = path
+
+
+class _GoldenSession:
+    """Recording session double: mutates one _GoldenDeviceState."""
+
+    def __init__(self, device, path):
+        self.device = device
+        self.path = path
+        self.calls = []
+        self.closed = False
+        self.started = False
+        self.hid = _GoldenHid(path)
+        self.device_uid = "serial:GOLDEN"
+        self.device_serial = "GOLDEN"
+
+    # lifecycle -----------------------------------------------------
+    def start(self):
+        self.calls.append(("start",))
+        self.started = True
+
+    def stop(self):
+        self.calls.append(("stop",))
+        self.started = False
+
+    def close(self):
+        self.closed = True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+    # config blocks -------------------------------------------------
+    def get_info(self):
+        self.calls.append(("get_info",))
+        return {"version": "9.98", "build": "golden"}
+
+    def get_func(self):
+        self.calls.append(("get_func",))
+        return self.device.block("func")
+
+    def set_func(self, data):
+        self.calls.append(("set_func", bytes(data)))
+        self.device.write("func", data)
+
+    def get_travel_raw(self, config_index=0):
+        self.calls.append(("get_travel_raw", int(config_index)))
+        return self.device.block("travel")
+
+    def set_travel_entry(self, index, entry):
+        self.calls.append(("set_travel_entry", int(index), bytes(entry)))
+        travel = bytearray(self.device.block("travel"))
+        travel[int(index) * 8:int(index) * 8 + 8] = bytes(entry)
+        self.device.write("travel", travel)
+
+    def set_travel_chunk(self, addr, chunk):
+        self.calls.append(("set_travel_chunk", int(addr), bytes(chunk)))
+        travel = bytearray(self.device.block("travel"))
+        travel[int(addr):int(addr) + len(chunk)] = bytes(chunk)
+        self.device.write("travel", travel)
+
+    def get_keymap_raw(self, layer=0):
+        self.calls.append(("get_keymap_raw", int(layer)))
+        return self.device.keymap(layer)
+
+    def set_key_entry(self, layer, index, entry):
+        self.calls.append(("set_key_entry", int(layer), int(index), bytes(entry)))
+        km = bytearray(self.device.keymap(layer))
+        km[int(index) * 3:int(index) * 3 + 3] = bytes(entry)
+        self.device.set_keymap(layer, km)
+
+    def get_default_keys_raw(self, layer=0, config_index=0):
+        self.calls.append(("get_default_keys_raw", int(layer)))
+        return self.device.defaults(layer)
+
+    def get_dsk(self):
+        self.calls.append(("get_dsk",))
+        return self.device.block("dsk")
+
+    def get_mt(self):
+        self.calls.append(("get_mt",))
+        return self.device.block("mt")
+
+    def get_tgl(self):
+        self.calls.append(("get_tgl",))
+        return self.device.block("tgl")
+
+    def set_mt_slot(self, slot, data):
+        self.calls.append(("set_mt_slot", int(slot), bytes(data)))
+        mt = bytearray(self.device.block("mt"))
+        mt[int(slot) * 6:int(slot) * 6 + 6] = bytes(data)
+        self.device.write("mt", mt)
+
+    def set_tgl_slot(self, slot, data):
+        self.calls.append(("set_tgl_slot", int(slot), bytes(data)))
+        tgl = bytearray(self.device.block("tgl"))
+        tgl[int(slot) * 3:int(slot) * 3 + 3] = bytes(data)
+        self.device.write("tgl", tgl)
+
+    def set_dsk_slot(self, slot, data):
+        self.calls.append(("set_dsk_slot", int(slot), bytes(data)))
+        dsk = bytearray(self.device.block("dsk"))
+        dsk[int(slot) * 24:int(slot) * 24 + 24] = bytes(data)
+        self.device.write("dsk", dsk)
+
+    def get_perkey_light(self):
+        self.calls.append(("get_perkey_light",))
+        return self.device.block("light")
+
+    def set_perkey_light(self, index, rgb):
+        self.calls.append(("set_perkey_light", int(index), bytes(rgb)))
+        light = bytearray(self.device.block("light"))
+        light[int(index) * 3:int(index) * 3 + 3] = bytes(rgb)
+        self.device.write("light", light)
+
+    # -- whole-block protocol used by state/backup/advanced blocks ----------
+    _READ_BLOCKS = {0xA2: "dsk", 0xA4: "mt", 0xA6: "tgl", 0x0A: "light"}
+    _WRITE_BLOCKS = {0xA3: "dsk", 0xA5: "mt", 0xA7: "tgl", 0x0B: "light",
+                     0xF2: "app"}
+
+    def read_block(self, cmd, total, chunk=0x38):
+        self.calls.append(("read_block", int(cmd), int(total)))
+        name = self._READ_BLOCKS.get(int(cmd))
+        if name is not None:
+            return self.device.block(name)
+        return bytes(int(total))
+
+    def set_block(self, cmd, addr, data):
+        cmd, addr, data = int(cmd), int(addr), bytes(data)
+        self.calls.append(("set_block", cmd, addr, data))
+        name = self._WRITE_BLOCKS.get(cmd)
+        if name is not None:
+            self.device.write(name, data)
+        elif cmd == 0x09:  # set_used_keys: addr selects the 0x200-aligned layer
+            layer = addr // 0x200
+            km = bytearray(self.device.keymap(layer))
+            start = addr % 0x200
+            km[start:start + len(data)] = data
+            self.device.set_keymap(layer, km)
+        elif cmd == 0x0D:  # set_macro: address is an offset into the area
+            macro = bytearray(self.device.block("macro"))
+            macro[addr:addr + len(data)] = data
+            self.device.write("macro", macro)
+        return True
+
+    def factory_reset(self):
+        self.calls.append(("factory_reset",))
+        return self.xfer(n68.CMD["factory_reset"], timeout=3.0)
+
+    def xfer(self, cmd, key=0, length=0, addr=0, payload=b"", timeout=1.0):
+        self.calls.append(("xfer", int(cmd), int(key), int(length), int(addr),
+                           bytes(payload), float(timeout)))
+        if int(cmd) == n68.CMD["get_app"]:
+            return {"data": self.device.block("app")}
+        return {"data": bytes(int(length) or 0x38)}
+
+    def read_chunks(self, cmd, addr, total, chunk=None):
+        self.calls.append(("read_chunks", int(cmd), int(addr), int(total)))
+        if int(cmd) == n68.CMD["get_macro"]:
+            return self.device.block("macro")
+        return bytes(int(total))
+
+
+@_contextlib.contextmanager
+def _provider_no_sleep():
+    """Silence provider settle delays (timing is not part of the comparisons)."""
+    modules = [_nano68_features.providers.lighting,
+               _nano68_features.providers.performance,
+               _nano68_features.providers.remap,
+               _nano68_features.providers.travel,
+               _nano68_features.providers.advanced,
+               _nano68_features.providers.macros,
+               _nano68_features.providers.calibration,
+               _nano68_features.providers.backup]
+    saved = [module.time for module in modules]
+
+    class _NoSleepTime:
+        @staticmethod
+        def sleep(_seconds):
+            return None
+
+    try:
+        for module in modules:
+            module.time = _NoSleepTime
+        yield
+    finally:
+        for module, original in zip(modules, saved):
+            module.time = original
+
+
+# ---- pre-migration reference implementations (old backend code) ----
+def _legacy_apply_light(session, mode, brightness, speed, r, g, b, full_color,
+                        side_mode, side_brightness, side_speed, sr, sg, sb,
+                        side_full_color):
+    session.start()
+    func = bytearray(session.get_func())
+    func[8] = mode
+    func[9] = brightness
+    func[10] = speed
+    forced_full = (mode in (1, 5))
+    func[12] = 1 if (full_color or forced_full) else (func[12] & ~1)
+    func[14], func[15], func[16] = r, g, b
+    func[0x18] = side_mode
+    func[0x19] = side_brightness
+    func[0x1A] = side_speed
+    func[0x1B] = 1 if (side_full_color or side_mode == 1) else 0
+    func[0x1D], func[0x1E], func[0x1F] = sr, sg, sb
+    session.set_func(bytes(func))
+    session.get_func()
+    session.stop()
+
+
+def _legacy_perkey_one(session, index, r, g, b):
+    session.start()
+    session.get_info()
+    session.set_perkey_light(index, bytes([r, g, b]))
+    session.get_perkey_light()
+    session.stop()
+
+
+def _legacy_perkey_many(session, targets, r, g, b):
+    session.start()
+    session.get_info()
+    for idx in targets:
+        session.set_perkey_light(idx, bytes([r, g, b]))
+    session.get_perkey_light()
+    session.stop()
+
+
+def _legacy_custom_mode(session):
+    session.start()
+    session.get_info()
+    func = bytearray(session.get_func())
+    func[8] = 0
+    session.set_func(bytes(func))
+    session.get_func()
+    session.stop()
+
+
+def _release_old_entry(session, layer, index, old):
+    if old and old[0] not in (0x10, 0xFF, 0x00):
+        n68._release_advanced(session, layer, index, old)
+
+
+def _legacy_set_key(session, layer, index, entry):
+    session.start()
+    session.get_info()
+    raw = session.get_keymap_raw(layer)
+    old = bytes(raw[3 * index:3 * index + 3])
+    _release_old_entry(session, layer, index, old)
+    session.set_key_entry(layer, index, entry)
+    session.get_keymap_raw(layer)
+    session.stop()
+
+
+def _legacy_set_keys(session, layer, targets, entry):
+    session.start()
+    session.get_info()
+    for idx in targets:
+        km = session.get_keymap_raw(layer)
+        old = bytes(km[3 * idx:3 * idx + 3])
+        _release_old_entry(session, layer, idx, old)
+        session.set_key_entry(layer, idx, entry)
+    session.get_keymap_raw(layer)
+    session.stop()
+
+
+def _legacy_reset_key(session, layer, index):
+    session.start()
+    session.get_info()
+    defaults = session.get_default_keys_raw(layer)
+    entry = bytes(defaults[3 * index:3 * index + 3])
+    if len(entry) != 3 or entry[0] == 0xFF:
+        session.stop()
+        return None
+    raw = session.get_keymap_raw(layer)
+    old = bytes(raw[3 * index:3 * index + 3])
+    _release_old_entry(session, layer, index, old)
+    session.set_key_entry(layer, index, entry)
+    session.get_keymap_raw(layer)
+    session.stop()
+    return entry
+
+
+def _legacy_reset_keys(session, layer, targets):
+    session.start()
+    session.get_info()
+    defaults = session.get_default_keys_raw(layer)
+    for idx in targets:
+        entry = bytes(defaults[3 * idx:3 * idx + 3])
+        km = session.get_keymap_raw(layer)
+        old = bytes(km[3 * idx:3 * idx + 3])
+        _release_old_entry(session, layer, idx, old)
+        session.set_key_entry(layer, idx, entry)
+    session.get_keymap_raw(layer)
+    session.stop()
+
+
+def _legacy_travel_one(session, index, params):
+    session.start()
+    raw = session.get_travel_raw()
+    old = raw[int(index) * 8:int(index) * 8 + 8]
+    new = n68.patch_entry(old, **params)
+    session.set_travel_entry(int(index), new)
+    session.get_travel_raw()
+    session.stop()
+
+
+def _legacy_shaft_one(session, index, shaft_type):
+    session.start()
+    raw = session.get_travel_raw()
+    old = raw[int(index) * 8:int(index) * 8 + 8]
+    new = bytearray(old)
+    new[0] = (new[0] & 0xE0) | (shaft_type & 0x1F)
+    session.set_travel_entry(int(index), bytes(new))
+    session.get_travel_raw()
+    session.stop()
+
+
+def _legacy_travel_bulk(session, indexes, patcher):
+    session.start()
+    session.get_info()
+    raw = bytearray(session.get_travel_raw())
+    for idx in indexes:
+        old = bytes(raw[idx * 8:idx * 8 + 8])
+        raw[idx * 8:idx * 8 + 8] = patcher(old, idx)
+    addr = 0
+    while addr < 0x400:
+        part = bytes(raw[addr:addr + 56])
+        session.set_travel_chunk(addr, part)
+        addr += len(part)
+    session.get_travel_raw()
+    session.stop()
+
+
+def _legacy_perf_write(session, rate, debounce):
+    session.start()
+    func = bytearray(session.get_func())
+    func[4] = (func[4] & 0xF0) | rate
+    func[7] = (func[7] & 0x1F) | ((debounce & 7) << 5)
+    target = bytes(func)
+    try:
+        session.set_func(target)
+    except (RuntimeError, TimeoutError, OSError):
+        pass
+    try:
+        session.stop()
+    except Exception:  # noqa: BLE001
+        pass
+    return target
+
+
+def _legacy_bottom_optimize(session, on):
+    session.start()
+    func = bytearray(session.get_func())
+    if on:
+        func[7] |= 0x02
+    else:
+        func[7] &= ~0x02
+    session.set_func(bytes(func))
+    session.get_func()
+    session.stop()
+
+
+# ---- pre-migration reference implementations for the Phase 2 domains ----
+def _legacy_undo_start(layer):
+    return {"layer": layer, "keymap": {}, "slots": {}, "travel": {},
+            "written": False, "rolled": None}
+
+
+def _legacy_capture_old(session, undo, km, entries, blocks=None):
+    blocks = blocks if blocks is not None else {}
+
+    def block(kind):
+        if kind not in blocks:
+            blocks[kind] = getattr(session, _backend_mod._ADV_SLOT_GET[kind])()
+        return blocks[kind]
+
+    for index, entry in entries.items():
+        entry = bytes(entry or b"")
+        if len(entry) != 3:
+            continue
+        undo["keymap"].setdefault(index, entry)
+        t = entry[0]
+        if t in (0x90, 0x91, 0x92):
+            kind = {0x90: "dsk", 0x91: "tgl", 0x92: "mt"}[t]
+            size = _backend_mod._ADV_SLOT_SIZE[kind]
+            slot = entry[1]
+            undo["slots"].setdefault(
+                (kind, slot), bytes(block(kind)[slot * size:(slot + 1) * size]))
+        elif t in (0x93, 0x94, 0x95):
+            mt = block("mt")
+            slots = {entry[1]}
+            partner = entry[2]
+            pentry = (bytes(km[3 * partner:3 * partner + 3])
+                      if 0 <= partner < 128 else b"")
+            if len(pentry) == 3 and pentry[0] == t:
+                slots.add(pentry[1])
+                if pentry[2] == index:
+                    undo["keymap"].setdefault(partner, pentry)
+            for slot in slots:
+                undo["slots"].setdefault(("mt", slot),
+                                         bytes(mt[slot * 6:slot * 6 + 6]))
+            if t == 0x94:
+                _legacy_capture_travel(session, undo, (index, partner))
+
+
+def _legacy_capture_slots(session, undo, kind, slots, blocks=None):
+    if not slots:
+        return
+    blocks = blocks if blocks is not None else {}
+    if kind not in blocks:
+        blocks[kind] = getattr(session, _backend_mod._ADV_SLOT_GET[kind])()
+    block = blocks[kind]
+    size = _backend_mod._ADV_SLOT_SIZE[kind]
+    for slot in slots:
+        undo["slots"].setdefault((kind, slot),
+                                 bytes(block[slot * size:(slot + 1) * size]))
+
+
+def _legacy_capture_travel(session, undo, indices, travel=None):
+    for index in indices:
+        if not (0 <= index < 128):
+            continue
+        if travel is None:
+            travel = session.get_travel_raw()
+        undo["travel"].setdefault(index,
+                                  bytes(travel[index * 8:index * 8 + 8]))
+
+
+def _legacy_undo_apply(session, undo):
+    for (kind, slot), data in undo["slots"].items():
+        getattr(session, _backend_mod._ADV_SLOT_SET[kind])(slot, data)
+    for index, entry in undo["keymap"].items():
+        session.set_key_entry(undo["layer"], index, entry)
+    for index, data in undo["travel"].items():
+        session.set_travel_entry(index, data)
+    time.sleep(0.2)
+    for (kind, slot), data in undo["slots"].items():
+        size = _backend_mod._ADV_SLOT_SIZE[kind]
+        block = getattr(session, _backend_mod._ADV_SLOT_GET[kind])()
+        if bytes(block[slot * size:(slot + 1) * size]) != data:
+            raise RuntimeError("rollback slot mismatch")
+    if undo["keymap"]:
+        layer_raw = session.get_keymap_raw(undo["layer"])
+        for index, entry in undo["keymap"].items():
+            if bytes(layer_raw[3 * index:3 * index + 3]) != entry:
+                raise RuntimeError("rollback key mismatch")
+    if undo["travel"]:
+        travel_raw = session.get_travel_raw()
+        for index, data in undo["travel"].items():
+            if bytes(travel_raw[index * 8:index * 8 + 8]) != data:
+                raise RuntimeError("rollback travel mismatch")
+
+
+def _legacy_release(session, layer, index, old):
+    if old and old[0] not in (0x10, 0xFF, 0x00):
+        n68._release_advanced(session, layer, index, old)
+
+
+def _legacy_bind_mt(session, layer, index, tap, hold, delay):
+    """Old bindMT body (including the in-session rollback on failure)."""
+    session.start()
+    session.get_info()
+    km = session.get_keymap_raw(layer)
+    old = bytes(km[3 * index:3 * index + 3])
+    undo = _legacy_undo_start(layer)
+    _legacy_capture_old(session, undo, km, {index: old})
+    try:
+        _legacy_release(session, layer, index, old)
+        mt = session.get_mt()
+        free = _backend_mod._free_slots(mt, 6)
+        slot = free[0]
+        _legacy_capture_slots(session, undo, "mt", [slot], {"mt": mt})
+        undo["written"] = True
+        payload = n68.action_bytes(tap) + n68.action_bytes(hold)
+        session.set_mt_slot(slot, payload)
+        entry = bytes([0x92, slot & 0xFF,
+                       max(1, min(100, int(round(delay / 10.0))))])
+        session.set_key_entry(layer, index, entry)
+        time.sleep(0.2)
+        mt2 = session.get_mt()
+        km2 = session.get_keymap_raw(layer)
+        session.stop()
+    except Exception:
+        if undo["written"]:
+            try:
+                _legacy_undo_apply(session, undo)
+                undo["rolled"] = True
+            except Exception:  # noqa: BLE001
+                undo["rolled"] = False
+        raise
+    if (bytes(mt2[slot * 6:slot * 6 + 6]) != payload
+            or bytes(km2[3 * index:3 * index + 3]) != entry):
+        raise RuntimeError("read-back mismatch")
+
+
+def _legacy_bind_dks(session, layer, index, actions, masks, depths):
+    session.start()
+    session.get_info()
+    km = session.get_keymap_raw(layer)
+    old = bytes(km[3 * index:3 * index + 3])
+    dsk = session.get_dsk()
+    undo = _legacy_undo_start(layer)
+    _legacy_capture_old(session, undo, km, {index: old}, {"dsk": dsk})
+    if old and old[0] == 0x90:
+        slot = old[1]
+        block = bytearray(dsk[slot * 24:slot * 24 + 24])
+    else:
+        _legacy_release(session, layer, index, old)
+        free = _backend_mod._free_slots(dsk, 24)
+        slot = free[0]
+        block = bytearray(n68.DKS_TEMPLATE)
+    _legacy_capture_slots(session, undo, "dsk", [slot], {"dsk": dsk})
+    block[0:4] = bytes(depths)
+    for i, act in enumerate(actions):
+        block[4 + 5 * i:7 + 5 * i] = act
+        block[7 + 5 * i] = masks[i] & 0xFF
+        block[8 + 5 * i] = (masks[i] >> 8) & 0xFF
+    undo["written"] = True
+    session.set_dsk_slot(slot, bytes(block))
+    entry = bytes([0x90, slot & 0xFF, 0x00])
+    session.set_key_entry(layer, index, entry)
+    time.sleep(0.2)
+    dsk2 = session.get_dsk()
+    km2 = session.get_keymap_raw(layer)
+    session.stop()
+    if (bytes(dsk2[slot * 24:slot * 24 + 24]) != bytes(block)
+            or bytes(km2[3 * index:3 * index + 3]) != entry):
+        raise RuntimeError("read-back mismatch")
+
+
+def _legacy_bind_tgl(session, layer, index, target):
+    session.start()
+    session.get_info()
+    km = session.get_keymap_raw(layer)
+    old = bytes(km[3 * index:3 * index + 3])
+    undo = _legacy_undo_start(layer)
+    _legacy_capture_old(session, undo, km, {index: old})
+    _legacy_release(session, layer, index, old)
+    tgl = session.get_tgl()
+    free = _backend_mod._free_slots(tgl, 3)
+    slot = free[0]
+    act = n68.action_bytes(target)
+    _legacy_capture_slots(session, undo, "tgl", [slot], {"tgl": tgl})
+    undo["written"] = True
+    session.set_tgl_slot(slot, act)
+    entry = bytes([0x91, slot & 0xFF, 0x00])
+    session.set_key_entry(layer, index, entry)
+    time.sleep(0.2)
+    tgl2 = session.get_tgl()
+    km2 = session.get_keymap_raw(layer)
+    session.stop()
+    if (bytes(tgl2[slot * 3:slot * 3 + 3]) != act
+            or bytes(km2[3 * index:3 * index + 3]) != entry):
+        raise RuntimeError("read-back mismatch")
+
+
+def _legacy_read_advanced(session, layer, index):
+    session.start()
+    session.get_info()
+    layer_raw = session.get_keymap_raw(layer)
+    default_raw = session.get_default_keys_raw(0)
+    travel = n68.parse_travel(session.get_travel_raw())
+    entry_type = layer_raw[3 * index] if 3 * index + 2 < len(layer_raw) else 0xFF
+    dsk = mt = tgl = b""
+    if entry_type == 0x90:
+        dsk = session.get_dsk()
+    elif entry_type == 0x91:
+        tgl = session.get_tgl()
+    elif entry_type == 0x92:
+        mt = session.get_mt()
+    session.stop()
+    layer_entries = n68.decode_keymap(layer_raw)
+    identity = n68.decode_keymap(default_raw)
+    entry = layer_entries[index] if 0 <= index < len(layer_entries) else None
+    return _backend_mod._adv_binding(entry, layer_entries, identity, dsk, mt,
+                                     tgl, travel, index)
+
+
+def _legacy_orphan_report(session):
+    session.start()
+    session.get_info()
+    layers = [session.get_keymap_raw(li) for li in range(4)]
+    mt = session.get_mt()
+    tgl = session.get_tgl()
+    dsk = session.get_dsk()
+    session.stop()
+    return n68.orphan_slots(layers, mt, tgl, dsk)
+
+
+def _legacy_clean_orphans(session):
+    session.start()
+    session.get_info()
+    layers = [session.get_keymap_raw(li) for li in range(4)]
+    mt = session.get_mt()
+    tgl = session.get_tgl()
+    dsk = session.get_dsk()
+    orphans = n68.orphan_slots(layers, mt, tgl, dsk)
+    cleaned = {"mt": len(orphans["mt"]), "tgl": len(orphans["tgl"]),
+               "dsk": len(orphans["dsk"])}
+    for slot in orphans["mt"]:
+        session.set_mt_slot(slot, bytes(6))
+    for slot in orphans["tgl"]:
+        session.set_tgl_slot(slot, bytes(3))
+    for slot in orphans["dsk"]:
+        session.set_dsk_slot(slot, bytes(0x18))
+    if sum(cleaned.values()):
+        time.sleep(0.2)
+    session.get_mt()
+    session.get_tgl()
+    session.get_dsk()
+    session.stop()
+    return cleaned
+
+
+def _legacy_read_macros(session):
+    session.start()
+    session.get_info()
+    area = session.read_chunks(n68.CMD["get_macro"], 0, 0x400)
+    session.stop()
+    macros, _offs, _end = n68.parse_macro_area(area)
+    out = []
+    for i, steps in enumerate(macros):
+        items = []
+        for st in steps:
+            name = n68.key_name(st["key"])
+            items.append({"down": bool(st["down"]), "key": st["key"],
+                          "keyName": name, "token": name,
+                          "delay": st["delay"]})
+        out.append({"number": i + 1, "steps": items})
+    return out
+
+
+def _legacy_bind_macro(session, layer, index, number):
+    session.start()
+    session.get_info()
+    km = session.get_keymap_raw(layer)
+    old = bytes(km[3 * index:3 * index + 3])
+    _legacy_release(session, layer, index, old)
+    entry = bytes([0x70, (number - 1) & 0xFF, 0x00])
+    session.set_key_entry(layer, index, entry)
+    time.sleep(0.2)
+    km2 = session.get_keymap_raw(layer)
+    session.stop()
+    if bytes(km2[3 * index:3 * index + 3]) != entry:
+        raise RuntimeError("read-back mismatch")
+
+
+def _legacy_write_macro(session, number, spec):
+    steps = [] if not (spec or "").strip() else n68.parse_steps_spec(spec)
+    session.start()
+    session.get_info()
+    area = session.read_chunks(n68.CMD["get_macro"], 0, 0x400)
+    session.stop()
+    macros, _offs, _end = n68.parse_macro_area(area)
+    macros[number - 1] = steps
+    new_area = n68.build_macro_area(macros)
+    session.start()
+    session.get_info()
+    addr = 0
+    while addr < len(new_area):
+        part = new_area[addr:addr + 56]
+        session.set_block(n68.CMD["set_macro"], addr, part)
+        addr += len(part)
+    session.stop()
+    time.sleep(0.3)
+    session.start()
+    session.get_info()
+    back_area = session.read_chunks(n68.CMD["get_macro"], 0, 0x400)
+    session.stop()
+    back, _o, _e = n68.parse_macro_area(back_area)
+    norm = lambda st: [(s["down"], s["key"], s["delay"]) for s in st]
+    if norm(back[number - 1]) != norm(steps):
+        raise RuntimeError("macro read-back mismatch")
+
+
+def _legacy_cal_start(session):
+    session.start()
+    func = bytearray(session.get_func())
+    snapshot = bytes(func)
+    func[7] |= 0x08
+    func[9] = 0
+    session.set_func(bytes(func))
+    session.xfer(n68.CMD["cal_start"], timeout=1.0)
+    session.stop()
+    return snapshot
+
+
+def _legacy_cal_finish(session, snapshot):
+    session.start()
+    answered = session.xfer(n68.CMD["cal_end"], timeout=3.0)
+    current = bytearray(session.get_func())
+    target = bytearray(_legacy_cal_restore_target(bytes(current), snapshot))
+    session.set_func(bytes(target))
+    time.sleep(0.3)
+    back = session.get_func()
+    session.stop()
+    return answered, bytes(back[:0x20]) == bytes(target[:0x20])
+
+
+def _legacy_cal_restore_target(current, snapshot):
+    target = bytearray(current)
+    target[7] = (target[7] & ~0x08) | (snapshot[7] & 0x08)
+    target[9] = snapshot[9]
+    return bytes(target)
+
+
+# ---- raw 0xA0 monitor doubles (no HID access) ----
+def _hid_reply(cmd, length=0):
+    payload = bytearray(n68.build_frame(cmd, 0, length, 0, bytes(length)))
+    payload[0] = n68.REPLY
+    payload[3] = sum(payload[4:64]) & 0xFF
+    return b"\x00" + bytes(payload)
+
+
+def _hid_debug_report(action=(0x10, 0x00, 0x04), travel_mm=1.5, cnt=0xFF):
+    payload = bytearray(64)
+    payload[0] = n68.DEBUG_MAGIC
+    payload[1], payload[2], payload[3] = action
+    raw = int(round(float(travel_mm) * 100))
+    payload[6] = (raw >> 8) & 0xFF
+    payload[7] = raw & 0xFF
+    payload[10] = cnt
+    return b"\x00" + bytes(payload)
+
+
+class _FrameRawHid:
+    """Raw HID double: returns queued report frames, records writes."""
+
+    def __init__(self, path="", reports=None):
+        self.path = path
+        self.writes = []
+        self.closed = False
+        self.reports = list(reports or [])
+
+    def write(self, data):
+        self.writes.append(bytes(data))
+
+    def read(self, timeout_ms=800):
+        if not self.reports:
+            return None
+        return self.reports.pop(0)
+
+    def close(self):
+        self.closed = True
+
 
 _cap_all = _device_descriptor.DeviceCapabilities.all_enabled()
 check("HAL capabilities all enabled", _cap_all.to_dict() == {
@@ -1712,9 +2537,8 @@ check("HAL fake adapter subset capabilities",
       and _cap_subset_enum.capabilities == _cap_subset_adapter.capabilities
       and _cap_subset_enum.capabilities.to_dict()["remap"] is True
       and _cap_subset_enum.capabilities.to_dict()["lighting"] is False)
-check("HAL adapter features hook defaults to None",
-      _nano68_adapter.Nano68Adapter().features("any-path") is None
-      and _fake_adapter.FakeAdapter(_cap_subset_descs).features("any-path") is None)
+# Phase 0 asserted features() returns None; Phase 1 attaches the NANO68
+# provider facade (checked in the provider-contract block below).
 
 class _OnlyRemapProvider(_features.FeatureProvider):
     key = "only-remap"
@@ -1724,6 +2548,231 @@ class _OnlyRemapProvider(_features.FeatureProvider):
 class _LightingProvider(_features.LightingFeature):
     pass
 
+# ---- Phase 1: NANO68 providers attached to both adapters ----
+_nano_adapter_features = _nano68_adapter.Nano68Adapter().features("any-path")
+_fake_adapter_features = _fake_adapter.FakeAdapter(_cap_subset_descs).features("any-path")
+_ALL_PROVIDER_KEYS = {"state", "lighting", "performance", "remap",
+                     "travel", "advanced", "macros", "calibration", "backup"}
+check("HAL adapter features hook returns NANO68 facade",
+      isinstance(_nano_adapter_features, _features.DeviceFeatures)
+      and isinstance(_fake_adapter_features, _features.DeviceFeatures)
+      and set(_nano_adapter_features.providers) == _ALL_PROVIDER_KEYS
+      and set(_fake_adapter_features.providers) == _ALL_PROVIDER_KEYS)
+check("HAL NANO68 providers implement the domain contracts",
+      isinstance(_nano_adapter_features.provider("state"), _features.StateFeature)
+      and isinstance(_nano_adapter_features.provider("lighting"),
+                     _features.LightingFeature)
+      and isinstance(_nano_adapter_features.provider("performance"),
+                     _features.PerformanceFeature)
+      and isinstance(_nano_adapter_features.provider("remap"),
+                     _features.RemapFeature)
+      and isinstance(_nano_adapter_features.provider("travel"),
+                     _features.TravelFeature)
+      and isinstance(_nano_adapter_features.provider("advanced"),
+                     _features.AdvancedFeature)
+      and isinstance(_nano_adapter_features.provider("macros"),
+                     _features.MacroFeature)
+      and isinstance(_nano_adapter_features.provider("calibration"),
+                     _features.CalibrationFeature)
+      and isinstance(_nano_adapter_features.provider("backup"),
+                     _features.BackupFeature))
+_nano_provider_caps = _nano_adapter_features.capabilities()
+check("HAL NANO68 providers declare capabilities",
+      all(_nano_provider_caps.get(key) is True for key in (
+          "remap", "remap.multi", "lighting", "lighting.perkey",
+          "lighting.side", "lighting.custom_mode",
+          "travel", "travel.bulk", "travel.shaft", "travel.trigger",
+          "travel.deadzone", "performance", "performance.bottom_optimize",
+          "advanced", "advanced.mt", "advanced.dks", "advanced.tgl",
+          "advanced.pair", "macros", "macros.bind", "macros.record",
+          "calibration", "calibration.live_monitor", "calibration.begin",
+          "calibration.save", "backup", "restore", "factory_reset")))
+check("HAL NANO68 providers are stateless plain objects",
+      all(not vars(provider)
+          for provider in _nano_adapter_features.providers.values())
+      and not any("QObject" in [cls.__name__ for cls in type(provider).__mro__]
+                  for provider in _nano_adapter_features.providers.values()))
+check("HAL NANO68 features facade carries the adapter session/HID factories",
+      callable(_nano_adapter_features.session_factory)
+      and callable(_nano_adapter_features.raw_hid_factory)
+      and callable(_fake_adapter_features.session_factory)
+      and callable(_fake_adapter_features.raw_hid_factory))
+check("HAL NANO68 default features fallback",
+      set(_nano68_features.default_features().providers) == _ALL_PROVIDER_KEYS
+      and _nano68_features.default_features()
+          is _nano68_features.default_features())
+_injected_features = _features.DeviceFeatures([_OnlyRemapProvider()])
+check("HAL fake adapter injected features respected",
+      _fake_adapter.FakeAdapter(_cap_subset_descs,
+                                features_obj=_injected_features).features("p")
+          is _injected_features)
+_facade_path = _cap_subset_descs[0].path
+_fake_features_for_session = _fake_adapter.FakeAdapter(_cap_subset_descs)
+with _fake_features_for_session.features(_facade_path).session(_facade_path) as _facade_session:
+    _facade_session_ok = (_facade_session.path == _facade_path
+                          and _facade_session.closed is False)
+check("HAL NANO68 features session opens through adapter.open",
+      _facade_session_ok and _facade_session.closed is True)
+
+# ---- Phase 1: provider-level protocol contracts (recording fake session) ----
+class _ProviderSession:
+    """Minimal started-session double for provider read tests."""
+
+    def __init__(self, path):
+        self.path = path
+        self.calls = []
+        self.hid = _GoldenHid(path)
+        self.device_uid = "serial:PROVIDER"
+        self.device_serial = "PROVIDER"
+
+    def get_info(self):
+        self.calls.append(("get_info",))
+        return {"version": "1.2", "build": "provider"}
+
+    def get_func(self):
+        self.calls.append(("get_func",))
+        func = bytearray(0x38)
+        func[8] = 3
+        func[9] = 60
+        func[10] = 2
+        func[12] = 1
+        func[14:17] = bytes([1, 2, 3])
+        func[0x18] = 0
+        func[0x19] = 40
+        func[0x1A] = 3
+        func[0x1B] = 0
+        func[0x1D:0x20] = bytes([4, 5, 6])
+        return bytes(func)
+
+    def get_travel_raw(self, config_index=0):
+        self.calls.append(("get_travel_raw", int(config_index)))
+        raw = bytearray(0x400)
+        raw[0:8] = n68.patch_entry(bytes(8), actuation=1.2, press_rt=0.3,
+                                   release_rt=0.3)
+        raw[0] = (raw[0] & 0xE0) | 2
+        return bytes(raw)
+
+    def get_keymap_raw(self, layer=0):
+        self.calls.append(("get_keymap_raw", int(layer)))
+        km = bytearray(0x180)
+        for i in range(3):
+            km[3 * i:3 * i + 3] = bytes([0x10, 0x00, 0x04 + i])
+        return bytes(km)
+
+    def get_default_keys_raw(self, layer=0, config_index=0):
+        self.calls.append(("get_default_keys_raw", int(layer)))
+        km = bytearray(0x180)
+        for i in range(3):
+            km[3 * i:3 * i + 3] = bytes([0x10, 0x00, 0x04 + i])
+        return bytes(km)
+
+    def get_dsk(self):
+        self.calls.append(("get_dsk",))
+        return bytes(0x300)
+
+    def get_mt(self):
+        self.calls.append(("get_mt",))
+        return bytes(0xC0)
+
+    def get_tgl(self):
+        self.calls.append(("get_tgl",))
+        return bytes(0x60)
+
+    def get_perkey_light(self):
+        self.calls.append(("get_perkey_light",))
+        return bytes(0x180)
+
+    def xfer(self, cmd, key=0, length=0, addr=0, payload=b"", timeout=1.0):
+        self.calls.append(("xfer", int(cmd), int(key), int(length), int(addr)))
+        return {"data": bytes(0x38)}
+
+    def read_chunks(self, cmd, addr, total, chunk=None):
+        self.calls.append(("read_chunks", int(cmd), int(addr), int(total)))
+        return bytes(int(total))
+
+
+_provider_path = r"\\?\hid#vid_373b&pid_1064&mi_01#provider-test"
+_provider_session = _ProviderSession(_provider_path)
+_provider_context = _nano68_features.StateContext(
+    path=_provider_path, target_path=_provider_path,
+    uid="serial:EFFECTIVE", adapter_id="nano68", model="NANO68",
+    capabilities={"remap": True, "lighting.perkey": True})
+_provider_snapshot = _nano68_features.Nano68StateProvider().read_state(
+    _provider_session, _provider_context)
+_provider_info = _provider_snapshot.get("info") or {}
+check("HAL NANO68 state provider snapshot shape",
+      set(_provider_snapshot) == {"info", "device", "cal_keymap", "config_fp"}
+      and _provider_info.get("ok") is True
+      and _provider_info.get("version") == "1.2"
+      and _provider_info.get("mode") == 3
+      and _provider_info.get("modeName") == _nano68_features.catalogs.mode_name(3)
+      and _provider_info.get("boardW") == _nano68_features.catalogs.board_width()
+      and _provider_info.get("boardH") == _nano68_features.catalogs.board_height()
+      and isinstance(_provider_info.get("layout"), list)
+      and _provider_info.get("schema", {}).get("canonical")
+          == _features.CANONICAL_STATE_SCHEMA
+      and _provider_info.get("capabilities")
+          == {"remap": True, "lighting.perkey": True}
+      and _provider_info.get("identity", {}).get("uid") == "serial:EFFECTIVE"
+      and _provider_info.get("identity", {}).get("adapter") == "nano68"
+      and bool(_provider_snapshot.get("config_fp")))
+check("HAL NANO68 state provider read order + device identity",
+      [call[0] for call in _provider_session.calls]
+          == ["get_info", "get_func", "get_travel_raw",
+              "get_keymap_raw", "get_keymap_raw", "get_keymap_raw",
+              "get_keymap_raw", "get_default_keys_raw", "get_dsk", "get_mt",
+              "get_tgl", "get_perkey_light", "xfer", "read_chunks"]
+      and (_provider_snapshot.get("device") or {}).get("path") == _provider_path
+      and (_provider_snapshot.get("device") or {}).get("adapter") == "nano68"
+      and (_provider_snapshot.get("device") or {}).get("serial") == "PROVIDER")
+check("HAL NANO68 state provider travel projection",
+      bool(_provider_info.get("keys"))
+      and _provider_info["keys"][0]["index"] == 0
+      and _provider_info["keys"][0]["shaft"] == 2
+      and abs(_provider_info["keys"][0]["act"] - 1.2) < 0.011
+      and _provider_info["keys"][0]["shaftName"]
+          == _nano68_features.catalogs.SHAFT_INFO[2][0])
+_lighting_provider = _nano68_features.Nano68LightingProvider()
+_built_func = _lighting_provider.build_light_func(bytes(0x38), {
+    "mode": 1, "brightness": 55, "speed": 3, "color": [10, 20, 30],
+    "full_color": False, "side_mode": 1, "side_brightness": 44,
+    "side_speed": 2, "side_color": [40, 50, 60], "side_full_color": False})
+_kept_full = bytearray(0x38)
+_kept_full[12] = 1
+_cleared_func = _lighting_provider.build_light_func(bytes(_kept_full), {
+    "mode": 3, "full_color": False})
+check("HAL NANO68 lighting provider func bytes",
+      _built_func[8] == 1 and _built_func[9] == 55 and _built_func[10] == 3
+      and _built_func[12] == 1  # mode 1 forces full color
+      and _built_func[14:17] == bytes([10, 20, 30])
+      and _built_func[0x18] == 1 and _built_func[0x19] == 44
+      and _built_func[0x1A] == 2
+      and _built_func[0x1B] == 1  # side mode 1 forces full color
+      and _built_func[0x1D:0x20] == bytes([40, 50, 60])
+      and _cleared_func[12] == 0)
+_performance_provider = _nano68_features.Nano68PerformanceProvider()
+_perf_seed = bytearray(0x38)
+_perf_seed[4] = 0xF1
+_perf_seed[7] = 0x03
+_perf_func = _performance_provider.build_performance_func(bytes(_perf_seed), 2, 1)
+check("HAL NANO68 performance provider func bytes",
+      (_perf_func[4] & 0x0F) == 2 and (_perf_func[4] & 0xF0) == 0xF0
+      and ((_perf_func[7] >> 5) & 7) == 1 and (_perf_func[7] & 0x1F) == 3)
+_remap_provider = _nano68_features.Nano68RemapProvider()
+check("HAL NANO68 remap provider token parity",
+      _remap_provider.build_entry("PGDOWN")
+          == _nano68_features.catalogs.entry_token("PGDOWN")
+      and _remap_provider.build_entry("NONE") == b"\xff\x00\x00"
+      and _remap_provider.build_entry("media:vol_up")
+          == _nano68_features.catalogs.entry_token("media:vol_up"))
+_travel_provider = _nano68_features.Nano68TravelProvider()
+_no_index_error = False
+try:
+    _travel_provider.apply_actuation_all(_provider_session, 1.0)
+except ValueError:
+    _no_index_error = True
+check("HAL NANO68 travel bulk requires backend layout indexes",
+      _no_index_error)
 
 _features_all = _features.DeviceFeatures(
     [_features.RemapFeature(), _OnlyRemapProvider(), _LightingProvider()])
@@ -3253,6 +4302,877 @@ else:
                 _close_backend(_cap_full_backend)
                 _device_registry.set_adapters(None)
 
+            # ---- Phase 1 golden: provider path == pre-migration protocol ----
+            class _CorruptFuncSession(_GoldenSession):
+                """Session double whose func read-back never matches the write."""
+
+                def get_func(self):
+                    data = bytearray(super().get_func())
+                    data[9] = (data[9] + 1) & 0xFF
+                    return bytes(data)
+
+            def _golden_harness(suffix, mutate=None, session_cls=None):
+                """Two identical seed devices: one legacy, one provider-backed."""
+                path = r"\\?\hid#vid_373b&pid_1064&mi_01#phase1-" + suffix
+                legacy_device = _GoldenDeviceState()
+                provider_device = _GoldenDeviceState()
+                if mutate is not None:
+                    mutate(legacy_device)
+                    mutate(provider_device)
+                legacy_session = _GoldenSession(legacy_device, path)
+                factory_cls = session_cls or _GoldenSession
+
+                def factory(_path, descriptor=None, _device=provider_device):
+                    return factory_cls(_device, _path)
+
+                descriptor = _device_descriptor.DeviceDescriptor(
+                    id=path, path=path,
+                    uid=_fake_adapter.fake_uid(path, "SER-PHASE1"),
+                    serial="SER-PHASE1",
+                    adapter_id=_fake_adapter.FAKE_ADAPTER_ID,
+                    model=_fake_adapter.FAKE_MODEL,
+                    product=_fake_adapter.FAKE_PRODUCT,
+                    capabilities=_device_descriptor.NANO68_CAPABILITIES)
+                adapter = _fake_adapter.FakeAdapter([descriptor],
+                                                    session_factory=factory)
+                backend = _make_backend(adapter)
+                backend.refreshDevices()
+                backend.selectDevice(path)
+                backend._sleep_pumping = lambda seconds: None
+                adapter.opened.clear()
+                return {"path": path, "legacy": legacy_session,
+                        "legacy_device": legacy_device,
+                        "device": provider_device, "adapter": adapter,
+                        "backend": backend}
+
+            def _golden_write_calls(harness):
+                sessions = [session for session in harness["adapter"].opened
+                            if getattr(session, "calls", None)
+                            and session.calls[0][0] == "start"]
+                return sessions[0].calls if sessions else []
+
+            def _golden_check(name, harness):
+                check(name,
+                      _golden_write_calls(harness) == harness["legacy"].calls
+                      and harness["device"].blocks == harness["legacy_device"].blocks)
+
+            def _golden_close(harness):
+                _close_backend(harness["backend"])
+                _device_registry.set_adapters(None)
+
+            # lighting: func block bytes, per-key protocol, custom mode
+            _h = _golden_harness("light")
+            try:
+                with _provider_no_sleep():
+                    _g_light = _h["backend"].applyLight(
+                        4, 37, 3, 10, 20, 30, False, 2, 44, 1, 40, 50, 60, True)
+                _legacy_apply_light(_h["legacy"], 4, 37, 3, 10, 20, 30, False,
+                                    2, 44, 1, 40, 50, 60, True)
+                _golden_check("golden applyLight bytes/commands equal old path", _h)
+                check("golden applyLight reply ok", _g_light.get("ok") is True)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("light-forced")
+            try:
+                with _provider_no_sleep():
+                    _g_light = _h["backend"].applyLight(
+                        1, 60, 2, 7, 8, 9, False, 1, 60, 2, 1, 2, 3, False)
+                _legacy_apply_light(_h["legacy"], 1, 60, 2, 7, 8, 9, False,
+                                    1, 60, 2, 1, 2, 3, False)
+                _golden_check("golden applyLight forced full-color mode", _h)
+                check("golden applyLight forced reply ok", _g_light.get("ok") is True)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("light-readback", session_cls=_CorruptFuncSession)
+            try:
+                with _provider_no_sleep():
+                    _g_bad = _h["backend"].applyLight(
+                        4, 37, 3, 10, 20, 30, False, 2, 44, 1, 40, 50, 60, True)
+                check("golden applyLight read-back mismatch still refused",
+                      _g_bad.get("ok") is False and bool(_g_bad.get("message")))
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("perkey")
+            try:
+                with _provider_no_sleep():
+                    _g_perkey = _h["backend"].setPerkey(5, 1, 2, 3)
+                _legacy_perkey_one(_h["legacy"], 5, 1, 2, 3)
+                _golden_check("golden setPerkey command/bytes equal old path", _h)
+                check("golden setPerkey reply ok", _g_perkey.get("ok") is True)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("fill")
+            try:
+                with _provider_no_sleep():
+                    _g_fill = _h["backend"].fillPerkey(9, 8, 7)
+                _fill_targets = [item["idx"] for item
+                                 in (_h["backend"].current().get("layout") or [])
+                                 if item.get("idx", -1) >= 0]
+                _legacy_perkey_many(_h["legacy"], _fill_targets, 9, 8, 7)
+                _golden_check("golden fillPerkey command/bytes equal old path", _h)
+                check("golden fillPerkey targets from layout",
+                      _g_fill.get("ok") is True
+                      and len(_fill_targets) > 20)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("perkey-many")
+            try:
+                with _provider_no_sleep():
+                    _g_many = _h["backend"].setPerkeyMany([0, 2], 4, 5, 6)
+                _legacy_perkey_many(_h["legacy"], [0, 2], 4, 5, 6)
+                _golden_check("golden setPerkeyMany command/bytes equal old path", _h)
+                check("golden setPerkeyMany reply ok", _g_many.get("ok") is True)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("custom-mode")
+            try:
+                with _provider_no_sleep():
+                    _g_custom = _h["backend"].setCustomLightMode()
+                _legacy_custom_mode(_h["legacy"])
+                _golden_check("golden setCustomLightMode command/bytes equal", _h)
+                check("golden setCustomLightMode reply ok",
+                      _g_custom.get("ok") is True)
+            finally:
+                _golden_close(_h)
+
+            # remap: keymap entries, multi-key, factory reset, advanced release
+            _h = _golden_harness("setkey")
+            try:
+                with _provider_no_sleep():
+                    _g_key = _h["backend"].setKey(0, 3, "Z", False)
+                _legacy_set_key(_h["legacy"], 0, 3, n68.action_bytes("Z"))
+                _golden_check("golden setKey command/bytes equal old path", _h)
+                check("golden setKey reply ok", _g_key.get("ok") is True)
+            finally:
+                _golden_close(_h)
+
+            def _seed_mt_entry(device):
+                km = bytearray(device.keymap(0))
+                km[3 * 5:3 * 5 + 3] = bytes([0x92, 0, 0])
+                device.set_keymap(0, km)
+
+            _h = _golden_harness("setkey-adv", mutate=_seed_mt_entry)
+            try:
+                with _provider_no_sleep():
+                    _g_key = _h["backend"].setKey(0, 5, "Q", False)
+                _legacy_set_key(_h["legacy"], 0, 5, n68.action_bytes("Q"))
+                _golden_check("golden setKey releases advanced slot identically", _h)
+                check("golden setKey advanced reply ok", _g_key.get("ok") is True)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("setkeys")
+            try:
+                with _provider_no_sleep():
+                    _g_keys = _h["backend"].setKeyMany(0, [0, 2, 4], "BSPACE")
+                _legacy_set_keys(_h["legacy"], 0, [0, 2, 4],
+                                 n68.action_bytes("BSPACE"))
+                _golden_check("golden setKeyMany command/bytes equal old path", _h)
+                check("golden setKeyMany reply ok", _g_keys.get("ok") is True)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("resetkey")
+            try:
+                with _provider_no_sleep():
+                    _g_reset = _h["backend"].resetKey(0, 3)
+                _reset_entry = _legacy_reset_key(_h["legacy"], 0, 3)
+                _golden_check("golden resetKey command/bytes equal old path", _h)
+                check("golden resetKey reply ok",
+                      _g_reset.get("ok") is True and _reset_entry is not None)
+            finally:
+                _golden_close(_h)
+
+            def _seed_no_default(device):
+                defaults = bytearray(device.defaults(0))
+                defaults[3 * 2:3 * 2 + 3] = bytes([0xFF, 0x00, 0x00])
+                device.blocks["defaults"][0] = bytes(defaults)
+
+            _h = _golden_harness("resetkey-missing", mutate=_seed_no_default)
+            try:
+                with _provider_no_sleep():
+                    _g_missing = _h["backend"].resetKey(0, 2)
+                _legacy_reset_key(_h["legacy"], 0, 2)
+                _golden_check("golden resetKey without default refuses identically", _h)
+                check("golden resetKey without default ok=false",
+                      _g_missing.get("ok") is False
+                      and bool(_g_missing.get("message")))
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("resetkeys")
+            try:
+                with _provider_no_sleep():
+                    _g_reset_many = _h["backend"].resetKeysMany(0, [1, 4])
+                _legacy_reset_keys(_h["legacy"], 0, [1, 4])
+                _golden_check("golden resetKeysMany command/bytes equal", _h)
+                check("golden resetKeysMany reply ok",
+                      _g_reset_many.get("ok") is True)
+            finally:
+                _golden_close(_h)
+
+            # travel: single entry, whole-block write, shaft and bulk variants
+            _travel_params = {"actuation": 2.1, "press_rt": 0.35,
+                              "release_rt": 0.4, "press_deadzone": 0.15,
+                              "release_deadzone": 0.2, "trigger_type": 2}
+            _h = _golden_harness("travel")
+            try:
+                with _provider_no_sleep():
+                    _g_travel = _h["backend"].applyKey(4, 2.1, 0.35, 0.4,
+                                                       0.15, 0.2, 2)
+                _legacy_travel_one(_h["legacy"], 4, _travel_params)
+                _golden_check("golden applyKey travel bytes equal old path", _h)
+                check("golden applyKey reply ok", _g_travel.get("ok") is True)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("travel-many")
+            try:
+                with _provider_no_sleep():
+                    _g_travel_many = _h["backend"].applyKeyMany(
+                        [0, 2, 4], 1.4, 0.3, 0.35, 0.1, 0.1, 1)
+                _legacy_travel_bulk(_h["legacy"], [0, 2, 4],
+                                    lambda old, idx: n68.patch_entry(
+                                        old, actuation=1.4, press_rt=0.3,
+                                        release_rt=0.35, press_deadzone=0.1,
+                                        release_deadzone=0.1, trigger_type=1))
+                _golden_check("golden applyKeyMany chunk writes equal old path", _h)
+                check("golden applyKeyMany reply ok",
+                      _g_travel_many.get("ok") is True)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("travel-all")
+            try:
+                with _provider_no_sleep():
+                    _g_act_all = _h["backend"].applyActuationAll(1.7)
+                _all_targets = sorted({item["idx"] for item
+                                       in (_h["backend"].current().get("layout") or [])
+                                       if item.get("idx", -1) >= 0})
+                _legacy_travel_bulk(_h["legacy"], _all_targets,
+                                    lambda old, idx: n68.patch_entry(
+                                        old, actuation=1.7))
+                _golden_check("golden applyActuationAll bytes equal old path", _h)
+                check("golden applyActuationAll reply ok",
+                      _g_act_all.get("ok") is True)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("travel-rt-all")
+            try:
+                with _provider_no_sleep():
+                    _g_rt_all = _h["backend"].applyRtAll(2, 0.4, 0.5)
+                _all_targets = sorted({item["idx"] for item
+                                       in (_h["backend"].current().get("layout") or [])
+                                       if item.get("idx", -1) >= 0})
+                _legacy_travel_bulk(_h["legacy"], _all_targets,
+                                    lambda old, idx: n68.patch_entry(
+                                        old, trigger_type=2, press_rt=0.4,
+                                        release_rt=0.5))
+                _golden_check("golden applyRtAll bytes equal old path", _h)
+                check("golden applyRtAll reply ok", _g_rt_all.get("ok") is True)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("travel-deadzone-all")
+            try:
+                with _provider_no_sleep():
+                    _g_dz_all = _h["backend"].applyDeadzoneAll(0.2, 0.25)
+                _all_targets = sorted({item["idx"] for item
+                                       in (_h["backend"].current().get("layout") or [])
+                                       if item.get("idx", -1) >= 0})
+                _legacy_travel_bulk(_h["legacy"], _all_targets,
+                                    lambda old, idx: n68.patch_entry(
+                                        old, press_deadzone=0.2,
+                                        release_deadzone=0.25))
+                _golden_check("golden applyDeadzoneAll bytes equal old path", _h)
+                check("golden applyDeadzoneAll reply ok",
+                      _g_dz_all.get("ok") is True)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("shaft")
+            try:
+                with _provider_no_sleep():
+                    _g_shaft = _h["backend"].applyShaft(3, 7)
+                _legacy_shaft_one(_h["legacy"], 3, 7)
+                _golden_check("golden applyShaft bytes equal old path", _h)
+                check("golden applyShaft reply ok", _g_shaft.get("ok") is True)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("shaft-many")
+            try:
+                with _provider_no_sleep():
+                    _g_shaft_many = _h["backend"].applyShaftMany([1, 4], 9)
+                _legacy_travel_bulk(_h["legacy"], [1, 4],
+                                    lambda old, idx: bytes([(
+                                        old[0] & 0xE0) | (9 & 0x1F)]) + old[1:])
+                _golden_check("golden applyShaftMany bytes equal old path", _h)
+                check("golden applyShaftMany reply ok",
+                      _g_shaft_many.get("ok") is True)
+            finally:
+                _golden_close(_h)
+
+            # performance: func bytes + read-back protocol + bottom optimize
+            _h = _golden_harness("perf")
+            try:
+                with _provider_no_sleep():
+                    _g_perf = _h["backend"]._apply_perf_work(
+                        2, 1, lambda text: None)
+                _legacy_perf_write(_h["legacy"], 2, 1)
+                _perf_sessions = [session for session in _h["adapter"].opened
+                                  if session.calls]
+                check("golden applyPerf func bytes/commands equal old path",
+                      _golden_write_calls(_h) == _h["legacy"].calls
+                      and _h["device"].blocks["func"]
+                          == _h["legacy_device"].blocks["func"]
+                      and _g_perf.get("ok") is True)
+                check("golden applyPerf read-back uses provider read",
+                      len(_perf_sessions) >= 2
+                      and _perf_sessions[1].calls[:2]
+                          == [("start",), ("get_func",)])
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("bottom-optimize")
+            try:
+                with _provider_no_sleep():
+                    _g_bottom = _h["backend"].setBottomOptimize(False)
+                _legacy_bottom_optimize(_h["legacy"], False)
+                _golden_check("golden setBottomOptimize bytes equal old path", _h)
+                check("golden setBottomOptimize reply ok",
+                      _g_bottom.get("ok") is True)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("bottom-optimize-on")
+            try:
+                with _provider_no_sleep():
+                    _g_bottom = _h["backend"].setBottomOptimize(True)
+                _legacy_bottom_optimize(_h["legacy"], True)
+                _golden_check("golden setBottomOptimize enable equal old path", _h)
+                check("golden setBottomOptimize enable reply ok",
+                      _g_bottom.get("ok") is True)
+            finally:
+                _golden_close(_h)
+
+            # ---- Phase 2 golden: advanced transactions == pre-migration bytes ----
+            def _golden_all_calls(harness):
+                """All protocol calls of every session opened after setup, in order."""
+                calls = []
+                for session in harness["adapter"].opened:
+                    if getattr(session, "calls", None) and session.calls[0][0] == "start":
+                        calls.extend(session.calls)
+                return calls
+
+            _h = _golden_harness("phase2-bind-mt")
+            try:
+                with _provider_no_sleep():
+                    _g = _h["backend"].bindMT(0, 7, "A", "LSHIFT", 50)
+                _legacy_bind_mt(_h["legacy"], 0, 7, "A", "LSHIFT", 50)
+                _golden_check("golden bindMT bytes/commands equal old path", _h)
+                check("golden bindMT reply ok", _g.get("ok") is True)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("phase2-bind-dks")
+            try:
+                _dks_actions = [n68.action_bytes("A"), n68.action_bytes("B"),
+                                n68.action_bytes("C"), bytes([0x10, 0x00, 0x00])]
+                _dks_masks = [0x001, 0x002, 0x004, 0]
+                _dks_depths = [_backend_mod._depth_raw(x)
+                               for x in (0.5, 1.0, 1.5, 2.0)]
+                with _provider_no_sleep():
+                    _g = _h["backend"].bindDKS(0, 8, "A", "B", "C", "NONE",
+                                               0.5, 1.0, 1.5, 2.0,
+                                               0x001, 0x002, 0x004, 0)
+                _legacy_bind_dks(_h["legacy"], 0, 8, _dks_actions, _dks_masks,
+                                 _dks_depths)
+                _golden_check("golden bindDKS bytes/commands equal old path", _h)
+                check("golden bindDKS reply ok", _g.get("ok") is True)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("phase2-bind-tgl")
+            try:
+                with _provider_no_sleep():
+                    _g = _h["backend"].bindTGL(0, 9, "F5")
+                _legacy_bind_tgl(_h["legacy"], 0, 9, "F5")
+                _golden_check("golden bindTGL bytes/commands equal old path", _h)
+                check("golden bindTGL reply ok", _g.get("ok") is True)
+            finally:
+                _golden_close(_h)
+
+            # advanced write failure -> in-session rollback replay
+            class _FailOnceKeySession(_GoldenSession):
+                """set_key_entry fails once for the advanced entry (0x92)."""
+
+                def __init__(self, device, path):
+                    super().__init__(device, path)
+                    self._failed = False
+
+                def set_key_entry(self, layer, index, entry):
+                    entry = bytes(entry)
+                    if (not self._failed and len(entry) == 3
+                            and entry[0] == 0x92):
+                        self._failed = True
+                        raise OSError("simulated advanced write failure")
+                    return super().set_key_entry(layer, index, entry)
+
+            _h = _golden_harness("phase2-bind-mt-rollback",
+                                 session_cls=_FailOnceKeySession)
+            try:
+                _legacy_failed = {"done": False}
+                _legacy_orig = _h["legacy"].set_key_entry
+
+                def _legacy_flaky(layer, index, entry):
+                    entry = bytes(entry)
+                    if (not _legacy_failed["done"] and len(entry) == 3
+                            and entry[0] == 0x92):
+                        _legacy_failed["done"] = True
+                        raise OSError("simulated advanced write failure")
+                    return _legacy_orig(layer, index, entry)
+
+                _h["legacy"].set_key_entry = _legacy_flaky
+                with _provider_no_sleep():
+                    _g = _h["backend"].bindMT(0, 7, "A", "B", 50)
+                try:
+                    _legacy_bind_mt(_h["legacy"], 0, 7, "A", "B", 50)
+                except OSError:
+                    pass
+                _h["legacy"].set_key_entry = _legacy_orig
+                _golden_check("golden bindMT failure rollback replays old bytes",
+                              _h)
+                check("golden bindMT failure reports verified rollback",
+                      _g.get("ok") is False
+                      and "已回滚" in str(_g.get("message") or ""))
+            finally:
+                _golden_close(_h)
+
+            # advanced read/orphan protocol
+            def _seed_orphans(device):
+                mt = bytearray(device.block("mt"))
+                mt[5 * 6:6 * 6] = b"\x11" * 6
+                device.write("mt", mt)
+                tgl = bytearray(device.block("tgl"))
+                tgl[9 * 3:10 * 3] = b"\x22" * 3
+                device.write("tgl", tgl)
+                dsk = bytearray(device.block("dsk"))
+                dsk[2 * 24:3 * 24] = b"\x33" * 24
+                device.write("dsk", dsk)
+
+            _h = _golden_harness("phase2-read-advanced", mutate=_seed_orphans)
+            try:
+                _g_read = _h["backend"].readAdvancedKey(0, 2)
+                _legacy_binding = _legacy_read_advanced(_h["legacy"], 0, 2)
+                _golden_check("golden readAdvancedKey bytes equal old path", _h)
+                check("golden readAdvancedKey binding equal old path",
+                      _g_read.get("ok") is True
+                      and _g_read.get("binding") == _legacy_binding)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("phase2-orphans", mutate=_seed_orphans)
+            try:
+                _g_orphans = _h["backend"].orphanReport()
+                _legacy_orphans = _legacy_orphan_report(_h["legacy"])
+                _golden_check("golden orphanReport bytes equal old path", _h)
+                check("golden orphanReport slots equal old path",
+                      _g_orphans.get("ok") is True
+                      and {k: _g_orphans.get(k) for k in ("mt", "tgl", "dsk")}
+                          == _legacy_orphans)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("phase2-clean-orphans", mutate=_seed_orphans)
+            try:
+                with _provider_no_sleep():
+                    _g_clean = _h["backend"].cleanOrphanSlots()
+                _legacy_cleaned = _legacy_clean_orphans(_h["legacy"])
+                _golden_check("golden cleanOrphanSlots bytes equal old path", _h)
+                check("golden cleanOrphanSlots reply equal old path",
+                      _g_clean.get("ok") is True
+                      and _g_clean.get("cleaned") == _legacy_cleaned)
+            finally:
+                _golden_close(_h)
+
+            # ---- Phase 2 golden: macro area protocol ----
+            def _seed_macro(device):
+                steps = [{"down": True, "key": 0x04, "delay": 0},
+                         {"down": False, "key": 0x04, "delay": 10}]
+                macros = [[], steps] + [[] for _ in range(8)]
+                device.write("macro", n68.build_macro_area(macros))
+
+            _h = _golden_harness("phase2-read-macros", mutate=_seed_macro)
+            try:
+                _g_read = _h["backend"].readMacros()
+                _legacy_macros = _legacy_read_macros(_h["legacy"])
+                _golden_check("golden readMacros bytes equal old path", _h)
+                check("golden readMacros projection equal old path",
+                      _g_read == _legacy_macros)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("phase2-write-macro")
+            try:
+                _legacy_write_macro(_h["legacy"], 1, "down:A:0,up:A:10")
+                _g_write = _h["backend"].writeMacro(1, "down:A:0,up:A:10")
+                check("golden writeMacro bytes/commands equal old path",
+                      _golden_all_calls(_h) == _h["legacy"].calls
+                      and _h["device"].blocks["macro"]
+                          == _h["legacy_device"].blocks["macro"])
+                check("golden writeMacro reply ok", _g_write.get("ok") is True)
+            finally:
+                _golden_close(_h)
+            _h = _golden_harness("phase2-bind-macro")
+            try:
+                with _provider_no_sleep():
+                    _g_bind = _h["backend"].bindMacro(0, 11, 3)
+                _legacy_bind_macro(_h["legacy"], 0, 11, 3)
+                _golden_check("golden bindMacro bytes equal old path", _h)
+                check("golden bindMacro reply ok", _g_bind.get("ok") is True)
+            finally:
+                _golden_close(_h)
+
+            # ---- Phase 2 golden: calibration start/finish byte flow ----
+            _cal_tmp = tempfile.mkdtemp(prefix="librelions-cal-")
+            _cal_cwd = os.getcwd()
+            _h = _golden_harness("phase2-cal-start")
+            try:
+                os.chdir(_cal_tmp)
+                _g_cal = _h["backend"].calStart()
+                _legacy_cal_start(_h["legacy"])
+                _golden_check("golden calStart bytes equal old path", _h)
+                check("golden calStart reply ok", _g_cal.get("ok") is True)
+            finally:
+                os.chdir(_cal_cwd)
+                _h["backend"]._cal_snapshot = None
+                _h["backend"]._cal_snapshot_path = None
+                _golden_close(_h)
+                _shutil.rmtree(_cal_tmp, ignore_errors=True)
+            _h = _golden_harness("phase2-cal-finish")
+            try:
+                _cal_seed = _h["device"].block("func")
+                _h["backend"]._cal_snapshot = _cal_seed
+                _g_finish = _h["backend"].calFinish()
+                _legacy_answered, _legacy_verified = _legacy_cal_finish(
+                    _h["legacy"], _cal_seed)
+                _golden_check("golden calFinish bytes equal old path", _h)
+                check("golden calFinish reply equal old path",
+                      _g_finish.get("ok") is _legacy_verified
+                      and _g_finish.get("answered") is bool(_legacy_answered))
+            finally:
+                _h["backend"]._cal_snapshot = None
+                _golden_close(_h)
+
+            # ---- Phase 2: provider-level advanced/macro/calibration contracts --
+            _adv_provider = _nano68_features.Nano68AdvancedProvider()
+            _pair_device = _GoldenDeviceState()
+            _pair_session = _GoldenSession(_pair_device, _provider_path)
+            _pair_res = _adv_provider.write_pair(_pair_session, 0, 4, 5,
+                                                 "rs", "last")
+            _pair_data = _pair_res.data or {}
+            _pair_km = _pair_device.keymap(0)
+            check("provider write_pair slots/keymap bytes",
+                  _pair_res.ok is True
+                  and _pair_device.block("mt")[:12]
+                      == (bytes([0x10, 0x00, 0x08])
+                          + bytes([0x10, 0x00, 0x09])
+                          + bytes([0x10, 0x00, 0x09])
+                          + bytes([0x10, 0x00, 0x08]))
+                  and _pair_km[12:15] == _pair_data.get("ke1")
+                  and _pair_km[15:18] == _pair_data.get("ke2"))
+            _pair_session2 = _GoldenSession(_pair_device, _provider_path)
+            _pair_again = _adv_provider.write_pair(_pair_session2, 0, 4, 5,
+                                                   "rs", "last")
+            check("provider write_pair already-paired short circuit",
+                  _pair_again.ok
+                  and (_pair_again.data or {}).get("already_paired") is True)
+
+            _macro_provider = _nano68_features.Nano68MacroProvider()
+            _rec_state = _macro_provider.start_recording()
+            _press = _macro_provider.record_frame(
+                _rec_state, {"action": (0x10, 0x00, 0x04),
+                             "travel_mm": 1.6}, now=10.0)
+            _release = _macro_provider.record_frame(
+                _rec_state, {"action": (0x10, 0x00, 0x04),
+                             "travel_mm": 0.1}, now=10.05)
+            _macro_provider.record_frame(
+                _rec_state, {"action": (0x10, 0x00, 0x04),
+                             "travel_mm": 0.1}, now=10.10)
+            check("provider macro recording frame -> step conversion",
+                  _press == {"down": True, "key": 0x04, "delay": 0,
+                             "token": n68.key_name(0x04)}
+                  and _release is not None and _release["down"] is False
+                  and _release["delay"] == 50
+                  and len(_macro_provider.stop_recording(_rec_state)) == 2)
+
+            _cal_provider = _nano68_features.Nano68CalibrationProvider()
+            _hid_monitor = _FrameRawHid(
+                _provider_path,
+                [_hid_reply(n68.CMD["start"]),
+                 _hid_reply(n68.CMD["cal_start"]),
+                 _hid_debug_report(travel_mm=2.0),
+                 _hid_debug_report(action=(0x10, 0x00, 0x05),
+                                   travel_mm=0.4, cnt=0x00)])
+            _monitor = _cal_provider.open_monitor(lambda path: _hid_monitor,
+                                                  _provider_path)
+            _monitor.open()
+            _begin = _cal_provider.begin(_monitor)
+            _frames = _monitor.read_debug_frames(10)
+            _hid_monitor.reports.append(_hid_reply(n68.CMD["cal_end"]))
+            _save = _cal_provider.save(_monitor)
+            _hid_monitor.reports.append(_hid_reply(n68.CMD["stop"]))
+            _monitor.close()
+            _start_frame = _hid_monitor.writes[0][1:]
+            check("provider calibration monitor frames",
+                  _start_frame[:2] == bytes([n68.MAGIC, n68.CMD["start"]])
+                  and _begin.ok
+                  and (_begin.data or {}).get("answered") is True
+                  and len(_frames) == 2
+                  and abs(_frames[0]["travel_mm"] - 2.0) < 1e-6
+                  and abs(_frames[1]["travel_mm"] - 0.4) < 1e-6
+                  and _save.ok
+                  and (_save.data or {}).get("answered") is True
+                  and _hid_monitor.closed is True
+                  and _hid_monitor.writes[-1][1:] == n68.build_frame(
+                      n68.CMD["stop"]))
+            _rt_cur = bytearray(0x38)
+            _rt_cur[7] = 0x08
+            _rt_cur[9] = 30
+            _rt_snap = bytearray(0x38)
+            _rt_snap[7] = 0x00
+            _rt_snap[9] = 45
+            _restore_target = _cal_provider.restore_target(bytes(_rt_cur),
+                                                           bytes(_rt_snap))
+            check("provider calibration restore target bytes",
+                  _restore_target[7] == 0 and _restore_target[9] == 45
+                  and len(_restore_target) == 0x38)
+
+            # ---- Phase 2 golden: backup/restore/factory 0xEE device I/O ----
+            _backup_provider = _nano68_features.Nano68BackupProvider()
+            _backup_device = _GoldenDeviceState()
+            _backup_session = _GoldenSession(_backup_device, _provider_path)
+            _backup_result = _backup_provider.collect(_backup_session)
+            _legacy_session = _GoldenSession(_GoldenDeviceState(), _provider_path)
+            _legacy_session.get_info()
+            _legacy_data = n68.collect_all(_legacy_session)
+            check("provider backup collect equals collect_all",
+                  _backup_result["data"] == _legacy_data
+                  and _backup_result["dump"].get("schema") == 1
+                  and _backup_result["dump"].get("func", {}).get("raw")
+                      == _legacy_data["func"].hex()
+                  and _backup_session.calls == _legacy_session.calls)
+            _write_device = _GoldenDeviceState()
+            _write_session = _GoldenSession(_write_device, _provider_path)
+            _write_config = dict(_legacy_data)
+            _write_config["func"] = b"\xAB" * 0x38
+            _backup_provider.write_config(_write_session, _write_config)
+            _legacy_write_device = _GoldenDeviceState()
+            _legacy_write_session = _GoldenSession(_legacy_write_device,
+                                                   _provider_path)
+            n68.write_all(_legacy_write_session, _write_config)
+            check("provider write_config equals write_all",
+                  _write_device.blocks == _legacy_write_device.blocks
+                  and _write_session.calls == _legacy_write_session.calls)
+            _retry_device = _GoldenDeviceState()
+
+            def _retry_factory(path):
+                return _GoldenSession(_retry_device, path)
+
+            _retry_data = _backup_provider.read_all_with_retry(
+                _retry_factory, path="", sleep=lambda seconds: None)
+            check("provider read_all_with_retry equals collect_all",
+                  _retry_data == _legacy_data)
+            _fr_device = _GoldenDeviceState()
+            _fr_session = _GoldenSession(_fr_device, _provider_path)
+            _fr_result = _backup_provider.factory_reset(_fr_session)
+            _legacy_fr_session = _GoldenSession(_GoldenDeviceState(),
+                                                _provider_path)
+            _legacy_fr_reply = _legacy_fr_session.factory_reset()
+            check("provider factory_reset sends 0xEE and matches old path",
+                  _fr_result.ok
+                  and _fr_session.calls == _legacy_fr_session.calls
+                  and _fr_session.calls[0]
+                      == ("factory_reset",)
+                  and ("xfer", n68.CMD["factory_reset"], 0, 0, 0, b"", 3.0)
+                      in _fr_session.calls
+                  and n68.CMD["factory_reset"] == 0xEE
+                  and (_legacy_fr_reply is not None))
+
+            # ---- Phase 2: backend backup/restore/factory slots end-to-end ----
+            _e2e_path = r"\\?\hid#vid_373b&pid_1064&mi_01#phase2-e2e"
+            _e2e_device = _GoldenDeviceState()
+
+            def _e2e_factory(path, descriptor=None):
+                return _GoldenSession(_e2e_device, path)
+
+            _e2e_desc = _device_descriptor.DeviceDescriptor(
+                id=_e2e_path, path=_e2e_path,
+                uid=_fake_adapter.fake_uid(_e2e_path, "SER-PHASE2"),
+                serial="SER-PHASE2",
+                adapter_id=_fake_adapter.FAKE_ADAPTER_ID,
+                model=_fake_adapter.FAKE_MODEL,
+                product=_fake_adapter.FAKE_PRODUCT,
+                capabilities=_device_descriptor.NANO68_CAPABILITIES)
+            _e2e_adapter = _fake_adapter.FakeAdapter(
+                [_e2e_desc], session_factory=_e2e_factory)
+            _e2e_backend = _make_backend(_e2e_adapter)
+            try:
+                _e2e_backend.refreshDevices()
+                _e2e_backend.selectDevice(_e2e_path)
+                _e2e_backend._sleep_pumping = lambda seconds: None
+                _e2e_backend._wait_for_active_device = lambda timeout=6.0: _e2e_path
+                _e2e_json = tempfile.mkdtemp(prefix="librelions-e2e-")
+                _e2e_backup_path = os.path.join(_e2e_json, "backup.json")
+                check("backend backup writes dump through provider",
+                      _e2e_backend.backup(_e2e_backup_path).get("ok") is True
+                      and os.path.exists(_e2e_backup_path))
+                with open(_e2e_backup_path, encoding="utf-8") as _e2e_bh:
+                    _e2e_dump = json.load(_e2e_bh)
+                check("backend backup dump is a valid schema-1 dump",
+                      _e2e_dump.get("schema") == 1
+                      and _e2e_dump.get("device", {}).get("vid")
+                          == hex(n68.VID))
+                _e2e_target = dict(n68.collect_all(
+                    _GoldenSession(_GoldenDeviceState(), _e2e_path)))
+                _e2e_target["func"] = b"\x5A" * 0x38
+                _e2e_dump_path = os.path.join(_e2e_json, "restore.json")
+                with open(_e2e_dump_path, "w", encoding="utf-8") as _e2e_fh:
+                    json.dump(n68.dump_to_dict(_e2e_target, {}), _e2e_fh)
+                _e2e_restore = _e2e_backend.restore(_e2e_dump_path)
+                check("backend restore writes and verifies through provider",
+                      _e2e_restore.get("ok") is True
+                      and _e2e_device.block("func") == b"\x5A" * 0x38
+                      and os.path.exists(_e2e_restore.get("saved") or ""))
+                _e2e_factory = _e2e_backend._factory_reset_work(
+                    lambda text: None)
+                _factory_sent = any(
+                    ("factory_reset",) in getattr(session, "calls", [])
+                    for session in _e2e_adapter.opened)
+                check("backend factory reset sends 0xEE through provider",
+                      _e2e_factory.get("ok") is True
+                      and os.path.exists(_e2e_factory.get("saved") or "")
+                      and _factory_sent)
+                _shutil.rmtree(_e2e_json, ignore_errors=True)
+            finally:
+                _close_backend(_e2e_backend)
+                _device_registry.set_adapters(None)
+
+            # ---- Phase 1 routing: the backend slots call the providers ----
+            _routed = []
+
+            @_contextlib.contextmanager
+            def _spy_provider(classes, name):
+                originals = []
+                for cls in classes:
+                    if not hasattr(cls, name):
+                        continue
+                    original = getattr(cls, name)
+
+                    def wrapper(self, *args, _original=original, **kwargs):
+                        _routed.append(name)
+                        return _original(self, *args, **kwargs)
+
+                    setattr(cls, name, wrapper)
+                    originals.append((cls, original))
+                try:
+                    yield
+                finally:
+                    for cls, original in originals:
+                        setattr(cls, name, original)
+
+            _provider_classes = [type(_nano68_features.default_features()
+                                      .provider(key))
+                                 for key in sorted(_ALL_PROVIDER_KEYS)]
+            _h = _golden_harness("routes")
+            _route_tmp = tempfile.mkdtemp(prefix="librelions-route-")
+            _route_cwd = os.getcwd()
+            try:
+                with _spy_provider(_provider_classes, "read_state"):
+                    _h["backend"]._read_state_data()
+                with _spy_provider(_provider_classes, "apply_lighting"):
+                    _h["backend"].applyLight(4, 50, 2, 1, 2, 3, False,
+                                             0, 50, 2, 1, 2, 3, False)
+                with _spy_provider(_provider_classes, "write_performance"):
+                    _h["backend"]._apply_perf_work(3, 2, lambda text: None)
+                with _spy_provider(_provider_classes, "write_key"):
+                    _h["backend"].setKey(0, 6, "X")
+                with _spy_provider(_provider_classes, "write_travel"):
+                    _h["backend"].applyKey(2, 1.5, 0.3, 0.3, 0.1, 0.1, 1)
+                with _spy_provider(_provider_classes, "apply_actuation_all"):
+                    _h["backend"].applyActuationAll(1.7)
+                with _spy_provider(_provider_classes, "read_advanced"):
+                    _h["backend"].readAdvancedKey(0, 3)
+                with _spy_provider(_provider_classes, "write_mt"):
+                    _h["backend"].bindMT(0, 7, "A", "B", 50)
+                with _spy_provider(_provider_classes, "orphan_report"):
+                    _h["backend"].orphanReport()
+                with _spy_provider(_provider_classes, "clean_orphan_slots"):
+                    _h["backend"].cleanOrphanSlots()
+                with _spy_provider(_provider_classes, "read_macros"):
+                    _h["backend"].readMacros()
+                with _spy_provider(_provider_classes, "bind_macro"):
+                    _h["backend"].bindMacro(0, 11, 2)
+                with _spy_provider(_provider_classes, "write_area"):
+                    _h["backend"].writeMacro(1, "down:A:0,up:A:10")
+                os.chdir(_route_tmp)
+                with _spy_provider(_provider_classes, "start_calibration"):
+                    _cal_routed = _h["backend"].calStart()
+                os.chdir(_route_cwd)
+                with _spy_provider(_provider_classes, "finish_calibration"):
+                    _cal_finish_routed = _h["backend"].calFinish()
+                _route_backup = os.path.join(_route_tmp, "route-backup.json")
+                with _spy_provider(_provider_classes, "backup"):
+                    _route_backup_result = _h["backend"].backup(_route_backup)
+                _h["backend"]._sleep_pumping = lambda seconds: None
+                with _spy_provider(_provider_classes, "factory_reset"):
+                    _route_factory = _h["backend"]._factory_reset_work(
+                        lambda text: None)
+                check("backend migrated slots route through NANO68 providers",
+                      _routed == ["read_state", "apply_lighting",
+                                  "write_performance", "write_key",
+                                  "write_travel", "apply_actuation_all",
+                                  "read_advanced", "write_mt", "orphan_report",
+                                  "clean_orphan_slots", "read_macros",
+                                  "bind_macro", "write_area",
+                                  "start_calibration", "finish_calibration",
+                                  "backup", "factory_reset"])
+                check("backend phase2 routed slots reply ok",
+                      _cal_routed.get("ok") is True
+                      and _cal_finish_routed.get("ok") is True
+                      and _route_backup_result.get("ok") is True
+                      and _route_factory.get("ok") is True)
+                _facade = _h["backend"]._features()
+                check("all nine feature domains expose providers",
+                      set(_facade.providers) == _ALL_PROVIDER_KEYS
+                      and all(_facade.get(key) is not None
+                              for key in _ALL_PROVIDER_KEYS))
+            finally:
+                os.chdir(_route_cwd)
+                _h["backend"]._cal_snapshot = None
+                _h["backend"]._cal_snapshot_path = None
+                _golden_close(_h)
+                _shutil.rmtree(_route_tmp, ignore_errors=True)
+
+            # ---- Phase 1 catalogs: backend shims == provider catalogs ----
+            _catalogs = _nano68_features.catalogs
+            check("backend helper shims delegate to NANO68 catalogs",
+                  _backend_mod._entry_token("PGDOWN")
+                      == _catalogs.entry_token("PGDOWN")
+                  and _backend_mod._key_options() == _catalogs.key_options()
+                  and _backend_mod._short_label("fn:灯效模式循环")
+                      == _catalogs.short_label("fn:灯效模式循环")
+                  and _backend_mod._mode_name(3) == _catalogs.mode_name(3)
+                  and _backend_mod._side_name(1) == _catalogs.side_name(1)
+                  and _backend_mod._map_layout([], [])
+                      == _catalogs.map_layout([], [])
+                  and _backend_mod._free_slots(bytes(6 * 32), 6)
+                      == list(range(32))
+                  and _backend_mod._slot_usage(bytes(6 * 32), 6) == 0
+                  and _backend_mod.MODE_NAMES is _catalogs.MODE_NAMES
+                  and _backend_mod.LAYOUT is _catalogs.LAYOUT
+                  and _backend_mod.SHAFT_INFO is _catalogs.SHAFT_INFO
+                  and _backend_mod.FACTORY_FN_TOKEN
+                      == _catalogs.FACTORY_FN_TOKEN
+                  and _backend_mod._is_factory_reset_token(
+                      _catalogs.FACTORY_FN_TOKEN))
+            _shim_identity = [{"type": 0x10, "code": 0, "code1": 0x04}
+                              for _ in range(128)]
+            check("backend advanced decoder shim matches catalogs",
+                  _backend_mod._adv_binding(
+                      {"type": 0x92, "code": 0, "code1": 5}, _shim_identity,
+                      _shim_identity, bytes(24 * 32), bytes(6 * 32),
+                      bytes(3 * 32))
+                  == _catalogs.adv_binding(
+                      {"type": 0x92, "code": 0, "code1": 5}, _shim_identity,
+                      _shim_identity, bytes(24 * 32), bytes(6 * 32),
+                      bytes(3 * 32)))
         finally:
             _backend_mod.n68.Nano68 = _reg_nano68
             _backend_mod.n68.Hid = _reg_hid

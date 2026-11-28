@@ -34,6 +34,8 @@ Rectangle {
     property bool showActiveBadge: false
     // 键盘产品图 URL（backend.officialImageUrl()）
     property string imageSource: ""
+    // 身份提醒（重复 HID serial 等），空串表示正常
+    property string identityWarning: ""
 
     signal clicked()
 
@@ -168,6 +170,18 @@ Rectangle {
                     text: card.detailText
                     font.pixelSize: 11
                     color: HusTheme.Primary.colorTextQuaternary
+                }
+
+                HusText {
+                    Layout.fillWidth: true
+                    visible: card.identityWarning !== ""
+                    text: card.identityWarning
+                    font.pixelSize: 11
+                    color: HusTheme.isDark ? HusTheme.Primary.colorWarning
+                                           : HusTheme.Primary.colorWarningText
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
                 }
             }
 

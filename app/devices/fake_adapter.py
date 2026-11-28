@@ -23,6 +23,7 @@ from contextlib import contextmanager
 
 from .base import KeyboardAdapter
 from .descriptor import DeviceCapabilities, DeviceDescriptor
+from .features.nano68 import Nano68Features
 
 FAKE_ADAPTER_ID = "fake"
 FAKE_MODEL = "FAKE68"
@@ -98,6 +99,24 @@ class FakeSession:
         return False
 
 
+class FakeRawHid:
+    """Marker raw-HID handle for the fake adapter's live monitor (no I/O)."""
+
+    def __init__(self, path: str = ""):
+        self.path = path
+        self.closed = False
+        self.writes = []
+
+    def write(self, data: bytes) -> None:
+        self.writes.append(bytes(data))
+
+    def read(self, timeout_ms: int = 800):
+        return None
+
+    def close(self) -> None:
+        self.closed = True
+
+
 class FakeAdapter(KeyboardAdapter):
     """Multi-device fake: returns configured descriptors, never touches hardware."""
 
@@ -109,7 +128,8 @@ class FakeAdapter(KeyboardAdapter):
     capabilities = FAKE_CAPABILITIES
 
     def __init__(self, descriptors=None, fail_open=(), fail_probe=(),
-                 session_factory=None, capabilities=None, features_obj=None):
+                 session_factory=None, capabilities=None, features_obj=None,
+                 raw_hid_factory=None):
         self.descriptors = list(descriptors if descriptors is not None
                                 else make_descriptors(2))
         self.fail_open = set(fail_open or ())
@@ -117,6 +137,9 @@ class FakeAdapter(KeyboardAdapter):
         #: Optional callable(path, descriptor) -> session object.  Backend
         #: tests use it to yield a real session-like fake through open().
         self.session_factory = session_factory
+        #: Optional callable(path) -> raw HID handle for the 0xA0 live monitor.
+        #: Defaults to an inert FakeRawHid marker.
+        self.raw_hid_factory = raw_hid_factory
         #: Per-adapter capability override.  Defaults to the full fake set; a
         #: subset (e.g. remap only) exercises the backend/QML feature gates.
         self.capabilities = (DeviceCapabilities.from_mapping(capabilities)
@@ -167,8 +190,24 @@ class FakeAdapter(KeyboardAdapter):
         )
 
     def features(self, path: str = ""):
-        """Feature facade injected by tests (None when not configured)."""
-        return self.features_obj
+        """Feature facade of this fake device.
+
+        Phase 1: unless a test injects features_obj (to model a subset provider
+        set), the fake adapter reports the same NANO68 provider facade as the
+        production adapter so backend code paths are exercised through
+        providers with the fake/patched session factory.  No session is cached.
+        """
+        if self.features_obj is not None:
+            return self.features_obj
+        return Nano68Features(session_factory=self.open, path=str(path or ""),
+                              raw_hid_factory=self.open_raw_hid)
+
+    def open_raw_hid(self, path: str = ""):
+        """Raw HID handle for the live monitor (inert fake unless injected)."""
+        target = str(path or "")
+        if self.raw_hid_factory is not None:
+            return self.raw_hid_factory(target)
+        return FakeRawHid(target)
 
     @contextmanager
     def open(self, path: str):

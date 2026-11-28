@@ -116,6 +116,12 @@ Item {
         return serial;
     }
 
+    function deviceIdentityWarning(dev) {
+        if (!dev || dev.identityWarning === undefined || dev.identityWarning === null)
+            return "";
+        return String(dev.identityWarning);
+    }
+
     function connectedDeviceCount() {
         var count = 0;
         for (var i = 0; i < root.deviceTotal; i++) {
@@ -245,6 +251,7 @@ Item {
         modelText: root.deviceModelText(root.firstDevice)
         firmwareText: root.deviceFirmware(root.firstDevice)
         serialText: root.deviceSerial(root.firstDevice)
+        identityWarning: root.deviceIdentityWarning(root.firstDevice)
         connected: root.deviceConnected(root.firstDevice)
         interactive: root.deviceConnected(root.firstDevice) && !backend.busy && root.switchingId === ""
         switching: root.switchingId === root.deviceId(root.firstDevice)
@@ -315,6 +322,7 @@ Item {
                         modelText: root.deviceModelText(modelData)
                         firmwareText: root.deviceFirmware(modelData)
                         serialText: root.deviceSerial(modelData)
+                        identityWarning: root.deviceIdentityWarning(modelData)
                         connected: root.deviceConnected(modelData)
                         switching: root.switchingId === root.deviceId(modelData)
                         interactive: root.deviceConnected(modelData)

@@ -114,11 +114,15 @@ class KeyboardAdapter(ABC):
     def features(self, path: str = "") -> DeviceFeatures | None:
         """Feature facade for one device path, or None when not attached yet.
 
-        Phase 0 leaves this unimplemented: every adapter (including NANO68)
-        returns None and the backend keeps using its existing n68.Nano68 feature
-        slots.  Phase 1 returns a DeviceFeatures with one provider per feature
-        domain; the backend then routes feature operations through it instead of
-        probing the session directly.
+        Phase 1 returns a DeviceFeatures with one provider per feature domain:
+        state, lighting, performance, remap, travel, advanced bindings, macros,
+        calibration and backup/restore/factory reset.  The backend routes every
+        feature operation through those providers instead of probing the
+        session directly; each provider is stateless and receives the session
+        the backend opens.  An adapter may also expose open_raw_hid(path) for
+        raw live-monitor protocols (NANO68 calibration/recording 0xA0 frames);
+        it is injected into the facade's raw_hid_factory so no provider
+        constructs a concrete HID handle.
         """
         return None
 

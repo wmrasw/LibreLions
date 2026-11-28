@@ -23,6 +23,7 @@ import n68
 
 from .base import KeyboardAdapter
 from .descriptor import DeviceDescriptor, NANO68_CAPABILITIES
+from .features.nano68 import Nano68Features
 
 NANO68_ADAPTER_ID = "nano68"
 NANO68_MODEL = "NANO68"
@@ -78,13 +79,21 @@ class Nano68Adapter(KeyboardAdapter):
         descriptor.uid = n68._device_uid(path, serial)
         return descriptor
 
-    def features(self, path: str = "") -> None:
-        """Phase 0: NANO68 has no feature facade attached yet.
+    def features(self, path: str = "") -> "Nano68Features":
+        """Feature facade for one NANO68 path.
 
-        The feature implementation still lives in n68.Nano68 / the backend
-        slots; Phase 1 returns a DeviceFeatures with the per-domain providers.
+        Returns a DeviceFeatures with one provider per migrated feature domain
+        (state, lighting, performance, remap, travel + shaft, advanced
+        bindings, macros + recording, calibration + live monitor,
+        backup/restore/factory reset).  The facade carries the adapter's
+        session factory (open) and raw-HID factory (open_raw_hid) but never
+        caches a session: the backend continues to open/close sessions itself
+        and passes them into the provider methods.  The backends orchestration
+        (busy state, multi-session transactions, USB reconnect/rollback, file
+        paths) stays in the backend.
         """
-        return None
+        return Nano68Features(session_factory=self.open, path=str(path or ""),
+                              raw_hid_factory=self.open_raw_hid)
 
     @contextmanager
     def open(self, path: str):
@@ -95,6 +104,18 @@ class Nano68Adapter(KeyboardAdapter):
         kb = n68.Nano68(path=target)
         with kb as session:
             yield session
+
+    def open_raw_hid(self, path: str = ""):
+        """Open one raw HID handle bound to *path* (0xA0 live monitor).
+
+        This is the only raw-HID seam: the calibration/macro live monitor is
+        not a Nano68 session (it only reads 0xA0 debug reports and sends the
+        official calibration frames), so the adapter exposes the handle and
+        the provider's Nano68LiveInputMonitor owns its lifecycle.  An empty
+        path keeps the historical first-device fallback for CLI compatibility.
+        """
+        target = str(path or "")
+        return n68.Hid(path=target) if target else n68.Hid()
 
     def _descriptor(self, path: str) -> DeviceDescriptor:
         return DeviceDescriptor(

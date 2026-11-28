@@ -1,4 +1,39 @@
-"""NANO68 control center - PySide6 backend bridging QML <-> n68.py driver."""
+"""NANO68 control center - PySide6 backend bridging QML <-> n68.py driver.
+
+Feature-provider migration map (Phase 1, complete for feature domains)
+----------------------------------------------------------------------
+Migrated to app/devices/features/nano68 (providers receive the session the
+backend opens; the backend keeps capability guards, busy state, read-back
+comparison, state refresh and user messages):
+
+* state       - full configuration read + canonical projection
+                (Nano68StateProvider; _apply_read_state stays here),
+* lighting    - applyLight / setPerkey / fillPerkey / setPerkeyMany /
+                setCustomLightMode protocol,
+* performance - polling-rate/debounce write+read (applyPerf reconnect/retry
+                policy stays here) and bottom-out optimization,
+* remap       - setKey / setKeyMany / resetKey / resetKeysMany keymap
+                protocol,
+* travel      - applyKey / applyKeyMany / applyActuationAll / applyRtAll /
+                applyDeadzoneAll / applyShaft / applyShaftMany travel bytes,
+* advanced    - bindMT/bindDKS/bindTGL/bindPair write transactions (undo log +
+                rollback byte replay), readAdvancedKey and the orphan
+                report/clean tools,
+* macros      - readMacros/writeMacro/bindMacro/clearMacro macro-area protocol
+                and the recording frame -> step conversion,
+* calibration - calStart/calFinish/calBegin/calSave byte flow + the raw 0xA0
+                live monitor (Nano68LiveInputMonitor via adapter.open_raw_hid),
+* backup      - backup/restore/factory-reset device I/O (collect_all,
+                write_all, 0xEE, read_all_with_retry).
+
+What deliberately stays in this file: the HAL session/HID boundary itself
+(_open_hal_session / _device_session / _device_hid), device discovery,
+locking, identity and capability routing, the rollback/reconnect/busy policy
+around multi-session transactions, local profile/backup/pre-restore file
+handling, QObject state and user messages.  Module-level protocol helpers that
+used to contain byte logic are now shims onto the providers (kept by name for
+tests/CLI compatibility).
+"""
 from __future__ import annotations
 
 import glob
@@ -30,14 +65,22 @@ from .devices.descriptor import (  # noqa: E402
     DeviceCapabilities,
     DeviceDescriptor,
 )
-from .devices.features import CANONICAL_STATE_SCHEMA  # noqa: E402
+from .devices.features import (  # noqa: E402
+    CANONICAL_STATE_SCHEMA,
+    FeatureUnavailable,
+)
+from .devices.features import nano68 as nano68_features  # noqa: E402
 
-#: Phase 0 capability-guard reply.  Deliberately NOT a new T() source string:
-#: this round must not touch the translation catalogue, and only non-NANO68
-#: (fake/Phase 1) devices can reach it because NANO68 reports every capability.
-#: Phase 1 should wrap this in T() and rebuild app/translations/*.ts/.qm.
-_CAPABILITY_UNSUPPORTED_MESSAGE = (
-    "This feature is not supported by the active keyboard model")
+#: NANO68 model catalogs/pure helpers (Phase 1 of the feature abstraction).
+nano68_catalogs = nano68_features.catalogs
+
+
+def _default_provider(key: str):
+    """Stateless provider of the process-wide fallback facade (module helpers)."""
+    return nano68_features.default_features().provider(str(key))
+
+#: Capability-guard reply; translated through the normal backend catalogue.
+_CAPABILITY_UNSUPPORTED_MESSAGE = T("当前型号不支持该功能")
 
 DEFAULT_DEVICE_NAME = "MADLIONS Nano 68"
 DEFAULT_DEVICE_MODEL = "NANO68"
@@ -73,266 +116,56 @@ DEVICE_LOSS_POLLS = 2
 #: Forget a disconnected card after this many scans (~5 min) so a long session
 #: that sees many re-plugged keyboards cannot grow the card cache forever.
 KNOWN_PATH_TTL_SCANS = 120
-LAYOUT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "layout.json")
-try:
-    with open(LAYOUT_PATH, encoding="utf-8") as _fh:
-        LAYOUT = json.load(_fh)
-except OSError:
-    LAYOUT = {"boardW": 16, "boardH": 5, "keys": [], "display": {}}
+#: Static keyboard layout (display metadata, no device access).  The table and
+#: loader moved to the NANO68 catalogs with Phase 1; these module-level names
+#: stay as compatibility aliases for existing helpers/tests.
+LAYOUT_PATH = nano68_catalogs.LAYOUT_PATH
+LAYOUT = nano68_catalogs.LAYOUT
+
+FACTORY_FN_TOKEN = nano68_catalogs.FACTORY_FN_TOKEN
 
 
-FACTORY_FN_TOKEN = "fn:" + n68.FN_FUNCS[0x08]
-
-
-def _is_factory_reset_token(token) -> bool:
-    text = str(token).strip()
-    return text == FACTORY_FN_TOKEN or text == "fn:恢复出厂"
-
+_is_factory_reset_token = nano68_catalogs.is_factory_reset_token
 
 def _entry_token(token: str, allow_factory_fn: bool = False) -> bytes:
-    """Build a 3-byte keymap entry from a picker token."""
-    token = token.strip()
-    if token == "NONE":
-        return bytes([0xFF, 0x00, 0x00])
-    if token.startswith("media:"):
-        name = token[6:]
-        usage = n68.MEDIA_KEYS.get(name)
-        if usage is None:
-            raise ValueError("unknown media key: " + name)
-        return bytes([0x30, usage & 0xFF, (usage >> 8) & 0xFF])
-    if token.startswith("mouse:"):
-        name = token[6:]
-        pair = n68.MOUSE_KEYS.get(name)
-        if pair is None:
-            raise ValueError("unknown mouse key: " + name)
-        return bytes([0x20, pair[0] & 0xFF, pair[1] & 0xFF])
-    if token.startswith("macro:"):
-        try:
-            number = int(token[6:])
-        except ValueError:
-            raise ValueError("invalid macro token: " + token)
-        if not (1 <= number <= 10):
-            raise ValueError("macro number must be 1..10")
-        return bytes([0x70, number - 1, 0x00])
-    if token.startswith("fn:"):
-        name = token[3:]
-        if name in ("FN1", "FN2", "FN3"):
-            return bytes([0xF0, 0xFF, int(name[-1])])
-        if name == "Layer0":
-            return bytes([0xF0, 0xFE, 0x00])
-        rev = {v: k for k, v in n68.FN_FUNCS.items()}
-        code = rev.get(name)
-        if code is None:
-            raise ValueError("unknown fn: " + name)
-        if code == 0x08 and not allow_factory_fn:
-            raise ValueError(T("长按恢复出厂是危险绑定，需要二次确认"))
-        return bytes([0xF0, code & 0xFF, 0x00])
-    try:
-        return n68.action_bytes(token)
-    except SystemExit as exc:
-        raise ValueError(str(exc))
+    """Build a 3-byte keymap entry from a picker token.
 
+    Phase 1: delegates to the shared NANO68 catalogs encoder (the remap
+    provider uses the same function), so the picker vocabulary has exactly one
+    implementation.  Raises ValueError exactly like before for unknown tokens
+    and for the factory-reset binding without explicit confirmation.
+    """
+    return nano68_catalogs.entry_token(token, allow_factory_fn)
 
-FN_SHORT = {
-    0x02: T("锁Win"), 0x03: T("换WASD"), 0x04: T("Win模式"), 0x05: T("Mac模式"),
-    0x06: "Win/Mac", 0x08: T("恢复出厂"), 0x10: T("侧灯亮+"), 0x11: T("侧灯亮-"),
-    0x12: T("侧灯速+"), 0x13: T("侧灯速-"), 0x14: T("侧灯模+"), 0x15: T("侧灯模-"),
-    0x16: T("侧灯色+"), 0x17: T("侧灯色-"), 0x2E: T("灯效+"), 0x2F: T("灯效-"),
-    0x30: T("灯效循环"), 0x32: T("亮度+"), 0x33: T("亮度-"), 0x35: T("关背光"),
-    0x36: T("速度+"), 0x37: T("速度-"), 0x3C: T("色相+"), 0x3D: T("色相-"),
-    0xFE: T("点按切层"), 0xFF: T("按住FN"), 0xA0: T("6键无冲"), 0xA1: T("特殊组合"),
-}
-FN_CODE_BY_NAME = {name: code for code, name in n68.FN_FUNCS.items()}
-MEDIA_SHORT = {
-    "brightness_up": T("亮度+"), "brightness_down": T("亮度-"), "media_player": T("播放器"),
-    "stop": T("停止"), "play_pause": T("播放暂停"), "prev": T("上一首"), "next": T("下一首"),
-    "mute": T("静音"), "vol_down": T("音量-"), "vol_up": T("音量+"), "mail": T("邮件"),
-    "home": T("主页"), "search": T("搜索"), "refresh": T("刷新"), "favorite": T("收藏"),
-    "web_stop": T("网页停止"), "web_forward": T("前进"), "web_back": T("后退"),
-    "calculator": T("计算器"), "my_computer": T("我的电脑"),
-}
-MOUSE_SHORT = {"left": T("左键"), "right": T("右键"), "middle": T("中键"),
-               "back": T("后退"), "forward": T("前进")}
+# Short-label tables moved to the NANO68 catalogs (Phase 1); these are
+# compatibility aliases, not a second definition.
+FN_SHORT = nano68_catalogs.FN_SHORT
+FN_CODE_BY_NAME = nano68_catalogs.FN_CODE_BY_NAME
+MEDIA_SHORT = nano68_catalogs.MEDIA_SHORT
+MOUSE_SHORT = nano68_catalogs.MOUSE_SHORT
 
 def _key_options():
-    out = []
+    """QML key-picker catalog (Phase 1: NANO68 catalogs implementation)."""
+    return nano68_catalogs.key_options()
 
-    def add(label, token, group, short=None):
-        out.append({"label": label, "short": short or label, "token": token, "group": group})
-
-    for ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
-        add(ch, ch, T("字母"))
-    for ch in "0123456789":
-        add(ch, ch, T("数字"))
-    special = [
-        ("Esc", "ESCAPE", "Esc"), ("Tab", "TAB", "Tab"), ("Caps", "CAPSLOCK", "Caps"),
-        ("Enter", "ENTER", "Enter"), ("Backspace", "BSPACE", "Bsp"),
-        ("Delete", "DELETE", "Del"), ("Insert", "INSERT", "Ins"),
-        ("Home", "HOME", "Home"), ("End", "END", "End"),
-        ("PgUp", "PGUP", "PgUp"), ("PgDn", "PGDOWN", "PgDn"),
-        ("Left", "LEFT", "←"), ("Right", "RIGHT", "→"),
-        ("Up", "UP", "↑"), ("Down", "DOWN", "↓"),
-        ("Space", "SPACE", "Space"), ("Minus", "MINUS", "-"),
-        ("Equal", "EQUAL", "="), ("[", "LBRACKET", "["),
-        ("]", "RBRACKET", "]"), (chr(92), "BSLASH", chr(92)),
-        (";", "SCOLON", ";"), ("'", "QUOTE", "'"),
-        (",", "COMMA", ","), (".", "DOT", "."),
-        ("/", "SLASH", "/"), ("Grave", "GRAVE", chr(96)),
-    ]
-    for label, tok, short in special:
-        add(label, tok, T("功能"), short)
-    for i in range(1, 13):
-        add("F%d" % i, "F%d" % i, T("功能键"))
-    for label, tok, short in [
-        ("LCtrl", "LCTRL", "LCtrl"), ("LShift", "LSHIFT", "LShift"),
-        ("LAlt", "LALT", "LAlt"), ("LWin", "LWIN", "LWin"),
-        ("RCtrl", "RCTRL", "RCtrl"), ("RShift", "RSHIFT", "RShift"),
-        ("RAlt", "RALT", "RAlt"), ("RWin", "RWIN", "RWin"),
-    ]:
-        add(label, tok, T("修饰键"), short)
-
-    media = [
-        (T("亮度+"), "brightness_up", T("亮度+")), (T("亮度-"), "brightness_down", T("亮度-")),
-        (T("播放器"), "media_player", T("播放器")), (T("停止播放"), "stop", T("停止")),
-        (T("播放/暂停"), "play_pause", T("播放暂停")), (T("上一首"), "prev", T("上一首")),
-        (T("下一首"), "next", T("下一首")), (T("静音"), "mute", T("静音")),
-        (T("音量-"), "vol_down", T("音量-")), (T("音量+"), "vol_up", T("音量+")),
-        (T("邮件"), "mail", T("邮件")), (T("主页"), "home", T("主页")),
-        (T("搜索"), "search", T("搜索")), (T("刷新"), "refresh", T("刷新")),
-        (T("收藏夹"), "favorite", T("收藏")), (T("网页停止"), "web_stop", T("网页停止")),
-        (T("网页前进"), "web_forward", T("前进")), (T("网页后退"), "web_back", T("后退")),
-        (T("计算器"), "calculator", T("计算器")), (T("我的电脑"), "my_computer", T("我的电脑")),
-    ]
-    for label, key, short in media:
-        add(label, "media:" + key, T("系统"), short)
-    for label, key in [(T("左键"), "left"), (T("右键"), "right"), (T("中键"), "middle"),
-                       (T("后退"), "back"), (T("前进"), "forward")]:
-        add(label, "mouse:" + key, T("系统"), label)
-
-    light_fn = {0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17,
-                0x2E, 0x2F, 0x30, 0x32, 0x33, 0x35, 0x36, 0x37, 0x3C, 0x3D}
-    ext_fn = {0x02, 0x03, 0x04, 0x05, 0x06, 0x08, 0xFE, 0xFF, 0xA0, 0xA1}
-    for code, name in n68.FN_FUNCS.items():
-        if code in (0xFE, 0xFF):
-            continue
-        group = T("灯效") if code in light_fn else (T("扩展") if code in ext_fn else T("系统"))
-        add(T(name), "fn:" + name, group, T(FN_SHORT.get(code, name)))
-    add("FN1", "fn:FN1", T("扩展"), "FN1")
-    add("FN2", "fn:FN2", T("扩展"), "FN2")
-    add("FN3", "fn:FN3", T("扩展"), "FN3")
-    add(T("切普通层"), "fn:Layer0", T("扩展"), T("切普通层"))
-
-    for number in range(1, 11):
-        add("M%d" % number, "macro:%d" % number, T("宏"), "M%d" % number)
-    add(T("写空键（无功能）"), "NONE", T("扩展"), T("写空键"))
-    return out
-
-
-_LABEL_SHORT = {
-    "ESCAPE": "Esc", "BSPACE": "Bsp", "DELETE": "Del", "TAB": "Tab",
-    "CAPSLOCK": "Caps", "ENTER": "Enter", "PGUP": "PgUp", "PGDOWN": "PgDn",
-    "HOME": "Home", "END": "End", "INSERT": "Ins", "MINUS": "-", "EQUAL": "=",
-    "LBRACKET": "[", "RBRACKET": "]", "BSLASH": chr(92), "SCOLON": ";",
-    "QUOTE": "'", "COMMA": ",", "DOT": ".", "SLASH": "/", "GRAVE": chr(96),
-    "SPACE": "Space", "LEFT": chr(8592), "RIGHT": chr(8594), "UP": chr(8593),
-    "DOWN": chr(8595), "LCtrl": "Ctrl", "RCtrl": "Ctrl", "LShift": "Shift",
-    "RShift": "Shift", "LAlt": "Alt", "RAlt": "Alt", "LWin": "Win", "RWin": "Win",
-}
+_LABEL_SHORT = nano68_catalogs.LABEL_SHORT
 
 
 def _short_label(label: str) -> str:
-    if label.startswith("fn:"):
-        name = label[3:]
-        if name in ("FN1", "FN2", "FN3"):
-            return name
-        if name == "Layer0":
-            return T("切普通层")
-        code = FN_CODE_BY_NAME.get(name)
-        if code is not None:
-            return FN_SHORT.get(code, "Fn")
-        return "Fn"
-    if label.startswith("media:"):
-        return MEDIA_SHORT.get(label[6:], label[6:])
-    if label.startswith("mouse:"):
-        return MOUSE_SHORT.get(label[6:], label[6:])
-    if label.startswith("macro:"):
-        return label[6:]
-    for prefix in ("DKS", "TGL", "MT", "RS", "SOCD", "OKS"):
-        if label.startswith(prefix + "("):
-            return prefix
-    return T(_LABEL_SHORT.get(label, label))
-
+    """Short legend label (Phase 1: NANO68 catalogs implementation)."""
+    return nano68_catalogs.short_label(label)
 
 def _map_layout(km0, layers):
-    """Resolve physical layout keys to matrix indices by matching layer-0 labels."""
-    used = {}
-    for i, e in enumerate(km0):
-        if e["type"] in (0x00, 0xFF):
-            continue
-        used[i] = e
-    by_label = {}
-    fn_slots = []
-    for i, e in used.items():
-        if e["type"] == 0xF0:
-            fn_slots.append(i)
-            continue
-        try:
-            label = n68._entry_label(e)
-        except Exception:
-            continue
-        by_label.setdefault(label, []).append(i)
-    out = []
-    taken = set()
-    display = LAYOUT.get("display", {})
-    for entry in LAYOUT.get("keys", []):
-        match, x, y, w = entry
-        cands = fn_slots if match == "@FN" else by_label.get(match, [])
-        cands = [c for c in cands if c not in taken]
-        idx = cands[0] if cands else -1
-        if idx >= 0:
-            taken.add(idx)
-        labels = []
-        for layer in layers:
-            if 0 <= idx < len(layer):
-                try:
-                    labels.append(_short_label(n68._entry_label(layer[idx])))
-                except Exception:
-                    labels.append("-")
-            else:
-                labels.append("-")
-        out.append({
-            "match": match,
-            "display": display.get(match, match),
-            "x": x, "y": y, "w": w,
-            "idx": idx,
-            "labels": labels,
-        })
-    return out
+    """Resolve physical layout keys (Phase 1: NANO68 catalogs implementation)."""
+    return nano68_catalogs.map_layout(km0, layers)
 
-
-MODE_NAMES = [T("自定义"), T("光谱循环"), T("阶梯"), T("静态"), T("呼吸"), T("百花"), T("波浪"), T("上下波浪"),
-              T("喷泉"), T("银河"), T("旋转"), T("潮汐"), T("海浪"), T("涟漪"), T("常亮涟漪"), T("单点"), T("宫格"),
-              T("钢琴"), T("流光"), T("落雨"), T("星光"), T("烟花"), T("波带"), T("熄灭灯效")]
-SIDE_NAMES = [T("波浪"), T("光谱循环"), T("常亮"), T("呼吸"), T("熄灭灯效")]
-RATE_ITEMS = [("8K", 1), ("4K", 2), ("2K", 3), ("1K", 4)]
-SHAFT_INFO = {
-    1: (T("磁白轴"), 4.0),
-    2: (T("磁玉轴"), 3.3),
-    3: (T("万磁轴"), 3.3),
-    4: (T("封底磁银轴"), 3.7),
-    5: (T("磁玉轴Pro"), 3.3),
-    6: (T("磁皇轴"), 3.4),
-    7: (T("天王轴"), 3.4),
-    8: (T("禾金磁王轴"), 3.4),
-    9: (T("磁玉电竞Pro轴"), 3.4),
-    10: (T("万磁Gaming"), 3.4),
-    11: (T("万磁王轴"), 3.4),
-    12: (T("磁神轴"), 3.4),
-    13: (T("幻神轴"), 3.4),
-    14: (T("极光磁轴"), 3.4),
-}
-
-DEBOUNCE_ITEMS = [("Low", 0), ("Middle", 1), ("High", 2)]
+# Lighting/shaft/debounce catalogs moved to the NANO68 catalogs (Phase 1);
+# these module-level names stay as compatibility aliases.
+MODE_NAMES = nano68_catalogs.MODE_NAMES
+SIDE_NAMES = nano68_catalogs.SIDE_NAMES
+RATE_ITEMS = nano68_catalogs.RATE_ITEMS
+SHAFT_INFO = nano68_catalogs.SHAFT_INFO
+DEBOUNCE_ITEMS = nano68_catalogs.DEBOUNCE_ITEMS
 
 # n68.py 中的动态显示标签：本文件不直接以字面量出现，但会经 T() 翻译；
 # 这里显式登记，供 tools/build_i18n.py 提取到 Backend 上下文。
@@ -365,182 +198,82 @@ _N68_DYNAMIC_LABELS = (
 
 
 def _mode_name(v: int) -> str:
-    if v == 0xFF:
-        return T("熄灭灯效")
-    if 0 <= v < len(MODE_NAMES) - 1:
-        return MODE_NAMES[v]
-    return T("未知(%d)") % v
+    """Lighting mode display name (Phase 1: NANO68 catalogs implementation)."""
+    return nano68_catalogs.mode_name(v)
 
 
 def _side_name(v: int) -> str:
-    return SIDE_NAMES[v] if 0 <= v < len(SIDE_NAMES) else T("未知(%d)") % v
-
+    """Side-light mode display name (Phase 1: NANO68 catalogs implementation)."""
+    return nano68_catalogs.side_name(v)
 
 def _cal_restore_target(current: bytes, snapshot: bytes) -> bytes:
-    """Restore only the two fields changed at calibration start: debugMode bit + brightness."""
-    target = bytearray(current)
-    target[7] = (target[7] & ~0x08) | (snapshot[7] & 0x08)
-    target[9] = snapshot[9]
-    return bytes(target)
+    """Restore only the two fields changed at calibration start: debugMode bit + brightness.
+
+    Phase 1 shim: the byte rule lives in Nano68CalibrationProvider.restore_target
+    so the provider and this compatibility helper cannot drift apart.
+    """
+    return _default_provider("calibration").restore_target(bytes(current),
+                                                           bytes(snapshot))
 
 
-ADV_KIND = {0x90: "dks", 0x91: "tgl", 0x92: "mt", 0x93: "rs", 0x94: "socd", 0x95: "oks", 0x70: "macro", 0xF0: "fn", 0x10: "key"}
+# Advanced-binding projection moved to the NANO68 catalogs (Phase 1).  The
+# advanced *write* transaction itself is still handled in this file.
+ADV_KIND = nano68_catalogs.ADV_KIND
 
 
 def _action_label(b3) -> str:
-    try:
-        return T(n68.decode_action(bytes(b3)))
-    except Exception:
-        return "?"
+    """Human label of a 3-byte action (NANO68 catalogs implementation)."""
+    return nano68_catalogs.action_label(b3)
 
 
 def _adv_binding(entry, layer_entries, identity_entries, dsk, mt, tgl, travel=None, key_index=-1):
-    if not entry:
-        return {"kind": "none"}
-    t = entry.get("type", 0xFF)
-    if t == 0x90:
-        slot = entry.get("code", 0) & 0xFF
-        blk = bytes(dsk[slot * 24:slot * 24 + 24])
-        if len(blk) < 24:
-            return {"kind": "dks", "slot": slot, "depths": [], "actions": [], "masks": []}
-        return {"kind": "dks", "slot": slot, "depths": list(blk[0:4]),
-                "actions": [_action_label(blk[4 + 5 * i:7 + 5 * i]) for i in range(4)],
-                "masks": [blk[7 + 5 * i] | (blk[8 + 5 * i] << 8) for i in range(4)]}
-    if t == 0x91:
-        slot = entry.get("code", 0) & 0xFF
-        return {"kind": "tgl", "slot": slot, "target": _action_label(tgl[slot * 3:slot * 3 + 3])}
-    if t == 0x92:
-        slot = entry.get("code", 0) & 0xFF
-        blk = bytes(mt[slot * 6:slot * 6 + 6])
-        return {"kind": "mt", "slot": slot, "delay": (entry.get("code1", 0) & 0xFF) * 10,
-                "tap": _action_label(blk[0:3]), "hold": _action_label(blk[3:6])}
-    if t in (0x93, 0x94, 0x95):
-        partner = entry.get("code1", 0)
-        if 0 <= partner < len(identity_entries):
-            label = T(n68._entry_label(identity_entries[partner]))
-        elif 0 <= partner < len(layer_entries):
-            label = T(n68._entry_label(layer_entries[partner]))
-        else:
-            label = "?"
-        result = {"kind": ADV_KIND[t], "slot": entry.get("code", 0), "partner": partner,
-                  "partnerLabel": label}
-        if t == 0x94:
-            priority = 0
-            if travel and 0 <= key_index < len(travel) and travel[key_index]:
-                priority = int(travel[key_index].get("socd_priority", 0) or 0)
-            result["socdPriority"] = priority
-            result["socdMode"] = {0: "last", 1: "key1", 2: "key2", 3: "neutral"}.get(priority, "last")
-        return result
-    if t == 0x70:
-        return {"kind": "macro", "number": (entry.get("code", 0) & 0xFF) + 1}
-    return {"kind": ADV_KIND.get(t, "other"), "label": T(n68._entry_label(entry))}
+    """Project one keymap entry to the advanced-binding shape (catalogs)."""
+    return nano68_catalogs.adv_binding(entry, layer_entries, identity_entries,
+                                       dsk, mt, tgl, travel, key_index)
 
 
 def _free_slots(blob, size, total=32):
-    return [i for i in range(total) if not any(blob[i * size:(i + 1) * size])]
+    """Free advanced slots (NANO68 catalogs implementation)."""
+    return nano68_catalogs.free_slots(blob, size, total)
 
 
 def _slot_usage(blob, size, total=32):
-    return sum(1 for i in range(total) if any(blob[i * size:(i + 1) * size]))
-
+    """Used advanced slots (NANO68 catalogs implementation)."""
+    return nano68_catalogs.slot_usage(blob, size, total)
 
 # ---------------- advanced-binding write transaction (rollback on failure) ----------------
+# Phase 1: the transaction byte logic lives in Nano68AdvancedProvider; the
+# module-level names below are compatibility shims (the retry policy stays here).
 
-_ADV_SLOT_SIZE = {"dsk": 0x18, "mt": 6, "tgl": 3}
-_ADV_SLOT_GET = {"dsk": "get_dsk", "mt": "get_mt", "tgl": "get_tgl"}
-_ADV_SLOT_SET = {"dsk": "set_dsk_slot", "mt": "set_mt_slot", "tgl": "set_tgl_slot"}
-_ADV_SLOT_LABEL = {"dsk": "DKS", "mt": "MT", "tgl": "TGL"}
+_ADV_SLOT_SIZE = nano68_features.Nano68AdvancedProvider.SLOT_SIZE
+_ADV_SLOT_GET = nano68_features.Nano68AdvancedProvider.SLOT_GET
+_ADV_SLOT_SET = nano68_features.Nano68AdvancedProvider.SLOT_SET
+_ADV_SLOT_LABEL = nano68_features.Nano68AdvancedProvider.SLOT_LABEL
 
 
 def _adv_undo_start(layer) -> dict:
-    return {"layer": layer, "keymap": {}, "slots": {}, "travel": {},
-            "written": False, "rolled": None}
+    """Shim: Nano68AdvancedProvider.undo_start (undo log skeleton)."""
+    return _default_provider("advanced").undo_start(layer)
 
 
 def _adv_undo_capture_old(kb, undo, km, entries, blocks=None):
-    """Capture old keymap entries and the artifacts _release_advanced will clear."""
-    blocks = blocks if blocks is not None else {}
-
-    def block(kind):
-        if kind not in blocks:
-            blocks[kind] = getattr(kb, _ADV_SLOT_GET[kind])()
-        return blocks[kind]
-
-    for index, entry in entries.items():
-        entry = bytes(entry or b"")
-        if len(entry) != 3:
-            continue
-        undo["keymap"].setdefault(index, entry)
-        t = entry[0]
-        if t in (0x90, 0x91, 0x92):
-            kind = {0x90: "dsk", 0x91: "tgl", 0x92: "mt"}[t]
-            size = _ADV_SLOT_SIZE[kind]
-            slot = entry[1]
-            undo["slots"].setdefault((kind, slot), bytes(block(kind)[slot * size:(slot + 1) * size]))
-        elif t in (0x93, 0x94, 0x95):
-            mt = block("mt")
-            slots = {entry[1]}
-            partner = entry[2]
-            pentry = bytes(km[3 * partner:3 * partner + 3]) if 0 <= partner < 128 else b""
-            if len(pentry) == 3 and pentry[0] == t:
-                slots.add(pentry[1])
-                if pentry[2] == index:
-                    undo["keymap"].setdefault(partner, pentry)
-            for slot in slots:
-                undo["slots"].setdefault(("mt", slot), bytes(mt[slot * 6:slot * 6 + 6]))
-            if t == 0x94:
-                _adv_undo_capture_travel(kb, undo, (index, partner))
+    """Shim: capture old keymap entries and the artifacts _release_advanced clears."""
+    return _default_provider("advanced").capture_old(kb, undo, km, entries, blocks)
 
 
 def _adv_undo_capture_slots(kb, undo, kind, slots, blocks=None):
-    if not slots:
-        return
-    blocks = blocks if blocks is not None else {}
-    if kind not in blocks:
-        blocks[kind] = getattr(kb, _ADV_SLOT_GET[kind])()
-    block = blocks[kind]
-    size = _ADV_SLOT_SIZE[kind]
-    for slot in slots:
-        undo["slots"].setdefault((kind, slot), bytes(block[slot * size:(slot + 1) * size]))
+    """Shim: capture old advanced-block slot bytes into the undo log."""
+    return _default_provider("advanced").capture_slots(kb, undo, kind, slots, blocks)
 
 
 def _adv_undo_capture_travel(kb, undo, indices, travel=None):
-    for index in indices:
-        if not (0 <= index < 128):
-            continue
-        if travel is None:
-            travel = kb.get_travel_raw()
-        undo["travel"].setdefault(index, bytes(travel[index * 8:index * 8 + 8]))
+    """Shim: capture old travel entries into the undo log."""
+    return _default_provider("advanced").capture_travel(kb, undo, indices, travel)
 
 
 def _adv_undo_apply(kb, undo):
-    """Write the captured state back, then read it back and verify it stuck."""
-    for (kind, slot), data in undo["slots"].items():
-        getattr(kb, _ADV_SLOT_SET[kind])(slot, data)
-    for index, entry in undo["keymap"].items():
-        kb.set_key_entry(undo["layer"], index, entry)
-    for index, data in undo["travel"].items():
-        kb.set_travel_entry(index, data)
-    time.sleep(0.2)
-    slots_by_kind = {}
-    for (kind, slot), data in undo["slots"].items():
-        slots_by_kind.setdefault(kind, []).append((slot, data))
-    for kind, items in slots_by_kind.items():
-        size = _ADV_SLOT_SIZE[kind]
-        block = getattr(kb, _ADV_SLOT_GET[kind])()
-        for slot, data in items:
-            if bytes(block[slot * size:(slot + 1) * size]) != data:
-                raise RuntimeError(T("回滚校验不一致（%s 槽位 %d）") % (_ADV_SLOT_LABEL[kind], slot))
-    if undo["keymap"]:
-        layer_raw = kb.get_keymap_raw(undo["layer"])
-        for index, entry in undo["keymap"].items():
-            if bytes(layer_raw[3 * index:3 * index + 3]) != entry:
-                raise RuntimeError(T("回滚校验不一致（键 %d）") % index)
-    if undo["travel"]:
-        travel_raw = kb.get_travel_raw()
-        for index, data in undo["travel"].items():
-            if bytes(travel_raw[index * 8:index * 8 + 8]) != data:
-                raise RuntimeError(T("回滚校验不一致（travel 键 %d）") % index)
+    """Shim: replay + verify an undo log (Nano68AdvancedProvider.apply_undo)."""
+    return _default_provider("advanced").apply_undo(kb, undo)
 
 
 @contextmanager
@@ -608,29 +341,21 @@ def _adv_rollback(kb, undo, path=None) -> bool:
 def _clean_orphan_slots_best_effort(path=None) -> int:
     """Zero advanced slots no keymap entry references; returns how many were cleaned.
 
-    *path* keeps the best-effort repair on the active keyboard in multi-device
-    setups (None keeps the legacy first-device fallback).
+    Phase 1 shim: the orphan scan/write bytes live in Nano68AdvancedProvider;
+    this helper only owns the session boundary (best-effort, no read-back).
+    *path* keeps the repair on the active keyboard in multi-device setups (None
+    keeps the legacy first-device fallback).
     """
     cleaned = 0
     try:
         target = str(path or "")
+        provider = _default_provider("advanced")
         with _open_hal_session(target) as kb:
             try:
                 kb.start()
-                layers = [kb.get_keymap_raw(li) for li in range(4)]
-                mt, tgl, dsk = kb.get_mt(), kb.get_tgl(), kb.get_dsk()
-                orphans = n68.orphan_slots(layers, mt, tgl, dsk)
-                for slot in orphans["mt"]:
-                    kb.set_mt_slot(slot, bytes(6))
-                    cleaned += 1
-                for slot in orphans["tgl"]:
-                    kb.set_tgl_slot(slot, bytes(3))
-                    cleaned += 1
-                for slot in orphans["dsk"]:
-                    kb.set_dsk_slot(slot, bytes(0x18))
-                    cleaned += 1
-                if cleaned:
-                    time.sleep(0.2)
+                result = provider.clean_orphan_slots(kb, verify=False)
+                data = (result.data or {}) if result.ok else {}
+                cleaned = sum((data.get("cleaned") or {}).values())
             finally:
                 try:
                     kb.stop()
@@ -678,10 +403,8 @@ def _write_json_atomic(path: str, payload) -> None:
 
 
 def _depth_raw(mm) -> int:
-    raw = int(round(float(mm) * 10))
-    if not (0 <= raw <= 255):
-        raise ValueError(T("深度 %.2fmm 超出范围（0-25.5mm）") % float(mm))
-    return raw
+    """DKS depth in mm -> raw 0.1 mm byte (Nano68AdvancedProvider shim)."""
+    return _default_provider("advanced").depth_raw(mm)
 
 
 def _device_store_path() -> str:
@@ -873,7 +596,9 @@ class Backend(QObject):
         self._cal_snapshot = None
         self._cal_snapshot_path = None
         self._cal_keymap: dict = {}
-        self._mon_hid = None
+        #: Nano68LiveInputMonitor (raw 0xA0) or None; opened via the calibration
+        #: provider + the adapter raw-HID factory (never n68.Hid here).
+        self._monitor = None
         self._mon_timer = None
         self._mon_last: dict = {}
         self._mon_func_snapshot = None
@@ -882,6 +607,9 @@ class Backend(QObject):
         self._cal_key_state: dict = {}
         self._cal_full_mm = 3.2
         self._recording = False
+        #: recording state dict owned by Nano68MacroProvider.start_recording()
+        self._rec_state = None
+        self._rec_provider = None
         self._rec_steps: list = []
         self._rec_key_state: dict = {}
         self._rec_last_t = 0.0
@@ -1104,6 +832,44 @@ class Backend(QObject):
                     wanted, self._device_path)
         return {"ok": False, "unsupported": wanted,
                 "message": "%s (%s)" % (_CAPABILITY_UNSUPPORTED_MESSAGE, wanted)}
+
+    def _features(self, path=None):
+        """Feature facade of the device owning *path* (NANO68 fallback).
+
+        Phase 1 routing point: every migrated feature slot asks this facade for
+        its provider and passes the session it opened itself (the backend owns
+        busy state, the device lock and path selection).  A future model only
+        has to return its own DeviceFeatures from adapter.features(); an
+        unresolvable path falls back to the NANO68 facade so the legacy
+        first-device fallback keeps working unchanged.
+        """
+        target = self._device_path if path is None else str(path or "")
+        facade = None
+        if target:
+            try:
+                adapter = device_registry.adapter_for(target)
+            except Exception:  # noqa: BLE001 - routing must never break a slot
+                adapter = None
+            if adapter is not None:
+                try:
+                    facade = adapter.features(target)
+                except Exception:  # noqa: BLE001 - fall back to NANO68
+                    facade = None
+        if facade is None:
+            facade = nano68_features.default_features()
+        return facade
+
+    def _feature_provider(self, key: str, path=None):
+        """Provider registered under *key* on the active device facade.
+
+        Raises FeatureUnavailable (turned into a normal {ok: false} reply by the
+        calling slot) when a device claims a feature but has no provider for it.
+        """
+        facade = self._features(path)
+        provider = facade.get(key)
+        if provider is None:
+            raise FeatureUnavailable(str(key), feature=str(key))
+        return provider
 
     def _recompute_device_identities(self, sync_active: bool = True) -> bool:
         """Recompute effective identities from the present serial inventory.
@@ -1703,12 +1469,18 @@ class Backend(QObject):
     def _device_hid(self, path=None):
         """Raw HID handle (calibration live monitor) bound to the active device.
 
-        Deliberately NANO68-only: calibration's 0xA0 debug report is a NANO68
-        feature and is not part of the HAL adapter boundary yet.  It takes the
-        same per-device lock as a normal session on that physical keyboard, so
-        it serialises only with sessions on the same device.
+        Phase 1: the adapter owns the raw-HID seam (open_raw_hid); this
+        compatibility helper asks the active device facade for its
+        raw_hid_factory and only falls back to n68.Hid() when the active path
+        has no HAL adapter (legacy first-device fallback).  The normal monitor
+        flow does not use this method: it opens the handle through
+        Nano68CalibrationProvider.open_monitor(facade.raw_hid_factory).
         """
         target = self._device_path if path is None else str(path or "")
+        facade = self._features(target)
+        factory = getattr(facade, "raw_hid_factory", None)
+        if callable(factory):
+            return factory(target)
         return n68.Hid(path=target) if target else n68.Hid()
 
     def _check_device_presence(self) -> None:
@@ -2273,180 +2045,40 @@ class Backend(QObject):
         applies it with _apply_read_state(). The split keeps the HID reading
         side effect free so it can also run in the background worker thread.
         *path* pins the read to one physical keyboard; None uses the active path.
+
+        Phase 1: this is the backend-owned half only - session boundary,
+        path/identity/capability context and the stop() contract.  The protocol
+        reads and the whole projection live in Nano68StateProvider.read_state().
         """
         target = self._device_path if path is None else str(path or "")
         if not target:
             # Never fall back to "the first enumerated keyboard": with no user
             # selected device that would read an arbitrary keyboard.
             raise RuntimeError(T("未连接设备，请先在首页选择键盘"))
+        provider = self._feature_provider("state", target)
         with self._device_session(target) as kb:
             kb.start()
-            info = kb.get_info() or {}
             actual_path = str(getattr(getattr(kb, "hid", None), "path", "") or target or "")
             # Record which HAL adapter served the session so _apply_read_state
             # can refresh the descriptor without hard-coding a model.
-            adapter = (device_registry.adapter_for(actual_path)
-                       if actual_path else None)
-            device = {
-                "uid": getattr(kb, "device_uid", ""),
-                "serial": getattr(kb, "device_serial", ""),
-                "path": actual_path,
-                "adapter": adapter.adapter_id if adapter is not None else "",
-            }
-            kb_func = kb.get_func()
-            kb_travel_raw = kb.get_travel_raw()
-            func = n68.parse_func(kb_func)
-            travel = n68.parse_travel(kb_travel_raw)
-            layer_raw = [kb.get_keymap_raw(layer) for layer in range(4)]
-            default_raw = kb.get_default_keys_raw(0)
-            dsk = kb.get_dsk()
-            mt = kb.get_mt()
-            tgl = kb.get_tgl()
-            perkey_raw = kb.get_perkey_light()
-            app_reply = kb.xfer(n68.CMD["get_app"], 0, 0x38, 0x1F4)
-            app_raw = app_reply["data"] if app_reply else b""
-            macro_raw = kb.read_chunks(n68.CMD["get_macro"], 0, 0x400)
+            try:
+                adapter = (device_registry.adapter_for(actual_path)
+                           if actual_path else None)
+            except Exception:  # noqa: BLE001 - identity metadata is best effort
+                adapter = None
+            context = nano68_features.StateContext(
+                path=actual_path,
+                target_path=target,
+                # Backend effective uid (duplicate-serial rule), never the
+                # serial-only session uid.
+                uid=str(self._effective_uids.get(actual_path) or ""),
+                adapter_id=adapter.adapter_id if adapter is not None else "",
+                model=adapter.model if adapter is not None else DEFAULT_DEVICE_MODEL,
+                capabilities=self._capabilities_for_path(actual_path or target).to_qml_dict(),
+            )
+            snapshot = provider.read_state(kb, context)
             kb.stop()
-        cal_keymap = {}
-        for idx in range(128):
-            e = layer_raw[0][3 * idx:3 * idx + 3]
-            if len(e) == 3 and e[0] != 0xFF:
-                cal_keymap.setdefault((e[0], e[1], e[2]), idx)
-        for idx in range(128):
-            e = default_raw[3 * idx:3 * idx + 3]
-            if len(e) == 3 and e[0] != 0xFF:
-                cal_keymap.setdefault((e[0], e[1], e[2]), idx)
-        layers = [n68.decode_keymap(raw) for raw in layer_raw]
-        km = layers[0]
-        identity = n68.decode_keymap(default_raw)
-        layout = _map_layout(identity, layers)
-        for item in layout:
-            idx = item["idx"]
-            adv = []
-            for li in range(4):
-                e = layers[li][idx] if 0 <= idx < len(layers[li]) else None
-                adv.append(_adv_binding(e, layers[li], identity, dsk, mt, tgl, travel, idx))
-            item["adv"] = adv
-        slots = {
-            "mt": {"used": _slot_usage(mt, 6), "total": 32},
-            "dks": {"used": _slot_usage(dsk, 24), "total": 32},
-            "tgl": {"used": _slot_usage(tgl, 3), "total": 32},
-        }
-
-        keys = []
-        for i, e in enumerate(travel):
-            if not e or not (e.get("point_raw") or e.get("shaft_type")):
-                continue
-            if i < len(km) and km[i].get("type") in (0x00, 0xFF):
-                continue
-            label = "-"
-            if i < len(km):
-                try:
-                    label = T(n68._entry_label(km[i]))
-                except Exception:
-                    label = "-"
-            keys.append({
-                "index": i,
-                "name": label,
-                "act": round(e.get("actuation_mm", 0), 2),
-                "prt": round(e.get("press_rt_mm", 0), 2),
-                "rrt": round(e.get("release_rt_mm", 0), 2),
-                "pdz": round(e.get("press_deadzone_raw", 0) / 100.0, 2),
-                "rdz": round(e.get("release_deadzone_raw", 0) / 100.0, 2),
-                "shaft": e.get("shaft_type", 0),
-                "shaftName": SHAFT_INFO.get(e.get("shaft_type", 0), (T("未知"), 4.0))[0],
-                "shaftTotal": SHAFT_INFO.get(e.get("shaft_type", 0), (T("未知"), 4.0))[1],
-                "trigger_type": e.get("trigger_type", 0),
-            })
-        config_fp = ""
-        try:
-            config_fp = n68.config_fingerprint({
-                "func": bytes(kb_func),
-                "app": bytes(app_raw),
-                "travel": bytes(kb_travel_raw),
-                "keymap_layers": [bytes(x) for x in layer_raw],
-                "macro": bytes(macro_raw),
-                "dsk": bytes(dsk), "mt": bytes(mt), "tgl": bytes(tgl),
-                "light": bytes(perkey_raw),
-            })
-        except Exception:
-            config_fp = ""
-        color = func.get("color") or [114, 46, 209]
-        side = func.get("sidelightColor") or [255, 0, 0]
-        # Phase 0 canonical-state skeleton (additive dev.* fields).  The
-        # capability map is the source of the QML gates; limits/schema/identity
-        # are model-independent metadata derived from this read.
-        capabilities = self._capabilities_for_path(actual_path or target)
-        limits = {
-            "layers": 4,
-            "keys": len(layout),
-            "macroSlots": 10,
-            "macroBytes": 0x400,
-            "slots": {name: dict(info) for name, info in slots.items()},
-            "brightness": {"min": 0, "max": 100},
-            "speed": {"min": 0, "max": 4},
-            "travelMm": {"min": 0.05, "max": 3.4},
-        }
-        identity_path = actual_path or target
-        identity = {
-            "uid": str(self._effective_uids.get(identity_path)
-                       or device.get("uid") or ""),
-            "serial": str(device.get("serial") or ""),
-            "path": str(identity_path or ""),
-            "adapter": str(device.get("adapter") or ""),
-            "model": (adapter.model if adapter is not None
-                      else DEFAULT_DEVICE_MODEL),
-        }
-        info_map = {
-            "ok": True,
-            "version": info.get("version") or "?",
-            "build": info.get("build") or "?",
-            "rate": func.get("reportRates", 0),
-            "rateName": n68.RATE_NAMES.get(func.get("reportRates"), "?"),
-            "debounce": func.get("antiShakeRating", 0),
-            "debounceName": n68.DEBOUNCE_NAMES.get(func.get("antiShakeRating"), "?"),
-            "bottomOptimize": bool(func.get("alwaysTriggeredWhenItHitsBottom", 0)),
-            "mode": func.get("mode", 0),
-            "modeName": _mode_name(func.get("mode", 0)),
-            "brightness": func.get("brightness", 60),
-            "speed": func.get("speed", 2),
-            "color": list(color),
-            "fullColor": bool(func.get("colorMark", 0)),
-            "sideMode": func.get("sidelightMode", 4),
-            "sideName": _side_name(func.get("sidelightMode", 4)),
-            "sideBrightness": func.get("sidelightBrightness", 60),
-            "sideSpeed": func.get("sidelightSpeed", 4),
-            "sideColor": list(side),
-            "sideFullColor": bool(func.get("sidelightColorMark", 0)),
-            "keys": keys,
-            "perkey": [[perkey_raw[i], perkey_raw[i + 1], perkey_raw[i + 2]]
-                       for i in range(0, len(perkey_raw) - 2, 3)],
-            "layout": layout,
-            "boardW": LAYOUT.get("boardW", 16),
-            "boardH": LAYOUT.get("boardH", 5),
-            "layerNames": [T("普通层"), "FN1", "FN2(Mac)", "FN3"],
-            "slots": slots,
-            "modes": MODE_NAMES,
-            "sideNames": SIDE_NAMES,
-            # Phase 0 additive HAL fields: the QML feature gates read
-            # dev.capabilities; limits/schema/identity are the canonical-state
-            # skeleton and stay additive for older QML/backends.
-            "capabilities": capabilities.to_qml_dict(),
-            "limits": limits,
-            "schema": {
-                "state": 1,
-                "capabilities": 1,
-                "canonical": CANONICAL_STATE_SCHEMA,
-            },
-            "identity": identity,
-        }
-        return {
-            "info": info_map,
-            "device": device,
-            "cal_keymap": cal_keymap,
-            "config_fp": config_fp,
-        }
-
+        return snapshot
     def _apply_read_state(self, snapshot: dict) -> None:
         """Owner thread: apply the QObject-visible state of a _read_state_data() snapshot.
 
@@ -2610,12 +2242,15 @@ class Backend(QObject):
         if len(text) > 64:
             return {"ok": False, "message": T("名称最多 64 个字符")}
         try:
+            # Phase 1: the configuration read/dump lives in Nano68BackupProvider
+            # (same provider the backup/restore slots use).
+            provider = self._feature_provider("backup")
             with self._device_session() as kb:
                 kb.start()
-                info = kb.get_info() or {}
-                data = n68.collect_all(kb)
+                snapshot = provider.collect(kb)
                 kb.stop()
-            out = n68.dump_to_dict(data, info)
+            data = (snapshot or {}).get("data") or {}
+            out = (snapshot or {}).get("dump") or {}
             new_fp = n68.config_fingerprint(data)
             dirpath = _profiles_dir(self._device_uid)
             for existing in sorted(glob.glob(os.path.join(dirpath, "*.json"))):
@@ -2769,7 +2404,12 @@ class Backend(QObject):
 
     @Slot(int, int, result="QVariantMap")
     def readAdvancedKey(self, layer, index) -> dict:
-        """Read only one key's advanced binding for the current layer."""
+        """Read only one key's advanced binding for the current layer.
+
+        Phase 1: the protocol reads + binding projection are in
+        Nano68AdvancedProvider.read_advanced; this slot keeps the guard,
+        input validation, session boundary and QML reply shape.
+        """
         guard = self._feature_guard("advanced")
         if guard:
             return guard
@@ -2778,93 +2418,67 @@ class Backend(QObject):
                 raise ValueError(T("无效层"))
             if not (0 <= index < 128):
                 raise ValueError(T("按键索引超出范围"))
+            provider = self._feature_provider("advanced")
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                layer_raw = kb.get_keymap_raw(layer)
-                default_raw = kb.get_default_keys_raw(0)
-                travel = n68.parse_travel(kb.get_travel_raw())
-                entry_type = layer_raw[3 * index] if 3 * index + 2 < len(layer_raw) else 0xFF
-                dsk = mt = tgl = b""
-                if entry_type == 0x90:
-                    dsk = kb.get_dsk()
-                elif entry_type == 0x91:
-                    tgl = kb.get_tgl()
-                elif entry_type == 0x92:
-                    mt = kb.get_mt()
+                result = provider.read_advanced(kb, int(layer), int(index))
                 kb.stop()
-            layer_entries = n68.decode_keymap(layer_raw)
-            identity = n68.decode_keymap(default_raw)
-            entry = layer_entries[index] if 0 <= index < len(layer_entries) else None
-            binding = _adv_binding(entry, layer_entries, identity, dsk, mt, tgl, travel, index)
+            if not result.ok:
+                raise RuntimeError(result.message)
+            binding = (result.data or {}).get("binding")
             return {"ok": True, "index": index, "layer": layer, "binding": binding}
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "message": str(exc)}
 
     @Slot(result="QVariantMap")
     def orphanReport(self) -> dict:
-        """Read-only report of advanced slots that no keymap entry references."""
+        """Read-only report of advanced slots no keymap entry references.
+
+        Phase 1: read sequence + orphan scan in Nano68AdvancedProvider.
+        """
         guard = self._feature_guard("advanced")
         if guard:
             return guard
         try:
+            provider = self._feature_provider("advanced")
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                layers = [kb.get_keymap_raw(li) for li in range(4)]
-                mt = kb.get_mt()
-                tgl = kb.get_tgl()
-                dsk = kb.get_dsk()
+                result = provider.orphan_report(kb)
                 kb.stop()
-            orphans = n68.orphan_slots(layers, mt, tgl, dsk)
-            return {"ok": True, "mt": orphans["mt"], "tgl": orphans["tgl"],
-                    "dsk": orphans["dsk"]}
+            if not result.ok:
+                raise RuntimeError(result.message)
+            data = result.data or {}
+            return {"ok": True, "mt": data.get("mt") or [],
+                    "tgl": data.get("tgl") or [], "dsk": data.get("dsk") or []}
         except Exception as exc:  # noqa: BLE001
             logger.warning("孤儿槽位检测失败：{}", exc)
             return {"ok": False, "message": str(exc)}
 
     @Slot(result="QVariantMap")
     def cleanOrphanSlots(self) -> dict:
-        """Zero advanced slots that no keymap entry references (with readback)."""
+        """Zero advanced slots that no keymap entry references (with readback).
+
+        Phase 1: orphan scan/zero/read-back verification live in
+        Nano68AdvancedProvider.clean_orphan_slots; the backend keeps the guard,
+        state refresh and user messages.
+        """
         guard = self._feature_guard("advanced")
         if guard:
             return guard
         try:
+            provider = self._feature_provider("advanced")
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                layers = [kb.get_keymap_raw(li) for li in range(4)]
-                mt = kb.get_mt()
-                tgl = kb.get_tgl()
-                dsk = kb.get_dsk()
-                orphans = n68.orphan_slots(layers, mt, tgl, dsk)
-                cleaned = {"mt": len(orphans["mt"]), "tgl": len(orphans["tgl"]),
-                           "dsk": len(orphans["dsk"])}
-                if sum(cleaned.values()):
-                    for slot in orphans["mt"]:
-                        kb.set_mt_slot(slot, bytes(6))
-                    for slot in orphans["tgl"]:
-                        kb.set_tgl_slot(slot, bytes(3))
-                    for slot in orphans["dsk"]:
-                        kb.set_dsk_slot(slot, bytes(0x18))
-                    time.sleep(0.2)
-                mt2 = kb.get_mt()
-                tgl2 = kb.get_tgl()
-                dsk2 = kb.get_dsk()
+                result = provider.clean_orphan_slots(kb)
                 kb.stop()
-            blocks = {"mt": (mt2, 6), "tgl": (tgl2, 3), "dsk": (dsk2, 0x18)}
-            dirty = []
-            for kind, slots in orphans.items():
-                blob, size = blocks[kind]
-                for slot in slots:
-                    if any(blob[slot * size:(slot + 1) * size]):
-                        dirty.append("%s %d" % (_ADV_SLOT_LABEL[kind], slot))
-            if dirty:
-                raise RuntimeError(T("清理回读不一致：%s") % ", ".join(dirty))
+            if not result.ok:
+                raise RuntimeError(result.message)
+            cleaned = (result.data or {}).get("cleaned") or {}
             self._refresh_after_write()
             if sum(cleaned.values()):
                 self._say(T("已清理孤儿槽位：MT %d / TGL %d / DKS %d") % (
-                    cleaned["mt"], cleaned["tgl"], cleaned["dsk"]))
+                    cleaned.get("mt", 0), cleaned.get("tgl", 0),
+                    cleaned.get("dsk", 0)))
             else:
                 self._say(T("没有需要清理的孤儿槽位"))
             return {"ok": True, "cleaned": cleaned}
@@ -3056,25 +2670,27 @@ class Backend(QObject):
                 raise ValueError(T("无效的灯效模式"))
             if side_mode not in range(5):
                 raise ValueError(T("无效的箱灯模式"))
+            # Phase 1: func-block byte assembly + write/settle/read live in
+            # Nano68LightingProvider; the backend keeps validation/read-back.
+            spec = {
+                "mode": int(mode), "brightness": int(brightness),
+                "speed": int(speed), "color": [int(r), int(g), int(b)],
+                "full_color": bool(full_color),
+                "side_mode": int(side_mode),
+                "side_brightness": int(side_brightness),
+                "side_speed": int(side_speed),
+                "side_color": [int(sr), int(sg), int(sb)],
+                "side_full_color": bool(side_full_color),
+            }
+            provider = self._feature_provider("lighting")
             with self._device_session() as kb:
                 kb.start()
-                func = bytearray(kb.get_func())
-                func[8] = mode
-                func[9] = brightness
-                func[10] = speed
-                forced_full = (mode in (1, 5))
-                func[12] = 1 if (full_color or forced_full) else (func[12] & ~1)
-                func[14], func[15], func[16] = r, g, b
-                func[0x18] = side_mode
-                func[0x19] = side_brightness
-                func[0x1A] = side_speed
-                func[0x1B] = 1 if (side_full_color or side_mode == 1) else 0
-                func[0x1D], func[0x1E], func[0x1F] = sr, sg, sb
-                kb.set_func(bytes(func))
-                time.sleep(0.2)
-                back = kb.get_func()
+                result = provider.apply_lighting(kb, spec)
                 kb.stop()
-            if bytes(back) != bytes(func):
+            if not result.ok:
+                raise RuntimeError(result.message)
+            data = result.data or {}
+            if bytes(data.get("back") or b"") != bytes(data.get("target") or b""):
                 raise RuntimeError(T("回读校验不一致"))
             self._info = self._read_state()
             self.updated.emit()
@@ -3083,25 +2699,26 @@ class Backend(QObject):
         except Exception as exc:  # noqa: BLE001
             self._say(T("灯效写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
-
     @Slot(int, float, float, float, float, float, int, result="QVariantMap")
     def applyKey(self, index, act, prt, rrt, pdz, rdz, trigger_type) -> dict:
         guard = self._feature_guard("travel.trigger")
         if guard:
             return guard
         try:
+            params = {
+                "actuation": act, "press_rt": prt, "release_rt": rrt,
+                "press_deadzone": pdz, "release_deadzone": rdz,
+                "trigger_type": None if trigger_type < 0 else trigger_type,
+            }
+            provider = self._feature_provider("travel")
             with self._device_session() as kb:
                 kb.start()
-                raw = kb.get_travel_raw()
-                old = raw[index * 8:index * 8 + 8]
-                new = n68.patch_entry(old, actuation=act, press_rt=prt, release_rt=rrt,
-                                      press_deadzone=pdz, release_deadzone=rdz,
-                                      trigger_type=None if trigger_type < 0 else trigger_type)
-                kb.set_travel_entry(index, new)
-                time.sleep(0.2)
-                back = kb.get_travel_raw()[index * 8:index * 8 + 8]
+                result = provider.write_travel(kb, int(index), params)
                 kb.stop()
-            if back != new:
+            if not result.ok:
+                raise RuntimeError(result.message)
+            data = result.data or {}
+            if bytes(data.get("back") or b"") != bytes(data.get("target") or b""):
                 raise RuntimeError(T("回读校验不一致"))
             self._info = self._read_state()
             self.updated.emit()
@@ -3110,15 +2727,16 @@ class Backend(QObject):
         except Exception as exc:  # noqa: BLE001
             self._say(T("键 %d 写入失败：%s") % (index, exc))
             return {"ok": False, "message": str(exc)}
-
     def _apply_perf_work(self, rate, debounce, stage) -> dict:
         """Blocking applyPerf body; no QObject mutation, safe in the worker thread.
 
         *stage* reports progress text (worker signal or main-thread busy caption).
-        The polling-rate/debounce write re-enumerates USB, so read-back
-        re-resolves the active keyboard by serial before every retry (M3);
-        the returned state snapshot carries the session's actual path for the
-        owner thread to rebind.
+        Phase 1: the func-block write and the read-back parsing live in the
+        performance provider; this method keeps the device-management policy -
+        the polling-rate/debounce write re-enumerates USB, so read-back
+        re-resolves the active keyboard by serial before every retry (M3); the
+        returned state snapshot carries the session actual path for the owner
+        thread to rebind.
         """
         try:
             if rate not in (1, 2, 3, 4):
@@ -3126,20 +2744,15 @@ class Backend(QObject):
             if debounce not in (0, 1, 2):
                 raise ValueError(T("无效防抖等级"))
             stage(T("正在写入轮询率与防抖…"))
+            provider = self._feature_provider("performance")
             with self._device_session() as kb:
                 kb.start()
-                func = bytearray(kb.get_func())
-                func[4] = (func[4] & 0xF0) | rate
-                func[7] = (func[7] & 0x1F) | ((debounce & 7) << 5)
-                target = bytes(func)
-                try:
-                    kb.set_func(target)
-                except (RuntimeError, TimeoutError, OSError):
-                    pass  # polling-rate change re-enumerates USB
+                result = provider.write_performance(kb, rate, debounce)
+                target = bytes((result.data or {}).get("target") or b"")
                 try:
                     kb.stop()
                 except Exception:
-                    pass
+                    pass  # polling-rate change re-enumerates USB
             stage(T("等待 USB 重新枚举…"))
             self._sleep_pumping(1.5)
             stage(T("正在回读校验…"))
@@ -3154,10 +2767,10 @@ class Backend(QObject):
                         or self._device_path
                     with self._device_session(candidate) as kb2:
                         kb2.start()
-                        back = kb2.get_func()
+                        back = bytes((provider.read_performance(kb2).data or {}).get("func") or b"")
                         kb2.stop()
                     verify_path = candidate
-                    ok = bytes(back) == target
+                    ok = back == target
                     break
                 except Exception:
                     verify_path = ""  # path may change again: re-resolve
@@ -3170,7 +2783,6 @@ class Backend(QObject):
         except (Exception, SystemExit) as exc:  # noqa: BLE001
             logger.warning("性能设置失败：{}", exc)
             return {"ok": False, "message": str(exc) or exc.__class__.__name__}
-
     @Slot(int, int, result="QVariantMap")
     def applyPerf(self, rate, debounce) -> dict:
         """Synchronous applyPerf (internal/CLI compatibility); QML uses applyPerfAsync."""
@@ -3207,18 +2819,15 @@ class Backend(QObject):
             return guard
         try:
             entry = _entry_token(token, allow_factory_fn)
+            provider = self._feature_provider("remap")
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                raw = kb.get_keymap_raw(layer)
-                old = bytes(raw[3 * index:3 * index + 3])
-                if old and old[0] not in (0x10, 0xFF, 0x00):
-                    n68._release_advanced(kb, layer, index, old)
-                kb.set_key_entry(layer, index, entry)
-                time.sleep(0.2)
-                back = kb.get_keymap_raw(layer)[3 * index:3 * index + 3]
+                result = provider.write_key(kb, int(layer), int(index), entry)
                 kb.stop()
-            if bytes(back) != entry:
+            if not result.ok:
+                raise RuntimeError(result.message)
+            data = result.data or {}
+            if bytes(data.get("back") or b"") != entry:
                 raise RuntimeError(T("回读校验不一致"))
             self._info = self._read_state()
             self.updated.emit()
@@ -3227,7 +2836,6 @@ class Backend(QObject):
         except Exception as exc:  # noqa: BLE001
             self._say(T("改键失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
-
     @Slot(int, "QVariantList", str, bool, result="QVariantMap")
     def setKeyMany(self, layer, indices, token, allow_factory_fn=False) -> dict:
         guard = self._feature_guard("remap.multi")
@@ -3238,20 +2846,16 @@ class Backend(QObject):
                 raise ValueError(T("无效层"))
             entry = _entry_token(token, allow_factory_fn)
             targets = self._normalize_indices(indices)
+            provider = self._feature_provider("remap")
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                for idx in targets:
-                    km = kb.get_keymap_raw(layer)
-                    old = bytes(km[3 * idx:3 * idx + 3])
-                    if old and old[0] not in (0x10, 0xFF, 0x00):
-                        n68._release_advanced(kb, layer, idx, old)
-                    kb.set_key_entry(layer, idx, entry)
-                time.sleep(0.2)
-                km2 = kb.get_keymap_raw(layer)
+                result = provider.write_keys(kb, int(layer), targets, entry)
                 kb.stop()
+            if not result.ok:
+                raise RuntimeError(result.message)
+            back = bytes((result.data or {}).get("back") or b"")
             for idx in targets:
-                if bytes(km2[3 * idx:3 * idx + 3]) != entry:
+                if bytes(back[3 * idx:3 * idx + 3]) != entry:
                     raise RuntimeError(T("改键回读不一致（键 %d）") % idx)
             self._refresh_after_write()
             self._say(T("已把 %d 个选中键改为 %s") % (len(targets), n68.decode_action(entry)))
@@ -3259,7 +2863,6 @@ class Backend(QObject):
         except Exception as exc:  # noqa: BLE001
             self._say(T("多键改键失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
-
     @Slot(int, "QVariantList", result="QVariantMap")
     def resetKeysMany(self, layer, indices) -> dict:
         guard = self._feature_guard("remap.multi")
@@ -3269,21 +2872,19 @@ class Backend(QObject):
             if layer not in (0, 1, 2, 3):
                 raise ValueError(T("无效层"))
             targets = self._normalize_indices(indices)
+            provider = self._feature_provider("remap")
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                defaults = kb.get_default_keys_raw(layer)
-                for idx in targets:
-                    km = kb.get_keymap_raw(layer)
-                    old = bytes(km[3 * idx:3 * idx + 3])
-                    if old and old[0] not in (0x10, 0xFF, 0x00):
-                        n68._release_advanced(kb, layer, idx, old)
-                    kb.set_key_entry(layer, idx, defaults[3 * idx:3 * idx + 3])
-                time.sleep(0.2)
-                km2 = kb.get_keymap_raw(layer)
+                result = provider.reset_keys(kb, int(layer), targets)
                 kb.stop()
+            if not result.ok:
+                raise RuntimeError(result.message)
+            data = result.data or {}
+            entries = data.get("entries") or {}
+            back = bytes(data.get("back") or b"")
             for idx in targets:
-                if bytes(km2[3 * idx:3 * idx + 3]) != defaults[3 * idx:3 * idx + 3]:
+                expected = bytes(entries.get(idx) or b"")
+                if bytes(back[3 * idx:3 * idx + 3]) != expected:
                     raise RuntimeError(T("恢复出厂回读不一致（键 %d）") % idx)
             self._refresh_after_write()
             self._say(T("已恢复 %d 个选中键的出厂键值") % len(targets))
@@ -3291,29 +2892,21 @@ class Backend(QObject):
         except Exception as exc:  # noqa: BLE001
             self._say(T("多键恢复出厂失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
-
     @Slot(int, int, result="QVariantMap")
     def resetKey(self, layer, index) -> dict:
         guard = self._feature_guard("remap")
         if guard:
             return guard
         try:
+            provider = self._feature_provider("remap")
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                defaults = kb.get_default_keys_raw(layer)
-                entry = bytes(defaults[3 * index:3 * index + 3])
-                if len(entry) != 3 or entry[0] == 0xFF:
-                    raise RuntimeError(T("该键没有出厂默认值"))
-                raw = kb.get_keymap_raw(layer)
-                old = bytes(raw[3 * index:3 * index + 3])
-                if old and old[0] not in (0x10, 0xFF, 0x00):
-                    n68._release_advanced(kb, layer, index, old)
-                kb.set_key_entry(layer, index, entry)
-                time.sleep(0.2)
-                back = kb.get_keymap_raw(layer)[3 * index:3 * index + 3]
+                result = provider.reset_key(kb, int(layer), int(index))
                 kb.stop()
-            if bytes(back) != entry:
+            if not result.ok:
+                raise RuntimeError(result.message)
+            data = result.data or {}
+            if bytes(data.get("back") or b"") != bytes(data.get("entry") or b""):
                 raise RuntimeError(T("回读校验不一致"))
             self._info = self._read_state()
             self.updated.emit()
@@ -3322,7 +2915,6 @@ class Backend(QObject):
         except Exception as exc:  # noqa: BLE001
             self._say(T("恢复失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
-
     @Slot(result=str)
     def officialImageUrl(self) -> str:
         path = os.path.join(ROOT, "assets", "nano68-official.webp")
@@ -3342,6 +2934,7 @@ class Backend(QObject):
 
     @Slot(int, int, str, str, int, result="QVariantMap")
     def bindMT(self, layer, index, tap, hold, delay) -> dict:
+        """Bind tap-hold (MT). Phase 1: transaction bytes in Nano68AdvancedProvider."""
         guard = self._feature_guard("advanced")
         if guard:
             return guard
@@ -3349,311 +2942,193 @@ class Backend(QObject):
         try:
             if not (10 <= delay <= 1000):
                 raise ValueError(T("MT 判定延迟必须在 10..1000ms"))
-            delay_raw = max(1, min(100, int(round(delay / 10.0))))
-            tap_b = n68.action_bytes(tap)
-            hold_b = n68.action_bytes(hold)
+            provider = self._feature_provider("advanced")
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                km = kb.get_keymap_raw(layer)
-                old = bytes(km[3 * index:3 * index + 3])
-                undo = _adv_undo_start(layer)
-                _adv_undo_capture_old(kb, undo, km, {index: old})
-                try:
-                    if old and old[0] not in (0x10, 0xFF, 0x00):
-                        undo["written"] = True
-                        n68._release_advanced(kb, layer, index, old)
-                    mt = kb.get_mt()
-                    free = _free_slots(mt, 6)
-                    if not free:
-                        raise RuntimeError(T("没有空闲 MT 槽位"))
-                    slot = free[0]
-                    _adv_undo_capture_slots(kb, undo, "mt", [slot], {"mt": mt})
-                    payload = tap_b + hold_b
-                    undo["written"] = True
-                    kb.set_mt_slot(slot, payload)
-                    entry = bytes([0x92, slot & 0xFF, delay_raw])
-                    kb.set_key_entry(layer, index, entry)
-                    time.sleep(0.2)
-                    mt2 = kb.get_mt()
-                    km2 = kb.get_keymap_raw(layer)
-                    kb.stop()
-                except Exception:
-                    if undo["written"]:
-                        undo["rolled"] = _adv_rollback(kb, undo, self._device_path)
-                    raise
-            if bytes(mt2[slot * 6:slot * 6 + 6]) != payload or bytes(km2[3 * index:3 * index + 3]) != entry:
+                result = provider.write_mt(
+                    kb, int(layer), int(index), tap, hold, delay,
+                    rollback=lambda item: _adv_rollback(kb, item,
+                                                        self._device_path))
+                kb.stop()
+            data = result.data or {}
+            undo = data.get("undo")
+            slot = int(data.get("slot") or 0)
+            if (bytes(data.get("mt2") or b"")[slot * 6:slot * 6 + 6]
+                    != bytes(data.get("payload") or b"")
+                    or bytes(data.get("km2") or b"")[3 * index:3 * index + 3]
+                    != bytes(data.get("entry") or b"")):
                 raise RuntimeError(T("回读校验不一致"))
             undo = None
             self._refresh_after_write()
-            self._say(T("已绑定 MT：单击 %s / 按住 %s（%dms）") % (tap, hold, delay_raw * 10))
+            delay_raw = int(data.get("delay_raw") or 0)
+            self._say(T("已绑定 MT：单击 %s / 按住 %s（%dms）") % (
+                tap, hold, delay_raw * 10))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
+            undo = getattr(exc, "undo", undo)
             msg = _adv_failure_message(exc, undo, self._device_path)
             self._say(T("绑定 MT 失败：%s") % msg)
             return {"ok": False, "message": msg}
 
     @Slot(int, int, str, str, str, str, float, float, float, float, int, int, int, int, result="QVariantMap")
     def bindDKS(self, layer, index, a1, a2, a3, a4, d1, d2, d3, d4, m1, m2, m3, m4) -> dict:
+        """Bind a DKS action set. Phase 1: transaction bytes in Nano68AdvancedProvider."""
         guard = self._feature_guard("advanced")
         if guard:
             return guard
         undo = None
         try:
+            provider = self._feature_provider("advanced")
             tokens = [a1, a2, a3, a4]
             masks = [int(x) for x in (m1, m2, m3, m4)]
-            actions = []
-            selected = 0
-            for i, tok in enumerate(tokens):
-                if not tok or str(tok).strip().upper() in ("", "NONE"):
-                    actions.append(bytes([0x10, 0x00, 0x00]))
-                    masks[i] = 0
-                else:
-                    actions.append(n68.action_bytes(tok))
-                    selected += 1
+            actions, masks, selected = provider.build_dks_actions(tokens, masks)
             if selected == 0:
                 raise ValueError(T("至少选择一个动作"))
-            depths = [_depth_raw(x) for x in (d1, d2, d3, d4)]
+            depths = [provider.depth_raw(x) for x in (d1, d2, d3, d4)]
             if any(not (0 <= m <= 0x3FF) for m in masks):
                 raise ValueError(T("DKS 区间掩码必须在 0..0x3FF"))
             if all(m == 0 for m in masks):
                 raise ValueError(T("至少拖选一个区间，否则按键会失灵"))
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                km = kb.get_keymap_raw(layer)
-                old = bytes(km[3 * index:3 * index + 3])
-                dsk = kb.get_dsk()
-                undo = _adv_undo_start(layer)
-                _adv_undo_capture_old(kb, undo, km, {index: old}, {"dsk": dsk})
-                try:
-                    if old and old[0] == 0x90:
-                        slot = old[1]
-                        block = bytearray(dsk[slot * 24:slot * 24 + 24])
-                    else:
-                        if old and old[0] not in (0x10, 0xFF, 0x00):
-                            undo["written"] = True
-                            n68._release_advanced(kb, layer, index, old)
-                        free = _free_slots(dsk, 24)
-                        if not free:
-                            raise RuntimeError(T("没有空闲 DKS 槽位"))
-                        slot = free[0]
-                        block = bytearray(n68.DKS_TEMPLATE)
-                    _adv_undo_capture_slots(kb, undo, "dsk", [slot], {"dsk": dsk})
-                    block[0:4] = bytes(depths)
-                    for i, act in enumerate(actions):
-                        block[4 + 5 * i:7 + 5 * i] = act
-                        block[7 + 5 * i] = masks[i] & 0xFF
-                        block[8 + 5 * i] = (masks[i] >> 8) & 0xFF
-                    undo["written"] = True
-                    kb.set_dsk_slot(slot, bytes(block))
-                    entry = bytes([0x90, slot & 0xFF, 0x00])
-                    kb.set_key_entry(layer, index, entry)
-                    time.sleep(0.2)
-                    dsk2 = kb.get_dsk()
-                    km2 = kb.get_keymap_raw(layer)
-                    kb.stop()
-                except Exception:
-                    if undo["written"]:
-                        undo["rolled"] = _adv_rollback(kb, undo, self._device_path)
-                    raise
-            if bytes(dsk2[slot * 24:slot * 24 + 24]) != bytes(block) or bytes(km2[3 * index:3 * index + 3]) != entry:
+                result = provider.write_dks(
+                    kb, int(layer), int(index), actions, masks, depths,
+                    rollback=lambda item: _adv_rollback(kb, item,
+                                                        self._device_path))
+                kb.stop()
+            data = result.data or {}
+            undo = data.get("undo")
+            slot = int(data.get("slot") or 0)
+            if (bytes(data.get("dsk2") or b"")[slot * 24:slot * 24 + 24]
+                    != bytes(data.get("block") or b"")
+                    or bytes(data.get("km2") or b"")[3 * index:3 * index + 3]
+                    != bytes(data.get("entry") or b"")):
                 raise RuntimeError(T("回读校验不一致"))
             undo = None
             self._refresh_after_write()
             self._say(T("已绑定 DKS（4 段深度 + 4 个动作 + 区间掩码）"))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
+            undo = getattr(exc, "undo", undo)
             msg = _adv_failure_message(exc, undo, self._device_path)
             self._say(T("绑定 DKS 失败：%s") % msg)
             return {"ok": False, "message": msg}
 
     @Slot(int, int, str, result="QVariantMap")
     def bindTGL(self, layer, index, target) -> dict:
+        """Bind a toggle. Phase 1: transaction bytes in Nano68AdvancedProvider."""
         guard = self._feature_guard("advanced")
         if guard:
             return guard
         undo = None
         try:
-            act = n68.action_bytes(target)
+            provider = self._feature_provider("advanced")
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                km = kb.get_keymap_raw(layer)
-                old = bytes(km[3 * index:3 * index + 3])
-                undo = _adv_undo_start(layer)
-                _adv_undo_capture_old(kb, undo, km, {index: old})
-                try:
-                    if old and old[0] not in (0x10, 0xFF, 0x00):
-                        undo["written"] = True
-                        n68._release_advanced(kb, layer, index, old)
-                    tgl = kb.get_tgl()
-                    free = _free_slots(tgl, 3)
-                    if not free:
-                        raise RuntimeError(T("没有空闲 TGL 槽位"))
-                    slot = free[0]
-                    _adv_undo_capture_slots(kb, undo, "tgl", [slot], {"tgl": tgl})
-                    undo["written"] = True
-                    kb.set_tgl_slot(slot, act)
-                    entry = bytes([0x91, slot & 0xFF, 0x00])
-                    kb.set_key_entry(layer, index, entry)
-                    time.sleep(0.2)
-                    tgl2 = kb.get_tgl()
-                    km2 = kb.get_keymap_raw(layer)
-                    kb.stop()
-                except Exception:
-                    if undo["written"]:
-                        undo["rolled"] = _adv_rollback(kb, undo, self._device_path)
-                    raise
-            if bytes(tgl2[slot * 3:slot * 3 + 3]) != act or bytes(km2[3 * index:3 * index + 3]) != entry:
+                result = provider.write_tgl(
+                    kb, int(layer), int(index), target,
+                    rollback=lambda item: _adv_rollback(kb, item,
+                                                        self._device_path))
+                kb.stop()
+            data = result.data or {}
+            undo = data.get("undo")
+            slot = int(data.get("slot") or 0)
+            if (bytes(data.get("tgl2") or b"")[slot * 3:slot * 3 + 3]
+                    != bytes(data.get("act") or b"")
+                    or bytes(data.get("km2") or b"")[3 * index:3 * index + 3]
+                    != bytes(data.get("entry") or b"")):
                 raise RuntimeError(T("回读校验不一致"))
             undo = None
             self._refresh_after_write()
             self._say(T("已绑定 TGL：切换 %s") % target)
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
+            undo = getattr(exc, "undo", undo)
             msg = _adv_failure_message(exc, undo, self._device_path)
             self._say(T("绑定 TGL 失败：%s") % msg)
             return {"ok": False, "message": msg}
 
     @Slot(int, int, int, str, str, result="QVariantMap")
     def bindPair(self, layer, index, partner, kind, mode) -> dict:
+        """Pair two keys (RS/OKS/SOCD). Phase 1: bytes in Nano68AdvancedProvider."""
         guard = self._feature_guard("advanced")
         if guard:
             return guard
         undo = None
         try:
+            provider = self._feature_provider("advanced")
             if partner == index:
                 raise ValueError(T("搭档键不能是自己"))
             if not (0 <= index < 128 and 0 <= partner < 128):
                 raise ValueError(T("按键索引超出范围"))
-            tbyte = {"socd": 0x94, "rs": 0x93, "oks": 0x95}.get(kind)
-            if tbyte is None:
+            if provider.pair_type(kind) is None:
                 raise ValueError(T("未知配对类型：") + str(kind))
-            nibble = {"last": (0, 0), "key1": (1, 2), "key2": (2, 1), "neutral": (3, 3)}
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                km = kb.get_keymap_raw(layer)
-                e1 = bytes(km[3 * index:3 * index + 3])
-                e2 = bytes(km[3 * partner:3 * partner + 3])
-                already_paired = (e1[0] == tbyte and e2[0] == tbyte
-                                  and e1[2] == partner and e2[2] == index)
-                if already_paired:
-                    if kind != "socd":
-                        kb.stop()
-                        return {"ok": True, "message": T("该配对已存在")}
-                    if mode not in nibble:
-                        raise ValueError(T("未知 SOCD 模式：") + str(mode))
-                    n1, n2 = nibble[mode]
-                    travel = bytearray(kb.get_travel_raw())
-                    undo = _adv_undo_start(layer)
-                    _adv_undo_capture_travel(kb, undo, (index, partner), travel=travel)
-                    travel[index * 8 + 1] = (travel[index * 8 + 1] & 0x0F) | (n1 << 4)
-                    travel[partner * 8 + 1] = (travel[partner * 8 + 1] & 0x0F) | (n2 << 4)
-                    try:
-                        undo["written"] = True
-                        kb.set_travel_entry(index, bytes(travel[index * 8:index * 8 + 8]))
-                        kb.set_travel_entry(partner, bytes(travel[partner * 8:partner * 8 + 8]))
-                        time.sleep(0.2)
-                        travel2 = kb.get_travel_raw()
-                        if bytes(travel2[index * 8:index * 8 + 8]) != bytes(travel[index * 8:index * 8 + 8]):
-                            raise RuntimeError(T("SOCD 优先级回读不一致"))
-                        if bytes(travel2[partner * 8:partner * 8 + 8]) != bytes(travel[partner * 8:partner * 8 + 8]):
-                            raise RuntimeError(T("SOCD 搭档优先级回读不一致"))
-                    except Exception:
-                        if undo["written"]:
-                            undo["rolled"] = _adv_rollback(kb, undo, self._device_path)
-                        raise
-                    undo = None
-                    kb.stop()
-                    self._refresh_after_write()
-                    self._say(T("已更新 SOCD 优先模式：") + mode)
-                    return {"ok": True, "message": T("SOCD 优先模式已更新")}
-                if e1[0] != 0x10 or e2[0] != 0x10:
-                    raise RuntimeError(T("配对需要两个普通键（请先解除高级键）"))
-                mt = kb.get_mt()
-                free = _free_slots(mt, 6)
-                if len(free) < 2:
-                    raise RuntimeError(T("没有足够的空闲 MT 槽位"))
-                s1, s2 = free[0], free[1]
-                if kind == "oks":
-                    slot1 = bytes(e1) + bytes([0x14, 0x00, e2[2]])
-                    slot2 = bytes(e2) + bytes([0x14, 0x00, e1[2]])
-                else:
-                    slot1 = bytes(e1) + bytes(e2)
-                    slot2 = bytes(e2) + bytes(e1)
-                ke1 = bytes([tbyte, s1 & 0xFF, partner & 0xFF])
-                ke2 = bytes([tbyte, s2 & 0xFF, index & 0xFF])
-                travel = None
-                n1 = n2 = 0
-                if kind == "socd":
-                    if mode not in nibble:
-                        raise ValueError(T("未知 SOCD 模式：") + str(mode))
-                    n1, n2 = nibble[mode]
-                    travel = bytearray(kb.get_travel_raw())
-                undo = _adv_undo_start(layer)
-                _adv_undo_capture_old(kb, undo, km, {index: e1, partner: e2})
-                _adv_undo_capture_slots(kb, undo, "mt", [s1, s2], {"mt": mt})
-                if travel is not None:
-                    _adv_undo_capture_travel(kb, undo, (index, partner), travel=travel)
-                    travel[index * 8 + 1] = (travel[index * 8 + 1] & 0x0F) | (n1 << 4)
-                    travel[partner * 8 + 1] = (travel[partner * 8 + 1] & 0x0F) | (n2 << 4)
-                try:
-                    undo["written"] = True
-                    kb.set_mt_slot(s1, slot1)
-                    kb.set_mt_slot(s2, slot2)
-                    kb.set_key_entry(layer, index, ke1)
-                    kb.set_key_entry(layer, partner, ke2)
-                    if travel is not None:
-                        kb.set_travel_entry(index, bytes(travel[index * 8:index * 8 + 8]))
-                        kb.set_travel_entry(partner, bytes(travel[partner * 8:partner * 8 + 8]))
-                    time.sleep(0.2)
-                    mt2 = kb.get_mt()
-                    km2 = kb.get_keymap_raw(layer)
-                    travel2 = kb.get_travel_raw()
-                    kb.stop()
-                except Exception:
-                    if undo["written"]:
-                        undo["rolled"] = _adv_rollback(kb, undo, self._device_path)
-                    raise
-            ok = (bytes(mt2[s1 * 6:s1 * 6 + 6]) == slot1 and bytes(mt2[s2 * 6:s2 * 6 + 6]) == slot2
-                  and bytes(km2[3 * index:3 * index + 3]) == ke1 and bytes(km2[3 * partner:3 * partner + 3]) == ke2)
-            if kind == "socd":
-                ok = ok and bytes(travel2[index * 8:index * 8 + 8]) == bytes(travel[index * 8:index * 8 + 8])
-                ok = ok and bytes(travel2[partner * 8:partner * 8 + 8]) == bytes(travel[partner * 8:partner * 8 + 8])
+                result = provider.write_pair(
+                    kb, int(layer), int(index), int(partner), str(kind), mode,
+                    rollback=lambda item: _adv_rollback(kb, item,
+                                                        self._device_path))
+                kb.stop()
+            data = result.data or {}
+            undo = data.get("undo")
+            if data.get("already_paired"):
+                return {"ok": True,
+                        "message": data.get("message") or T("该配对已存在")}
+            if data.get("socd_updated"):
+                undo = None
+                self._refresh_after_write()
+                self._say(T("已更新 SOCD 优先模式：") + str(mode))
+                return {"ok": True, "message": T("SOCD 优先模式已更新")}
+            s1 = int(data.get("s1") or 0)
+            s2 = int(data.get("s2") or 0)
+            mt2 = bytes(data.get("mt2") or b"")
+            km2 = bytes(data.get("km2") or b"")
+            ok = (mt2[s1 * 6:s1 * 6 + 6] == bytes(data.get("slot1") or b"")
+                  and mt2[s2 * 6:s2 * 6 + 6] == bytes(data.get("slot2") or b"")
+                  and km2[3 * index:3 * index + 3] == bytes(data.get("ke1") or b"")
+                  and km2[3 * partner:3 * partner + 3]
+                      == bytes(data.get("ke2") or b""))
+            travel_expected = data.get("travel_expected")
+            if travel_expected is not None:
+                travel2 = bytes(data.get("travel2") or b"")
+                expected1, expected2 = travel_expected
+                ok = ok and (travel2[index * 8:index * 8 + 8]
+                             == bytes(expected1))
+                ok = ok and (travel2[partner * 8:partner * 8 + 8]
+                             == bytes(expected2))
             if not ok:
                 raise RuntimeError(T("回读校验不一致"))
             undo = None
             self._refresh_after_write()
-            self._say(T("已绑定 %s 配对（搭档键 #%d）") % (kind.upper(), partner))
+            self._say(T("已绑定 %s 配对（搭档键 #%d）") % (str(kind).upper(),
+                                                         partner))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
+            undo = getattr(exc, "undo", undo)
             msg = _adv_failure_message(exc, undo, self._device_path)
             self._say(T("绑定配对失败：%s") % msg)
             return {"ok": False, "message": msg}
 
     @Slot(int, int, int, result="QVariantMap")
     def bindMacro(self, layer, index, number) -> dict:
+        """Bind a macro to a key. Phase 1: protocol in Nano68MacroProvider."""
         guard = self._feature_guard("macros.bind")
         if guard:
             return guard
         try:
             if not (1 <= number <= 10):
                 raise ValueError(T("宏编号必须在 1..10"))
-            entry = bytes([0x70, (number - 1) & 0xFF, 0x00])
+            provider = self._feature_provider("macros")
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                km = kb.get_keymap_raw(layer)
-                old = bytes(km[3 * index:3 * index + 3])
-                if old and old[0] not in (0x10, 0xFF, 0x00):
-                    n68._release_advanced(kb, layer, index, old)
-                kb.set_key_entry(layer, index, entry)
-                time.sleep(0.2)
-                km2 = kb.get_keymap_raw(layer)
+                result = provider.bind_macro(kb, int(layer), int(index),
+                                             int(number))
                 kb.stop()
-            if bytes(km2[3 * index:3 * index + 3]) != entry:
+            if not result.ok:
+                raise RuntimeError(result.message)
+            data = result.data or {}
+            if bytes(data.get("back") or b"") != bytes(data.get("entry") or b""):
                 raise RuntimeError(T("回读校验不一致"))
             self._refresh_after_write()
             self._say(T("已绑定宏 M%d") % number)
@@ -3664,26 +3139,18 @@ class Backend(QObject):
 
     @Slot(result="QVariantList")
     def readMacros(self):
+        """Read all macros. Phase 1: 0x0C read + projection in Nano68MacroProvider."""
         guard = self._feature_guard("macros")
         if guard:
             self._say(guard.get('message', ''))
             return []
         try:
+            provider = self._feature_provider("macros")
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                area = kb.read_chunks(n68.CMD["get_macro"], 0, 0x400)
+                result = provider.read_macros(kb)
                 kb.stop()
-            macros, _offs, _end = n68.parse_macro_area(area)
-            out = []
-            for i, steps in enumerate(macros):
-                items = []
-                for st in steps:
-                    name = n68.key_name(st["key"])
-                    items.append({"down": bool(st["down"]), "key": st["key"],
-                                  "keyName": name, "token": name, "delay": st["delay"]})
-                out.append({"number": i + 1, "steps": items})
-            return out
+            return result
         except Exception as exc:  # noqa: BLE001
             self._say(T("读取宏失败：%s") % exc)
             return []
@@ -3707,47 +3174,41 @@ class Backend(QObject):
 
     @Slot(int, str, result="QVariantMap")
     def writeMacro(self, number, spec) -> dict:
+        """Save one macro. Phase 1: protocol steps in Nano68MacroProvider.
+
+        The three-session orchestration (read area -> merge -> write area ->
+        settle -> read-back) deliberately stays here: it is the pre-migration
+        device flow and the backend owns the session boundary/settle policy.
+        """
         guard = self._feature_guard("macros")
         if guard:
             return guard
         try:
             if not (1 <= number <= 10):
                 raise ValueError(T("宏编号必须在 1..10"))
-            try:
-                steps = [] if not (spec or "").strip() else n68.parse_steps_spec(spec)
-            except SystemExit as exc:
-                raise ValueError(str(exc))
+            provider = self._feature_provider("macros")
+            steps = provider.steps_from_spec(spec)
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                area = kb.read_chunks(n68.CMD["get_macro"], 0, 0x400)
+                area = provider.read_area(kb)
                 kb.stop()
-            macros, _offs, _end = n68.parse_macro_area(area)
+            macros = provider.parse_area(area)
             if not steps and not macros[number - 1]:
                 # 已经是空宏：不写设备，避免无意义地重排整个宏区头部
                 self._say(T("宏 M%d 本来就是空的，未写入设备") % number)
                 return {"ok": True, "skipped": True}
             macros[number - 1] = steps
-            new_area = n68.build_macro_area(macros)
+            new_area = provider.build_area(macros)
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                addr = 0
-                while addr < len(new_area):
-                    part = new_area[addr:addr + 56]
-                    kb.set_block(n68.CMD["set_macro"], addr, part)
-                    addr += len(part)
+                provider.write_area(kb, new_area)
                 kb.stop()
             time.sleep(0.3)
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                back_area = kb.read_chunks(n68.CMD["get_macro"], 0, 0x400)
+                back_area = provider.read_area(kb)
                 kb.stop()
-            back, _o, _e = n68.parse_macro_area(back_area)
-            norm = lambda st: [(s["down"], s["key"], s["delay"]) for s in st]
-            if norm(back[number - 1]) != norm(steps):
-                raise RuntimeError(T("宏回读校验不一致"))
+            provider.verify_area(back_area, number, steps)
             self._say(T("宏 M%d 已保存（%d 步）") % (number, len(steps)))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
@@ -3771,13 +3232,14 @@ class Backend(QObject):
                 raise ValueError(T("按键索引超出范围"))
             if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
                 raise ValueError(T("RGB 必须在 0..255"))
+            provider = self._feature_provider("lighting")
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                kb.set_perkey_light(index, bytes([r, g, b]))
-                time.sleep(0.15)
-                block = kb.get_perkey_light()
+                result = provider.write_perkey(kb, int(index), (int(r), int(g), int(b)))
                 kb.stop()
+            if not result.ok:
+                raise RuntimeError(result.message)
+            block = bytes((result.data or {}).get("block") or b"")
             if bytes(block[index * 3:index * 3 + 3]) != bytes([r, g, b]):
                 raise RuntimeError(T("逐键颜色回读校验不一致"))
             self._refresh_after_write()
@@ -3786,7 +3248,6 @@ class Backend(QObject):
         except Exception as exc:  # noqa: BLE001
             self._say(T("写入逐键颜色失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
-
     @Slot(int, int, int, result="QVariantMap")
     def fillPerkey(self, r, g, b) -> dict:
         guard = self._feature_guard("lighting.perkey")
@@ -3803,14 +3264,14 @@ class Backend(QObject):
                     targets.append(idx)
             if not targets:
                 targets = list(range(128))
+            provider = self._feature_provider("lighting")
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                for idx in targets:
-                    kb.set_perkey_light(idx, bytes([r, g, b]))
-                time.sleep(0.2)
-                block = kb.get_perkey_light()
+                result = provider.write_perkey_many(kb, targets, (int(r), int(g), int(b)))
                 kb.stop()
+            if not result.ok:
+                raise RuntimeError(result.message)
+            block = bytes((result.data or {}).get("block") or b"")
             for idx in targets:
                 if bytes(block[idx * 3:idx * 3 + 3]) != bytes([r, g, b]):
                     raise RuntimeError(T("键 %d 回读校验不一致") % idx)
@@ -3820,22 +3281,20 @@ class Backend(QObject):
         except Exception as exc:  # noqa: BLE001
             self._say(T("批量填充失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
-
     @Slot(result="QVariantMap")
     def setCustomLightMode(self) -> dict:
         guard = self._feature_guard("lighting.custom_mode")
         if guard:
             return guard
         try:
+            provider = self._feature_provider("lighting")
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                func = bytearray(kb.get_func())
-                func[8] = 0
-                kb.set_func(bytes(func))
-                time.sleep(0.2)
-                back = kb.get_func()
+                result = provider.set_custom_mode(kb)
                 kb.stop()
+            if not result.ok:
+                raise RuntimeError(result.message)
+            back = bytes((result.data or {}).get("back") or b"")
             if back[8] != 0:
                 raise RuntimeError(T("回读校验不一致"))
             self._refresh_after_write()
@@ -3844,21 +3303,23 @@ class Backend(QObject):
         except Exception as exc:  # noqa: BLE001
             self._say(T("切换灯效模式失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
-
     @Slot(str, result="QVariantMap")
     def backup(self, path) -> dict:
+        """Backup the whole configuration. Phase 1: device read in Nano68BackupProvider."""
         guard = self._feature_guard("backup")
         if guard:
             return guard
         if self._long_op_active:
             return {"ok": False, "message": T("已有设备操作进行中，请稍候")}
         try:
+            provider = self._feature_provider("backup")
             with self._device_session() as kb:
                 kb.start()
-                info = kb.get_info() or {}
-                data = n68.collect_all(kb)
+                result = provider.backup(kb)
                 kb.stop()
-            out = n68.dump_to_dict(data, info)
+            if not result.ok:
+                raise RuntimeError(result.message)
+            out = (result.data or {}).get("dump") or {}
             _write_json_atomic(path, out)
             self._say(T("已备份到 %s") % path)
             return {"ok": True}
@@ -3867,19 +3328,27 @@ class Backend(QObject):
             return {"ok": False, "message": str(exc)}
 
     def _factory_reset_work(self, stage) -> dict:
-        """Blocking factoryReset body (backup -> 0xEE -> wait -> read); worker-safe."""
+        """Blocking factoryReset body (backup -> 0xEE -> wait -> read); worker-safe.
+
+        Phase 1: the configuration read and the 0xEE command live in
+        Nano68BackupProvider; the pre-restore file, the reconnect wait and the
+        state refresh orchestration stay here.
+        """
         saved = None
         try:
             stage(T("正在备份当前配置…"))
+            provider = self._feature_provider("backup")
             with self._device_session() as kb:
                 kb.start()
-                info = kb.get_info() or {}
-                data = n68.collect_all(kb)
-                saved = n68.save_pre_restore(n68.dump_to_dict(data, info))
+                result = provider.backup(kb)
+                if not result.ok:
+                    raise RuntimeError(result.message)
+                data = result.data or {}
+                saved = n68.save_pre_restore(data.get("dump") or {})
                 stage(T("正在发送恢复出厂设置…"))
-                rep = kb.factory_reset()
-            if rep is None:
-                raise RuntimeError(T("设备没有响应恢复出厂设置命令"))
+                # No session.stop() after 0xEE: the firmware resets itself and
+                # the legacy flow never sent a stop frame here.
+                provider.factory_reset(kb)
             stage(T("等待设备恢复…"))
             self._sleep_pumping(2.0)
             stage(T("正在读取设备状态…"))
@@ -3949,18 +3418,18 @@ class Backend(QObject):
                         pid = str(dev.get("pid", "")).lower()
                         if vid != hex(n68.VID).lower() or pid != hex(n68.PID).lower():
                             raise ValueError(T("备份来自其他设备（%s:%s），拒绝写入") % (vid, pid))
+                    provider = self._feature_provider("backup")
                     with self._device_session() as kb:
                         kb.start()
-                        info = kb.get_info() or {}
-                        cur = n68.collect_all(kb)
+                        snapshot = provider.read_config(kb)
                         kb.stop()
+                    cur = (snapshot or {}).get("data") or {}
                     self._set_busy_stage(T("正在保存 pre-restore 快照…"))
-                    saved = n68.save_pre_restore(n68.dump_to_dict(cur, info))
+                    saved = n68.save_pre_restore((snapshot or {}).get("dump") or {})
                     self._set_busy_stage(T("正在写入设备…"))
                     with self._device_session() as kb:
                         kb.start()
-                        n68.write_all(kb, data)
-                        time.sleep(0.5)
+                        provider.write_config(kb, data)
                         kb.stop()
                     self._set_busy_stage(T("等待设备重连…"))
                     self._sleep_pumping(1.5)
@@ -3968,7 +3437,8 @@ class Backend(QObject):
                     # Restore resets USB: wait for the same keyboard to
                     # re-enumerate and rebind its (possibly new) HID path (M3).
                     reconnect_path = self._wait_for_active_device()
-                    back = n68.read_all_with_retry(
+                    back = provider.read_all_with_retry(
+                        lambda target: self._device_session(target or None),
                         path=reconnect_path or self._device_path or None)
                     if back is None or any(back[k] != data[k] for k in data):
                         raise RuntimeError(T("还原后校验不一致"))
@@ -3984,12 +3454,12 @@ class Backend(QObject):
                         try:
                             with self._device_session() as kb:
                                 kb.start()
-                                n68.write_all(kb, cur)
-                                time.sleep(0.5)
+                                provider.write_config(kb, cur)
                                 kb.stop()
                             self._sleep_pumping(1.5)
                             reconnect_path = self._wait_for_active_device()
-                            rb = n68.read_all_with_retry(
+                            rb = provider.read_all_with_retry(
+                                lambda target: self._device_session(target or None),
                                 path=reconnect_path or self._device_path or None)
                             rolled = rb is not None and all(rb[k] == cur[k] for k in cur)
                         except Exception as rexc:  # noqa: BLE001
@@ -4009,13 +3479,21 @@ class Backend(QObject):
 
     @Slot(result="QVariantMap")
     def calStart(self) -> dict:
+        """Start calibration (0xA8). Phase 1: byte flow in Nano68CalibrationProvider.
+
+        The backend keeps the pre-cal snapshot file (data-safety policy) and
+        stores the snapshot handle; the provider applies the debug/brightness
+        bytes and the calibration start frame (restoring the snapshot if the
+        start fails midway).
+        """
         guard = self._feature_guard("calibration")
         if guard:
             return guard
         try:
+            provider = self._feature_provider("calibration")
             with self._device_session() as kb:
                 kb.start()
-                func = bytearray(kb.get_func())
+                func = provider.read_func(kb)
                 saved = "pre-cal-%s.json" % time.strftime("%Y%m%d-%H%M%S")
                 snapshot = bytes(func)
                 with open(saved, "w", encoding="utf-8") as fh:
@@ -4023,15 +3501,9 @@ class Backend(QObject):
                                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S")}, fh)
                 self._cal_snapshot = snapshot
                 self._cal_snapshot_path = saved
-                func[7] |= 0x08     # debugMode on for live reporting
-                func[9] = 0         # backlight off during calibration
-                try:
-                    kb.set_func(bytes(func))
-                    kb.xfer(n68.CMD["cal_start"], timeout=1.0)
-                except Exception:
-                    # restore the pre-calibration func if start failed midway
-                    kb.set_func(snapshot)
-                    raise
+                result = provider.start_calibration(kb, snapshot)
+                if not result.ok:
+                    raise RuntimeError(result.message)
                 kb.stop()
             self._say(T("校准已开始：请逐个按键到底并保持约 1 秒，重复 2-3 轮，完成后点结束"))
             return {"ok": True, "saved": saved}
@@ -4064,21 +3536,16 @@ class Backend(QObject):
                         break
                     except Exception:
                         continue
+            provider = self._feature_provider("calibration")
             with self._device_session() as kb:
                 kb.start()
-                answered = kb.xfer(n68.CMD["cal_end"], timeout=3.0)
-                current = bytearray(kb.get_func())
-                if snapshot is not None and len(snapshot) >= 16:
-                    target = bytearray(_cal_restore_target(bytes(current), snapshot))
-                else:
-                    target = bytearray(current)
-                    target[7] &= ~0x08
-                    target[9] = 60       # fallback when no snapshot exists
-                kb.set_func(bytes(target))
-                time.sleep(0.3)
-                back = kb.get_func()
+                result = provider.finish_calibration(kb, snapshot)
+                if not result.ok:
+                    raise RuntimeError(result.message)
                 kb.stop()
-            verified = bytes(back[:0x20]) == bytes(target[:0x20])
+            data = result.data or {}
+            answered = bool(data.get("answered"))
+            verified = bool(data.get("verified"))
             self._cal_snapshot = None
             self._cal_snapshot_path = None
             self._info = self._read_state()
@@ -4094,66 +3561,41 @@ class Backend(QObject):
 
     # ---------------- calibration live monitor (official flow) ----------------
     def _mon_xfer(self, cmd, key=0, length=0, addr=0, payload=b"", timeout=1.0):
-        """Send one frame on the monitor handle and wait for its reply (skips 0xA0 debug frames)."""
-        if not self._mon_hid:
+        """Shim: one raw-monitor frame through Nano68LiveInputMonitor (skips 0xA0)."""
+        if self._monitor is None:
             return None
-        frame = n68.build_frame(cmd, key, length, addr, payload)
-        self._mon_hid.write(b"\x00" + frame)
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            rx = self._mon_hid.read(max(30, int((deadline - time.time()) * 1000)))
-            if not rx:
-                continue
-            if rx[0] != 0x00:
-                continue
-            rep = n68.parse_reply(rx[1:])
-            if rep is not None and rep["cmd"] == cmd:
-                return rep
-        return None
+        return self._monitor.xfer(cmd, key, length, addr, payload, timeout)
 
     def _set_debug_bit(self, on: bool) -> bytes:
-        """Official calibration toggle: debugMode on + backlight off while monitoring."""
+        """Shim: Nano68CalibrationProvider.set_debug_bit inside the session boundary.
+
+        Official calibration toggle: debugMode on + backlight off while
+        monitoring; returns the pre-toggle func snapshot for later restore.
+        """
+        provider = self._feature_provider("calibration")
         with self._device_session() as kb:
             kb.start()
-            func = bytearray(kb.get_func())
-            snapshot = bytes(func)
-            if on:
-                func[7] |= 0x08
-                func[9] = 0          # backlight off during calibration
-            else:
-                func[7] &= ~0x08
-            kb.set_func(bytes(func))
-            time.sleep(0.15)
-            back = kb.get_func()
+            snapshot = provider.set_debug_bit(kb, bool(on))
             kb.stop()
-        if (back[7] & 0x08) != (0x08 if on else 0):
-            raise RuntimeError(T("调试模式回读校验不一致"))
-        if on and back[9] != 0:
-            raise RuntimeError(T("校准背光关闭回读校验不一致"))
         return snapshot
 
     def _restore_mon_func_snapshot(self) -> bool:
         """Best-effort restore of debugMode bit + brightness after a monitor abort.
 
         Takes and clears the snapshot first so an abnormal path can never restore
-        twice; normal stopCalMonitor/calSave keep their own restore flow.
+        twice; normal stopCalMonitor/calSave keep their own restore flow.  The
+        byte rules + verified write live in Nano68CalibrationProvider.
         """
         snap = self._mon_func_snapshot
         self._mon_func_snapshot = None
         if snap is None:
             return True
         try:
+            provider = self._feature_provider("calibration")
             with self._device_session() as kb:
                 kb.start()
-                func = bytearray(kb.get_func())
-                func[7] = (func[7] & ~0x08) | (snap[7] & 0x08)
-                func[9] = snap[9]
-                kb.set_func(bytes(func))
-                time.sleep(0.15)
-                back = kb.get_func()
+                provider.restore_snapshot(kb, snap, settle=0.15)
                 kb.stop()
-            if (back[7] & 0x08) != (snap[7] & 0x08) or back[9] != snap[9]:
-                raise RuntimeError(T("调试模式/亮度恢复校验不一致"))
             return True
         except Exception:  # noqa: BLE001
             logger.exception("实时上报中断后恢复调试模式/亮度失败")
@@ -4169,18 +3611,13 @@ class Backend(QObject):
                 return {"ok": True}
             if not self._cal_keymap:
                 self._info = self._read_state()
+            provider = self._feature_provider("calibration")
+            facade = self._features()
             self._mon_func_snapshot = self._set_debug_bit(True)
-            self._mon_hid = self._device_hid()
+            self._monitor = provider.open_monitor(facade.raw_hid_factory,
+                                                  self._device_path)
             # 先进入高速通信，设备才会推送实时调试帧
-            self._mon_hid.write(b"\x00" + n68.build_frame(n68.CMD["start"]))
-            deadline = time.time() + 1.0
-            while time.time() < deadline:
-                rx = self._mon_hid.read(120)
-                if not rx:
-                    continue
-                rep = n68.parse_reply(rx[1:])
-                if rep is not None and rep["cmd"] == n68.CMD["start"]:
-                    break
+            self._monitor.open()
             self._mon_last = {}
             self._mon_depth = {}
             self._cal_key_state = {}
@@ -4202,18 +3639,10 @@ class Backend(QObject):
             return {"ok": False, "message": str(exc)}
 
     def _cal_poll(self) -> None:
-        if not self._mon_hid:
+        if self._monitor is None:
             return
         try:
-            for _ in range(40):
-                rx = self._mon_hid.read(5)
-                if not rx:
-                    break
-                if rx[0] != 0x00:
-                    continue
-                frame = n68.parse_debug_frame(rx[1:65])
-                if frame is None:
-                    continue
+            for frame in self._monitor.read_debug_frames(40):
                 idx = self._cal_keymap.get(frame.get("action"))
                 if idx is None:
                     continue
@@ -4245,16 +3674,12 @@ class Backend(QObject):
             self._mon_timer.stop()
             self._mon_timer.deleteLater()
             self._mon_timer = None
-        if self._mon_hid is not None:
+        if self._monitor is not None:
             try:
-                self._mon_xfer(n68.CMD["stop"], timeout=0.5)
-            except Exception:
+                self._monitor.close()   # sends the 0x02 stop frame best effort
+            except Exception:  # noqa: BLE001 - teardown is best effort
                 pass
-            try:
-                self._mon_hid.close()
-            except Exception:
-                pass
-            self._mon_hid = None
+            self._monitor = None
         self._mon_last = {}
         self._mon_depth = {}
         self.calMonitorChanged.emit(False)
@@ -4269,17 +3694,11 @@ class Backend(QObject):
             snap = self._mon_func_snapshot
             self._mon_func_snapshot = None
             if snap is not None:
+                provider = self._feature_provider("calibration")
                 with self._device_session() as kb:
                     kb.start()
-                    func = bytearray(kb.get_func())
-                    func[7] = (func[7] & ~0x08) | (snap[7] & 0x08)
-                    func[9] = snap[9]
-                    kb.set_func(bytes(func))
-                    time.sleep(0.15)
-                    back = kb.get_func()
+                    provider.restore_snapshot(kb, snap, settle=0.15)
                     kb.stop()
-                if (back[7] & 0x08) != (snap[7] & 0x08) or back[9] != snap[9]:
-                    raise RuntimeError(T("调试模式/亮度恢复校验不一致"))
             self._say(T("已关闭实时行程上报"))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
@@ -4298,14 +3717,16 @@ class Backend(QObject):
                 return {"ok": True}
             if self._mon_timer is not None:
                 self._mon_timer.stop()
-            r = self._mon_xfer(n68.CMD["cal_start"], timeout=1.0)
+            provider = self._feature_provider("calibration")
+            result = provider.begin(self._monitor)
+            answered = bool((result.data or {}).get("answered"))
             self._cal_key_state = {}
             self._calibrating = True
             if self._mon_timer is not None:
                 self._mon_timer.start()
             self.calCalibratingChanged.emit(True)
             self._say(T("校准已开始：逐个按键到底并保持约 1 秒，重复 2-3 次，完成后点「保存校准」"))
-            return {"ok": True, "answered": bool(r)}
+            return {"ok": True, "answered": answered}
         except Exception as exc:  # noqa: BLE001
             self._say(T("开始校准失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
@@ -4322,7 +3743,9 @@ class Backend(QObject):
                 raise RuntimeError(T("尚未开始校准"))
             if self._mon_timer is not None:
                 self._mon_timer.stop()
-            r = self._mon_xfer(n68.CMD["cal_end"], timeout=3.0)
+            provider = self._feature_provider("calibration")
+            result = provider.save(self._monitor)
+            answered = bool((result.data or {}).get("answered"))
             self._calibrating = False
             self._stop_monitor_internal()
             snap = self._mon_func_snapshot
@@ -4330,27 +3753,22 @@ class Backend(QObject):
             if snap is not None:
                 with self._device_session() as kb:
                     kb.start()
-                    func = bytearray(kb.get_func())
-                    func[7] = (func[7] & ~0x08) | (snap[7] & 0x08)
-                    func[9] = snap[9]
-                    kb.set_func(bytes(func))
-                    time.sleep(0.2)
-                    back = kb.get_func()
+                    provider.restore_snapshot(kb, snap, settle=0.2)
                     kb.stop()
-                ok = (back[7] & 0x08) == (snap[7] & 0x08) and back[9] == snap[9]
+                ok = True
             else:
                 # 无快照时按回退目标（调试模式关闭、亮度 60）校验
                 with self._device_session() as kb:
                     kb.start()
-                    back = kb.get_func()
+                    state = provider.debug_state(kb)
                     kb.stop()
-                ok = (back[7] & 0x08) == 0 and back[9] == 60
+                ok = (not state["debug"]) and state["brightness"] == 60
             self._refresh_after_write()
             if not ok:
                 self._say(T("校准已保存，但亮度/调试模式回读校验不一致"))
-                return {"ok": False, "message": T("回读校验不一致"), "answered": bool(r)}
-            self._say(T("校准已保存（0xA9 %s），实时上报已关闭") % (T("已应答") if r else T("无应答但已接受")))
-            return {"ok": True, "answered": bool(r)}
+                return {"ok": False, "message": T("回读校验不一致"), "answered": answered}
+            self._say(T("校准已保存（0xA9 %s），实时上报已关闭") % (T("已应答") if answered else T("无应答但已接受")))
+            return {"ok": True, "answered": answered}
         except Exception as exc:  # noqa: BLE001
             self._say(T("保存校准失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
@@ -4458,10 +3876,14 @@ class Backend(QObject):
             res = self.startCalMonitor()
             if not res.get("ok"):
                 return res
+            # Phase 1: recording state comes from Nano68MacroProvider (frame ->
+            # step conversion + delays); the backend owns signals/messages.
+            self._rec_provider = self._feature_provider("macros")
+            self._rec_state = self._rec_provider.start_recording()
+            self._rec_steps = self._rec_state["steps"]
+            self._rec_key_state = self._rec_state["key_state"]
+            self._rec_last_t = self._rec_state["last_t"]
             self._recording = True
-            self._rec_steps = []
-            self._rec_key_state = {}
-            self._rec_last_t = time.monotonic()
             self.macroRecordingChanged.emit(True)
             self._say(T("宏录制已开始：按键盘录入，点击「停止录制」结束（录制期间背光会暂时关闭）"))
             return {"ok": True}
@@ -4477,38 +3899,48 @@ class Backend(QObject):
             self._recording = False
             self.macroRecordingChanged.emit(False)
             res = self.stopCalMonitor()
+            steps = self._rec_provider.stop_recording(self._rec_state) \
+                if self._rec_provider is not None else list(self._rec_steps)
             if res.get("ok"):
-                self._say(T("宏录制已结束：共 %d 步，检查/编辑后点击「保存宏」写入设备") % len(self._rec_steps))
+                self._say(T("宏录制已结束：共 %d 步，检查/编辑后点击「保存宏」写入设备") % len(steps))
             return res
         except Exception as exc:  # noqa: BLE001
             self._say(T("停止宏录制失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
+    def _record_provider_or_default(self):
+        provider = self._rec_provider
+        if provider is None:
+            provider = self._feature_provider("macros")
+        return provider
+
+    def _record_state(self):
+        if self._rec_state is None:
+            provider = self._record_provider_or_default()
+            self._rec_state = provider.start_recording()
+            self._rec_steps = self._rec_state["steps"]
+            self._rec_key_state = self._rec_state["key_state"]
+            self._rec_last_t = self._rec_state["last_t"]
+        return self._rec_state
+
     def _record_frame(self, frame: dict) -> None:
-        """Turn a 0xA0 debug frame into macro down/up steps (single HID keycodes)."""
-        kc = n68.action_to_macro_keycode(frame.get("action"))
-        if kc is None:
+        """Shim: 0xA0 frame -> macro step (Nano68MacroProvider.record_frame)."""
+        provider = self._record_provider_or_default()
+        step = provider.record_frame(self._record_state(), frame)
+        if step is None:
             return
-        mm = float(frame.get("travel_mm", 0.0))
-        pressed = self._rec_key_state.get(kc, False)
-        now = time.monotonic()
-        if not pressed and mm >= 1.0:
-            self._rec_key_state[kc] = True
-            self._record_step(True, kc, now)
-        elif pressed and mm <= 0.2:
-            self._rec_key_state[kc] = False
-            self._record_step(False, kc, now)
+        self._rec_last_t = self._rec_state["last_t"]
+        self.macroRecordStep.emit(1 if step["down"] else 0, step["key"],
+                                  step["delay"], step["token"])
 
     def _record_step(self, down: bool, kc: int, now: float) -> None:
-        if not self._rec_steps:
-            delay = 0
-        else:
-            delay = int(round((now - self._rec_last_t) * 1000))
-            delay = max(0, min(60000, delay))
-        self._rec_last_t = now
-        token = n68.key_name(kc)
-        self._rec_steps.append({"down": down, "key": kc, "delay": delay, "token": token})
-        self.macroRecordStep.emit(1 if down else 0, kc, delay, token)
+        """Shim: append one macro step (Nano68MacroProvider.record_step)."""
+        provider = self._record_provider_or_default()
+        step = provider.record_step(self._record_state(), bool(down),
+                                    int(kc), float(now))
+        self._rec_last_t = self._rec_state["last_t"]
+        self.macroRecordStep.emit(1 if step["down"] else 0, step["key"],
+                                  step["delay"], step["token"])
 
     @Slot(int, int, result="QVariantMap")
     def applyShaft(self, index, shaft_type) -> dict:
@@ -4518,17 +3950,15 @@ class Backend(QObject):
         try:
             if not (0 <= shaft_type <= 31):
                 raise ValueError(T("轴体编码超出范围"))
+            provider = self._feature_provider("travel")
             with self._device_session() as kb:
                 kb.start()
-                raw = kb.get_travel_raw()
-                old = raw[index * 8:index * 8 + 8]
-                new = bytearray(old)
-                new[0] = (new[0] & 0xE0) | (shaft_type & 0x1F)
-                kb.set_travel_entry(index, bytes(new))
-                time.sleep(0.2)
-                back = kb.get_travel_raw()[index * 8:index * 8 + 8]
+                result = provider.apply_shaft(kb, int(index), int(shaft_type))
                 kb.stop()
-            if back != bytes(new):
+            if not result.ok:
+                raise RuntimeError(result.message)
+            data = result.data or {}
+            if bytes(data.get("back") or b"") != bytes(data.get("target") or b""):
                 raise RuntimeError(T("回读校验不一致"))
             self._info = self._read_state()
             self.updated.emit()
@@ -4537,24 +3967,20 @@ class Backend(QObject):
         except Exception as exc:  # noqa: BLE001
             self._say(T("键 %d 轴体写入失败：%s") % (index, exc))
             return {"ok": False, "message": str(exc)}
-
     @Slot(bool, result="QVariantMap")
     def setBottomOptimize(self, on) -> dict:
         guard = self._feature_guard("performance.bottom_optimize")
         if guard:
             return guard
         try:
+            provider = self._feature_provider("performance")
             with self._device_session() as kb:
                 kb.start()
-                func = bytearray(kb.get_func())
-                if on:
-                    func[7] |= 0x02
-                else:
-                    func[7] &= ~0x02
-                kb.set_func(bytes(func))
-                time.sleep(0.2)
-                back = kb.get_func()
+                result = provider.set_bottom_optimize(kb, bool(on))
                 kb.stop()
+            if not result.ok:
+                raise RuntimeError(result.message)
+            back = bytes((result.data or {}).get("back") or b"")
             if ((back[7] >> 1) & 1) != (1 if on else 0):
                 raise RuntimeError(T("断触优化回读校验不一致"))
             self._info = self._read_state()
@@ -4564,7 +3990,6 @@ class Backend(QObject):
         except Exception as exc:  # noqa: BLE001
             self._say(T("断触优化写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
-
     @Slot(result="QVariantList")
     def shaftItems(self):
         return [
@@ -4596,31 +4021,31 @@ class Backend(QObject):
             raise RuntimeError(T("没有选择按键"))
         return out
 
-    def _bulk_travel(self, patcher, message):
+    def _bulk_travel(self, operation, message):
+        """Backend orchestration for the "apply to all keys" travel writes.
+
+        Phase 1: resolves the physical layout indexes (backend state), opens the
+        session and delegates the travel bytes/patch/chunk write to
+        operation(provider, session, indexes).  Read-back verification, state
+        refresh and the user message stay here.
+        """
         indexes = self._layout_indices()
         if not indexes:
             raise RuntimeError(T("没有可写入的物理按键"))
-        return self._bulk_travel_indices(indexes, patcher, message)
+        return self._bulk_travel_indices(indexes, operation, message)
 
-    def _bulk_travel_indices(self, indexes, patcher, message):
+    def _bulk_travel_indices(self, indexes, operation, message):
+        """Bulk travel write for an explicit index list (see _bulk_travel)."""
+        provider = self._feature_provider("travel")
         with self._device_session() as kb:
             kb.start()
-            kb.get_info()
-            raw = bytearray(kb.get_travel_raw())
-            changed = {}
-            for idx in indexes:
-                old = bytes(raw[idx * 8:idx * 8 + 8])
-                new = patcher(old, idx)
-                raw[idx * 8:idx * 8 + 8] = new
-                changed[idx] = new
-            addr = 0
-            while addr < 0x400:
-                part = bytes(raw[addr:addr + 56])
-                kb.set_travel_chunk(addr, part)
-                addr += len(part)
-            time.sleep(0.3)
-            back = kb.get_travel_raw()
+            result = operation(provider, kb, indexes)
             kb.stop()
+        if not result.ok:
+            raise RuntimeError(result.message)
+        data = result.data or {}
+        changed = data.get("changed") or {}
+        back = bytes(data.get("back") or b"")
         for idx, new in changed.items():
             if back[idx * 8:idx * 8 + 8] != new:
                 raise RuntimeError(T("写入回读不一致（键 %d）") % idx)
@@ -4635,9 +4060,9 @@ class Backend(QObject):
         if guard:
             return guard
         try:
-            def patcher(old, idx):
-                return n68.patch_entry(old, actuation=act)
-            return self._bulk_travel(patcher, T("已把行程写入全部 %d 键"))
+            def operation(provider, kb, indexes):
+                return provider.apply_actuation_all(kb, act, indexes)
+            return self._bulk_travel(operation, T("已把行程写入全部 %d 键"))
         except Exception as exc:  # noqa: BLE001
             self._say(T("全局行程写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
@@ -4650,11 +4075,13 @@ class Backend(QObject):
         try:
             if trigger_type not in (0, 1, 2):
                 raise ValueError(T("全局 RT 状态必须是 0/1/2"))
-            def patcher(old, idx):
-                return n68.patch_entry(old, trigger_type=trigger_type,
-                                       press_rt=press_rt, release_rt=release_rt)
+
+            def operation(provider, kb, indexes):
+                return provider.apply_rt_all(kb, trigger_type, press_rt,
+                                             release_rt, indexes)
+
             msg = T("已把 RT 设置（按下 %.2f / 抬起 %.2f mm）写入全部 %%d 键") % (press_rt, release_rt)
-            return self._bulk_travel(patcher, msg)
+            return self._bulk_travel(operation, msg)
         except Exception as exc:  # noqa: BLE001
             self._say(T("全局 RT 写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
@@ -4665,12 +4092,13 @@ class Backend(QObject):
         if guard:
             return guard
         try:
-            def patcher(old, idx):
-                return n68.patch_entry(old, press_deadzone=press_deadzone,
-                                       release_deadzone=release_deadzone)
+            def operation(provider, kb, indexes):
+                return provider.apply_deadzone_all(kb, press_deadzone,
+                                                   release_deadzone, indexes)
+
             msg = T("已把死区设置（触发 %.2f / 重置 %.2f mm）写入全部 %%d 键") % (
                 press_deadzone, release_deadzone)
-            return self._bulk_travel(patcher, msg)
+            return self._bulk_travel(operation, msg)
         except Exception as exc:  # noqa: BLE001
             self._say(T("全局死区写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
@@ -4684,11 +4112,16 @@ class Backend(QObject):
             targets = self._normalize_indices(indices)
             if trigger_type < 0:
                 trigger_type = None
-            def patcher(old, idx):
-                return n68.patch_entry(old, actuation=act, press_rt=prt, release_rt=rrt,
-                                       press_deadzone=pdz, release_deadzone=rdz,
-                                       trigger_type=trigger_type)
-            return self._bulk_travel_indices(targets, patcher, T("已写入 %d 个选中按键"))
+
+            def operation(provider, kb, indexes):
+                return provider.write_travel_many(kb, indexes, {
+                    "actuation": act, "press_rt": prt, "release_rt": rrt,
+                    "press_deadzone": pdz, "release_deadzone": rdz,
+                    "trigger_type": trigger_type,
+                })
+
+            return self._bulk_travel_indices(targets, operation,
+                                             T("已写入 %d 个选中按键"))
         except Exception as exc:  # noqa: BLE001
             self._say(T("多键行程写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
@@ -4702,15 +4135,15 @@ class Backend(QObject):
             if not (0 <= shaft_type <= 31):
                 raise ValueError(T("轴体编码超出范围"))
             targets = self._normalize_indices(indices)
-            def patcher(old, idx):
-                new = bytearray(old)
-                new[0] = (new[0] & 0xE0) | (shaft_type & 0x1F)
-                return bytes(new)
-            return self._bulk_travel_indices(targets, patcher, T("已把轴体写入 %d 个选中按键"))
+
+            def operation(provider, kb, indexes):
+                return provider.apply_shaft_many(kb, indexes, shaft_type)
+
+            return self._bulk_travel_indices(targets, operation,
+                                             T("已把轴体写入 %d 个选中按键"))
         except Exception as exc:  # noqa: BLE001
             self._say(T("多键轴体写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
-
     @Slot(result=int)
     def loadThemeMode(self) -> int:
         return load_theme_mode()
@@ -4818,14 +4251,14 @@ class Backend(QObject):
             if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
                 raise ValueError(T("RGB 必须在 0..255"))
             targets = self._normalize_indices(indices)
+            provider = self._feature_provider("lighting")
             with self._device_session() as kb:
                 kb.start()
-                kb.get_info()
-                for idx in targets:
-                    kb.set_perkey_light(idx, bytes([r, g, b]))
-                time.sleep(0.2)
-                block = kb.get_perkey_light()
+                result = provider.write_perkey_many(kb, targets, (int(r), int(g), int(b)))
                 kb.stop()
+            if not result.ok:
+                raise RuntimeError(result.message)
+            block = bytes((result.data or {}).get("block") or b"")
             for idx in targets:
                 if bytes(block[idx * 3:idx * 3 + 3]) != bytes([r, g, b]):
                     raise RuntimeError(T("键 %d 回读校验不一致") % idx)
