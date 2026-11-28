@@ -3549,15 +3549,30 @@ else:
                 check("HAL same path new device card updated (M5)",
                       _same_card.get("uid") == _same_new.uid
                       and _same_card.get("serial") == "SERIAL-NEW")
+                check("HAL connected card cannot be dismissed",
+                      _same_backend.dismissDevice(_same_path).get("ok") is False)
                 _same_adapter.descriptors = []
                 _same_backend._scan_devices(probe=True)
                 _same_backend._path_absent_polls[_same_path] = \
                     _backend_mod.KNOWN_PATH_TTL_SCANS - 1
                 _same_backend._scan_devices(probe=True)
-                check("HAL long-absent card pruned (M5)",
-                      _same_path not in _same_backend._known_paths
+                check("HAL long-absent card stays until dismissed",
+                      _same_path in _same_backend._known_paths
+                      and _same_path in [card["id"]
+                                         for card in _same_backend.devices])
+                _dismiss_result = _same_backend.dismissDevice(_same_path)
+                check("HAL disconnected card can be dismissed",
+                      _dismiss_result.get("ok") is True
+                      and _same_path not in _same_backend._known_paths
                       and _same_path not in [card["id"]
-                                            for card in _same_backend.devices])
+                                             for card in _same_backend.devices])
+                check("HAL dismissed card leaves empty state",
+                      len(_same_backend.devices) == 0)
+                _same_adapter.descriptors = [_same_new]
+                _same_backend._scan_devices(probe=True)
+                check("HAL re-plug recreates dismissed card",
+                      _same_path in [card["id"]
+                                     for card in _same_backend.devices])
             finally:
                 _close_backend(_same_backend)
                 _device_registry.set_adapters(None)

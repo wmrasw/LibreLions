@@ -38,6 +38,8 @@ Rectangle {
     property string identityWarning: ""
 
     signal clicked()
+    // 断连占位卡右上角 ×；已连接设备不显示也不允许移除
+    signal dismissRequested()
 
     readonly property bool hoverable: interactive && connected && !switching
     readonly property bool dimmed: !connected
@@ -227,6 +229,39 @@ Rectangle {
                     font.pixelSize: card.compact ? 15 : 17
                 }
             }
+        }
+    }
+
+    // 断连卡片右上角 ×：只移除占位卡，已连接设备不显示
+    Rectangle {
+        id: dismissButton
+        objectName: "dismissDeviceButton"
+        visible: !card.connected && !card.switching
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: 12
+        anchors.rightMargin: 12
+        width: 26
+        height: 26
+        radius: 13
+        z: 3
+        color: dismissMouse.containsMouse ? HusTheme.Primary.colorFillSecondary
+                                          : "transparent"
+
+        HusIconText {
+            anchors.centerIn: parent
+            iconSource: HusIcon.CloseOutlined
+            iconSize: 13
+            color: dismissMouse.containsMouse ? HusTheme.Primary.colorTextSecondary
+                                              : HusTheme.Primary.colorTextTertiary
+        }
+
+        MouseArea {
+            id: dismissMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: card.dismissRequested()
         }
     }
 

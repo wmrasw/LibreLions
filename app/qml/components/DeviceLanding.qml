@@ -140,6 +140,27 @@ Item {
     }
 
     // 点击卡片：非 active 先切换，成功后再进入配置；active 直接进入。
+    function dismissDevice(dev) {
+        if (!dev || root.deviceConnected(dev) || backend.busy)
+            return;
+        var id = root.deviceId(dev);
+        if (id === "")
+            return;
+        var result = null;
+        try {
+            if (typeof backend.dismissDevice === "function")
+                result = backend.dismissDevice(id);
+            else if (typeof backend.dismissDisconnectedDevice === "function") {
+                backend.dismissDisconnectedDevice();
+                result = { "ok": true };
+            }
+        } catch (err) {
+            result = null;
+        }
+        if ((!result || result.ok !== true) && result && result.message)
+            backend.showToast(result.message);
+    }
+
     function activateDevice(dev) {
         if (!dev || root.switchingId !== "" || backend.busy)
             return;
@@ -257,6 +278,7 @@ Item {
         interactive: root.deviceConnected(root.firstDevice) && !backend.busy && root.switchingId === ""
         switching: root.switchingId === root.deviceId(root.firstDevice)
         onClicked: root.activateDevice(root.firstDevice)
+        onDismissRequested: root.dismissDevice(root.firstDevice)
     }
 
     // ---------------- 多设备：响应式两列/单列 + 滚动 ----------------
@@ -330,6 +352,7 @@ Item {
                                      && !backend.busy
                                      && root.switchingId === ""
                         onClicked: root.activateDevice(modelData)
+                        onDismissRequested: root.dismissDevice(modelData)
                     }
                 }
             }

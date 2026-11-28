@@ -1107,25 +1107,14 @@ class Backend(QObject):
         self._path_absent_polls.pop(path, None)
 
     def _prune_absent_cards(self) -> None:
-        """Forget cards that stayed disconnected for a long time (bounded cache).
+        """Keep disconnected cards until the user dismisses them.
 
-        The active path is never pruned, and a card survives a short unplug so
-        the UI can still show a disconnected device; only a path absent for
-        roughly five minutes of scans is dropped.
+        A keyboard card is an intentional placeholder after unplug: the user
+        may re-plug the same port, and the card is also the only place to show
+        the custom name/profile of that physical device.  Removal is therefore
+        explicit (dismissDevice), never a scan-count TTL.
         """
-        active = self._device_path
-        for path in list(self._known_paths):
-            if not path or path == active or path in self._present_paths:
-                self._path_absent_polls.pop(path, None)
-                continue
-            count = self._path_absent_polls.get(path, 0) + 1
-            if count < KNOWN_PATH_TTL_SCANS:
-                self._path_absent_polls[path] = count
-                continue
-            self._path_absent_polls.pop(path, None)
-            self._known_paths.discard(path)
-            self._descriptor_cache.pop(path, None)
-            self._device_meta.pop(path, None)
+        return
 
     def _set_active_path(self, path: str) -> bool:
         """Switch the active device path, clear per-device state and notify QML."""
@@ -1683,9 +1672,45 @@ class Backend(QObject):
 
     @Slot()
     def dismissDisconnectedDevice(self) -> None:
+        # Legacy single-device entry point: dismiss the active path when it is
+        # disconnected.  New QML calls dismissDevice(id) for a specific card.
+        if self._device_path and self._device_path not in self._present_paths:
+            self.dismissDevice(self._device_path)
+            return
         if self._device_seen:
             self._device_seen = False
             self.deviceSeenChanged.emit()
+
+    @Slot(str, result="QVariantMap")
+    def dismissDevice(self, device_id) -> dict:
+        """Remove one disconnected device card, keeping it until dismissed.
+
+        Connected cards cannot be dismissed; unplugging a keyboard keeps its
+        card as a placeholder (no TTL auto-prune), and the user removes it via
+        the card close button.  Dismissing the last card leaves the empty
+        state; a later re-plug of the same HID path recreates the card.
+        """
+        target = str(device_id or "")
+        if not target:
+            return {"ok": False, "message": T("设备未连接")}
+        if target in self._present_paths:
+            return {"ok": False, "message": T("设备仍连接，无法移除")}
+        if target not in self._known_paths and target != self._device_path:
+            return {"ok": False, "message": T("未找到该设备")}
+        was_active = target == self._device_path
+        self._known_paths.discard(target)
+        self._descriptor_cache.pop(target, None)
+        self._device_meta.pop(target, None)
+        self._effective_uids.pop(target, None)
+        self._path_absent_polls.pop(target, None)
+        if was_active:
+            self._clear_active_binding()
+        else:
+            self._rebuild_cards()
+        if not self._known_paths and not self._device_path and self._device_seen:
+            self._device_seen = False
+            self.deviceSeenChanged.emit()
+        return {"ok": True}
 
     @Slot(str, result="QVariantMap")
     def renameDevice(self, name) -> dict:
