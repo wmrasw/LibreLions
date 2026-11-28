@@ -83,14 +83,18 @@ Item {
         return -1;
     }
 
+    readonly property int macroSlotCount: {
+        var value = root.dev && root.dev.limits ? root.dev.limits.macroSlots : undefined;
+        return (typeof value === "number" && value > 0) ? Math.floor(value) : 10;
+    }
+
     function loadMacros(quiet) {
         if (!root.dev.ok)
             return false;
         // quiet=true 用于进入页面时自动重置：真实读取设备但不闪全屏遮罩。
         var read = quiet ? backend.readMacrosQuiet() : backend.readMacros();
-        // readMacros 失败时会返回 []，而成功固定返回 10 个槽位。
         // 读取失败不能当成“全部宏为空”，否则会清掉用户正在编辑的步骤。
-        if (!read || read.length !== 10) {
+        if (!read || read.length !== root.macroSlotCount) {
             if (!backend.message || backend.message.length === 0) {
                 var win = root.Window.window;
                 if (win && win.showToast)
@@ -100,7 +104,7 @@ Item {
         }
         macros = read;
         var list = [];
-        for (var n = 1; n <= 10; n++) {
+        for (var n = 1; n <= root.macroSlotCount; n++) {
             var count = 0;
             for (var i = 0; i < macros.length; i++)
                 if (macros[i].number === n) count = macros[i].steps.length;

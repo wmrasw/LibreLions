@@ -204,6 +204,7 @@ class Nano68StateProvider(StateFeature):
             "keys": len(layout),
             "macroSlots": _MACRO_SLOTS,
             "macroBytes": _MACRO_BYTES,
+            "matrixKeys": _KEY_COUNT,
             "slots": {name: dict(info_value) for name, info_value in slots.items()},
             "brightness": {"min": 0, "max": 100},
             "speed": {"min": 0, "max": 4},

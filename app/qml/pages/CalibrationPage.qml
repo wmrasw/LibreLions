@@ -19,10 +19,14 @@ Item {
     property bool calibrating: false
     property var depths: []
     property var calStates: []
+    readonly property int matrixKeyCount: {
+        var value = root.dev && root.dev.limits ? root.dev.limits.matrixKeys : undefined;
+        return (typeof value === "number" && value > 0) ? Math.floor(value) : 128;
+    }
 
     Component.onCompleted: {
         var a = [];
-        for (var i = 0; i < 128; i++) a.push(0);
+        for (var i = 0; i < root.matrixKeyCount; i++) a.push(0);
         depths = a;
         calStates = a.slice();
     }
@@ -37,7 +41,7 @@ Item {
 
     function clearDepths() {
         var a = [];
-        for (var i = 0; i < 128; i++) a.push(0);
+        for (var i = 0; i < root.matrixKeyCount; i++) a.push(0);
         depths = a;
         calStates = a.slice();
     }

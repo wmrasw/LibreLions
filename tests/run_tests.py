@@ -330,6 +330,30 @@ def _qml_capability_harness() -> int:
             return "1.111.3-fake"
 
         @Slot(result=str)
+        def commitHash(self):
+            return "test1234"
+
+        @Slot(str, result=bool)
+        def experimentalAcknowledged(self, key):
+            return False
+
+        @Slot(str, result=bool)
+        def acknowledgeExperimental(self, key):
+            return True
+
+        @Slot(str, str, result=bool)
+        def firmwareWarningAcknowledged(self, device_uid, firmware):
+            return False
+
+        @Slot(str, str, result=bool)
+        def acknowledgeFirmwareWarning(self, device_uid, firmware):
+            return True
+
+        @Slot(result="QVariantMap")
+        def requestLocalDataReset(self):
+            return {"ok": True}
+
+        @Slot(result=str)
         def officialImageUrl(self):
             return ""
 
@@ -410,6 +434,14 @@ def _qml_capability_harness() -> int:
             return win.findChild(QObject, name)
 
         check("QML window loaded", win is not None)
+        check("QML release dialogs and settings controls wired",
+              win.findChild(QObject, "aboutCommitHash") is not None
+              and win.findChild(QObject, "resetLocalDataButton") is not None
+              and win.findChild(QObject, "resetLocalDataDialog") is not None
+              and win.findChild(QObject, "finalResetLocalDataDialog") is not None
+              and win.findChild(QObject, "experimentalDeviceDialog") is not None
+              and win.findChild(QObject, "firmwareNoticeDialog") is not None
+              and win.findChild(QObject, "settingsInputBlocker") is not None)
         check("QML NANO68-shaped caps keep all nav items",
               nav_keys() == ["remap", "lighting", "keys", "advanced", "macro",
                              "calibration", "config"])
@@ -3053,9 +3085,10 @@ check("HAL NANO68 canonical golden flat info item-by-item equal",
 check("HAL NANO68 canonical golden limits additive",
       all(_new_limits.get(key) == value
           for key, value in _legacy_limits.items())
-      and set(_new_limits) - set(_legacy_limits) == {"lighting"}
+      and set(_new_limits) - set(_legacy_limits) == {"lighting", "matrixKeys"}
       and _new_limits["lighting"] == {"modeCount": 24, "offIndex": 23,
-                                      "sideModeCount": 5, "sideOffIndex": 4})
+                                      "sideModeCount": 5, "sideOffIndex": 4}
+      and _new_limits["matrixKeys"] == 128)
 _new_layout = _new_info["layout"]
 check("HAL NANO68 canonical golden layout labels/adv",
       len(_new_layout) == 68
@@ -3117,6 +3150,7 @@ check("HAL NANO68 state limits span layers/keys/macros/travel/lighting",
       and _provider_info["limits"]["keys"] == len(_provider_info["layout"])
       and _provider_info["limits"]["macroSlots"] == 10
       and _provider_info["limits"]["macroBytes"] == 0x400
+      and _provider_info["limits"]["matrixKeys"] == 128
       and _provider_info["limits"]["brightness"] == {"min": 0, "max": 100}
       and _provider_info["limits"]["speed"] == {"min": 0, "max": 4}
       and _provider_info["limits"]["travelMm"] == {"min": 0.05, "max": 3.4}
