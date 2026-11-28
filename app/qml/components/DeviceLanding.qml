@@ -132,11 +132,21 @@ Item {
     }
 
     // 重新枚举设备（插拔/热插拔兜底）；新 backend 用 refreshDevices()，旧接口退化为 refresh()。
+    // 枚举通常很快，不一定有遮罩可看，所以手动刷新后固定给一个 toast。
     function refreshDevices() {
-        if (typeof backend.refreshDevices === "function")
-            backend.refreshDevices();
-        else
-            backend.refresh();
+        var result = null;
+        try {
+            result = typeof backend.refreshDevices === "function"
+                     ? backend.refreshDevices() : backend.refresh();
+        } catch (err) {
+            result = { "ok": false, "message": String(err) };
+        }
+        if (result && result.ok === false) {
+            if (result.message)
+                backend.showToast(result.message);
+            return;
+        }
+        backend.showToast(qsTr("设备列表已刷新"));
     }
 
     // 点击卡片：非 active 先切换，成功后再进入配置；active 直接进入。
