@@ -1,6 +1,6 @@
 # LibreLions — NANO68 控制中心
 
-> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.110.2（2026-11-27）** 的架构与现状。
+> 当前状态、版本与交接说明见 **HANDOFF.md**；审计结论见 **AUDIT.md**，路线图见 **ROADMAP.md**。本文件描述 **v1.110.3（2026-11-28）** 的架构与现状。
 
 Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软件，包含命令行 `n68.py` 与 PySide6 + QML 图形界面 `app/`。协议由官方网页驱动逆向并实机验证，完全离线运行、不需要管理员权限。本项目为非官方工具，与 Madlions（美加狮）无关联。
 
@@ -11,31 +11,31 @@ Madlions NANO68（VID:PID `373B:1064`）的第三方开源本地驱动/配置软
 - **组件库**：PyHuskarUI 0.7（Ant Design for QML，Apache-2.0）/ HuskarUI（MIT）
 - **键盘图**：68 键 65% 物理布局（16×5 单位；底行 SPACE 7u、RAlt/@FN/RCtrl x10/11/12、方向键 x13/14/15，16 列无空洞），自绘 QML 键帽，支持 4 层切换、多选、参数小字与悬浮提示
 - **驱动核心**：`n68.py`，2800 行，仅 Python 标准库（ctypes Win32 HID）；CLI 29 个子命令、CMD 表 27 项、改键选项 149 个；含 Windows 命名互斥跨进程设备锁
-- **测试**：`tests/run_tests.py` 923 行、102 项离线 check，不需要连接键盘；`tests/i18n_check.py` 135 行、15 项 i18n 检查；`tests/visual_check.py` 186 行做截图结构/亮暗差异检查
-- **i18n**：Qt 标准 qsTr/QTranslator/lupdate/lrelease；`app/i18n.py` 提供 `T()`（Backend 上下文）与 QML i18n 桥（language/availableLanguages/setLanguage/restartApplication）；语言切换保存 uiLanguage 后自动重启（释放单实例锁 + QProcess.startDetached，失败保留手动提示）；`app/translations/librelions_en_US.ts`（762 条、4264 行）/`.qm`（91618 字节）；`tools/build_i18n.py` 提取/编译
+- **测试**：`tests/run_tests.py` 923 行、102 项离线 check，不需要连接键盘；`tests/i18n_check.py` 157 行、17 项 i18n 检查；`tests/visual_check.py` 186 行做截图结构/亮暗差异检查
+- **i18n**：Qt 标准 qsTr/QTranslator/lupdate/lrelease；`app/i18n.py`（400 行）提供 `T()`（Backend 上下文）与 QML i18n 桥（language/availableLanguages/setLanguage/restartApplication）；选当前语言直接忽略（no-op），切换语言只保存 uiLanguage 并自动重启（不现场 retranslate，避免 LSegmented 回调误存 accentMode；释放单实例锁 + QProcess.startDetached，失败保留手动提示）；`app/translations/librelions_en_US.ts`（762 条、4264 行）/`.qm`（91618 字节）；`tools/build_i18n.py` 提取/编译
 
 ## 目录结构
 
 ```text
 nano68/
-├─ app/                     # PySide6 + QML 图形界面（QML 共 9944 行）
+├─ app/                     # PySide6 + QML 图形界面（QML 共 9950 行）
 │  ├─ main.py               # 入口（323 行；启动按 uiLanguage 安装 QTranslator；语言切换自动重启 handler：释放 QLockFile + QProcess.startDetached + 退出；aboutToQuit 的 teardown_qml：先销毁 QML 引擎再 shutdown backend，关闭期 QML 警告降 DEBUG；GUI 设 N68_DEVICE_LOCK_TIMEOUT=1.0）
 │  ├─ backend.py            # QObject 桥接：QML <-> n68.py（3420 行，79 个 @Slot / 22 个 Signal / 7 个 @Property；v1.109 后台 QThread/worker、applyPerfAsync/factoryResetAsync、operation signals；用户可见文案包 T()）
 │  ├─ theme_bridge.py       # 强调色桥接与持久化（v1.104 新增 default 模式 #722ED1；setAccentMode 允许 default/system/custom）
 │  ├─ ui_settings.py        # ui-settings.json 读写（themeMode/accentMode/customAccent；v1.104 起 accentMode 校验允许 default/system/custom）
-│  ├─ i18n.py               # 界面语言持久化 + QTranslator 安装 + QML i18n 桥（含 restartApplication）+ Python T() helper（383 行）
+│  ├─ i18n.py               # 界面语言持久化 + QTranslator 安装 + QML i18n 桥（含 restartApplication；同语言 no-op/切换只保存+重启不 retranslate）+ Python T() helper（400 行）
 │  ├─ translations/         # librelions_en_US.ts（4264 行/762 条，0 unfinished）/ librelions_en_US.qm（91618 字节）
 │  ├─ layout.json           # 68 键物理布局（447 行；底行 SPACE 7u，RAlt/@FN/RCtrl x10/11/12，方向键 x13/14/15，16 列无空洞）
 │  └─ qml/
 │     ├─ Main.qml           # HusWindow（无边框标题栏）+ HusMenu 侧边栏 + 页面栈 + 设置层/键盘测试覆盖层 + 未保存拦截 + 外观应用遮罩（862 行）
-│     ├─ pages/             # 11 个页面文件，共 6923 行（7 主导航页 + 2 子页 + 设置页（830 行，语言下拉自动重启）+ 键盘测试页；KeysPage 868 行含英文布局修复）
+│     ├─ pages/             # 11 个页面文件，共 6929 行（7 主导航页 + 2 子页 + 设置页（836 行，语言下拉自动重启/同语言忽略）+ 键盘测试页；KeysPage 868 行含英文布局修复）
 │     └─ components/        # 11 个组件文件，共 2140 行（键盘图、设备页（v1.109.1 空状态上移 -24）、LModal 统一弹窗、BusyOverlay 全窗遮罩（含「应用中…」无转圈模式）、LSelect、LSegmented、LColorPicker committed 信号等）
 ├─ n68.py                   # 驱动核心 + CLI（2800 行，仅标准库；含跨进程设备锁、clean-orphans / factory-reset 等维护子命令）
 ├─ run_app.py / start.bat   # 图形界面启动
 ├─ install.bat              # 一次性安装依赖
 ├─ requirements.txt         # PySide6-Essentials / PyHuskarUI / loguru
 ├─ tests/run_tests.py       # 离线协议与 GUI 后端测试（102 项，含 3 项设备锁回归）
-├─ tests/i18n_check.py      # i18n 检查（15 项：语言隔离/T()/TS 762 条/QML CJK qsTr 等）
+├─ tests/i18n_check.py      # i18n 检查（17 项：语言隔离/T()/TS 762 条/QML CJK qsTr/同语言 no-op/切换保留 accent 等）
 ├─ tests/visual_check.py    # 截图结构检查（37 图 / 14 组亮暗对，尺寸/非空白/差异）
 ├─ tools/build_i18n.py      # 翻译提取/编译工具（lupdate + Python T() / lrelease）
 ├─ README.md                # 使用 + 协议文档（CC BY 4.0）
@@ -103,7 +103,7 @@ python -m app --selftest          :: 启动并截图到 docs/ui-main.png 后退�
 python -m app --shots             :: 浅色截图 14 页（设备选择 + 9 配置页 + 设置/关于/许可 + 键盘测试）到 docs/ui-*.png，需设备
 python -m app --shots-dark        :: 暗色截图 14 页（输出 *-dark.png），需设备
 python tests/run_tests.py         :: 102 项离线测试（无需设备，含 3 项设备锁回归），当前全通过
-python tests/i18n_check.py       :: 15 项 i18n 检查（语言隔离加载/翻译完整性/QML qsTr 覆盖），当前全通过
+python tests/i18n_check.py       :: 17 项 i18n 检查（语言隔离/翻译完整性/QML qsTr 覆盖/同语言 no-op/切换保留 accent），当前全通过
 python tools/build_i18n.py        :: 提取 QML+Python 翻译并编译 .qm（--extract / --compile 可分开）
 python tests/visual_check.py      :: 37 图 / 14 组亮暗对的结构检查（尺寸/非空白/亮暗差异），当前 PASS
 ```
@@ -145,13 +145,13 @@ python n68.py clean-orphans --apply  # 写 0 清理并回读校验
 - 无设备侧多配置档，配置档以本地文件模拟。
 - GUI 与 CLI 的设备级互斥只有 GUI 单实例锁 + 文档约束，仍可能与官方网页驱动/HID 工具抢占。
 - 键盘测试页只捕获窗口前台的本机按键，键盘图为固定物理布局（不依赖设备连接）：部分按键可能由硬件处理或改键后无法被正常捕获；窗口失焦/切后台时按下态会自动清空；重进页面会清空上次统计。
-- i18n 只做 zh_CN/en_US；语言切换保存 uiLanguage 后立即自动重启（回到主页，不保留当前页；自动拉起失败时保留手动重启提示）；n68 CLI 仍为中文；backend 日志与缺失许可证兜底文案仍中文（非主 UI）；动态数量文案暂用 `key(s)`/`slot(s)` 简化；英文截图未入 docs（截图保持中文默认）。
+- i18n 只做 zh_CN/en_US；选择当前语言直接忽略（无保存/无重启）；切换语言保存 uiLanguage 后立即自动重启（回到主页，不保留当前页；不现场 retranslate、配色字段保持；自动拉起失败时保留手动重启提示）；n68 CLI 仍为中文；backend 日志与缺失许可证兜底文案仍中文（非主 UI）；动态数量文案暂用 `key(s)`/`slot(s)` 简化；英文截图未入 docs（截图保持中文默认）。
 
 ## 发布前检查
 
 - git 已初始化（基线提交 `5e9e50a`）；`git status` 不应包含本地材料：`archive/`（官方 bundle、探针脚本）、`backups/`（设备备份）、`captures/`（抓包）、`__pycache__/`、`*.bin`、`pre-cal-*.json`、`.cal-session.json`、可选官方产品图等（`.gitignore` 已覆盖）。
 - 确认 LICENSE / NOTICE / THIRD_PARTY_NOTICES.md / licenses/ 齐全；分发包必须携带 `LICENSE`、`licenses/`、`THIRD_PARTY_NOTICES.md`。
-- 运行 `python tests/run_tests.py`（102 项）、`python tests/i18n_check.py`（15 项）、`python tests/visual_check.py`（截图结构检查）与 `python -m app --selftest`。
+- 运行 `python tests/run_tests.py`（102 项）、`python tests/i18n_check.py`（17 项）、`python tests/visual_check.py`（截图结构检查）与 `python -m app --selftest`。
 - （发布暂缓）若将来二进制分发，使用 PyInstaller `--onedir`，保留可替换的 Qt/PySide6 库文件（LGPLv3 要求），不要单文件隐藏 Qt；应用内关于页/「开源许可声明」窗口需可见 LGPL-3.0 声明（版权、许可证全文、源码获取方式），不得添加限制用户修改/替换 Qt 库或反向调试这些修改的条款。
 
 ## 许可证与合规

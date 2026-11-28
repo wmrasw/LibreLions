@@ -1,4 +1,4 @@
-> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.110.2 的修复状态见文末 §13。
+> **历史文档（v0.38，2026-11-24）**：保留用于追溯当时的审计发现；截至 v1.110.3 的修复状态见文末 §13。
 
 # LibreLions 项目回顾与差距分析
 
@@ -214,7 +214,7 @@
 - 已完成官方式校准页：实时上报开关、开始/保存校准、键盘图实时按压深度（0xA0 调试帧，字段 keycode/ADC/行程/calibraCnt）；打开时按官方行为关背光，关闭时恢复。
 - 仍未处理：P0-3（GUI 可直接绑定 FN 0x08 长按恢复出厂，无确认）；P1 的 CLI 旧槽位释放、主线程 I/O、打包/CI、单实例锁等。
 
-## 13. 后续修复状态（截至 v1.110.2，2026-11-27）
+## 13. 后续修复状态（截至 v1.110.3，2026-11-28）
 
 | 原问题 | 当前状态 |
 |---|---|
@@ -225,7 +225,9 @@
 | P1 GUI 无单实例锁 | 已加 QLockFile 单实例锁；CLI/GUI/官方网页驱动并发仍靠文档约束 |
 | P1 restore 失败无自动回滚 | 已加 VID/PID 校验与失败自动回滚 pre-restore 快照 |
 | P1 qmldir 幽灵类型 | 已清理：components/qmldir 6 条 + pages/qmldir 11 条，与现有文件一致 |
-| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.110.2 |
+| P1 app 版本与文档脱节 | 已统一：`app/main.py` 为 1.110.3 |
+| 选择当前语言出现加载/无谓动作 | 已修复（v1.110.3）：SettingsPage 比较 code===i18n.language 直接忽略；I18n.setLanguage 同语言返回 {changed:false}，不保存文件/不装 translator/不重启；i18n_check 新增「同语言选择是真正 no-op（文件字节不变）」 |
+| 切换语言后「默认紫」变成「自定义」 | 已修复（v1.110.3）：原 setLanguage 现场 install_translator+retranslate 触发 LSegmented 回调误存 accentMode=custom；现切换只保存 uiLanguage → 自动重启新进程加载，不现场 retranslate，配色字段保持；i18n_check 新增「切换语言保留 accentMode」（17 项 PASS）；用户当前已恢复 default |
 | 退出/重启时日志出现成批 QML `Cannot read property ... of null` 警告 | 已修复（v1.110.2）：根因是进程退出时 QML context 对象（backend/themeBridge/i18n）先于 QML 引擎销毁；新增 aboutToQuit `teardown_qml()` 先关根窗口并销毁引擎再 `backend.shutdown()`，关闭期 QML 警告降 DEBUG；--selftest/--shots 的 QML WARNING 数 0（修复前 12 条），无 UI 变化，main.py 295→323 行 |
 | 英文 Travel 右栏截断 / 改键切分类列表消失 / 语言切换需手动重启 | 已修复（v1.110.1）：KeysPage 轴体下拉一行 + 应用按钮另起一行占满宽度、说明换行、三个批量按钮 Flow 自适应（右栏 380 无溢出）；语言切换改为保存 uiLanguage 后自动重启（释放单实例锁 + QProcess.startDetached → 新进程到主页，失败 toast 手动重启），使 backend.keyOptions group 与 QML 语言一致（Remap System 25 项正常）；TS 762 条 0 unfinished/qm 91618 字节；102 + i18n 15 PASS |
 | 界面仅中文、无 English | 已实现（v1.110.0）：设置页语言下拉（zh_CN 默认 / en_US）由 app/i18n.py 桥驱动，uiLanguage 持久化到 ui-settings.json（保留其它字段），需重启生效（设置页提示）；启动按语言安装 QTranslator（en_US 加载 librelions_en_US.qm）；QML 493 处 qsTr、backend 426 处 T()、23 个 n68 动态标签 seed；TS 762 条 0 unfinished + .qm 91.6 KB；tools/build_i18n.py 提取/编译；tests/i18n_check.py 15 项 PASS |
@@ -262,5 +264,5 @@
 | P1-6 亮色模式逐页回归 | 已完成（v1.109.0）：--shots 浅色 14 页 + --shots-dark 暗色 14 页（设备选择 + 9 配置页 + 设置/关于/许可 + 键盘测试），visual_check.py 检查 37 图/14 组亮暗对（尺寸/非空白/亮暗差异）PASS |
 | dump schema 校验 | 已完成（v1.82）：dump 带 `schema=1`，旧备份兼容、未来 schema 被拒绝；离线测试覆盖 |
 | 配置文件可靠性 | 已完成（v1.82）：本地配置档 JSON 原子写（临时文件 + `os.replace`）；后端用 loguru 记录写失败/回滚/清理 |
-| 测试 | 离线测试 102 项 + i18n check 15 项，全通过（v1.109 新增 40 项 fuzz/帧边界/load_dump 12/orphan_slots 5/collect_all 5，另 3 项设备锁回归；v1.110 新增 i18n_check 15 项：语言隔离/T()/TS 762 条无未完成无中文残留/跨上下文一致/QML CJK 全 qsTr；visual_check 37 图/14 对 PASS） |
-| 仍开放 | 普通 HID 短读写仍在主线程、backup/restore 仍同步（GUI 无入口）、官方网页驱动不参与设备锁、async 自动化覆盖仍限于 fake harness（设备锁有 3 项离线回归）、视觉检查为结构级 smoke 非 golden、i18n 只做 zh_CN/en_US 且语言切换立即重启回主页（自动拉起失败时需手动）、n68 CLI/backend 日志/缺失许可证兜底文案仍中文、动态数量文案用 key(s)/slot(s) 简化、英文截图未入 docs、应答 cmd/addr 匹配、打包/CI（暂缓：用户明确暂不考虑发布打包） |
+| 测试 | 离线测试 102 项 + i18n check 17 项，全通过（v1.109 新增 40 项 fuzz/帧边界/load_dump 12/orphan_slots 5/collect_all 5，另 3 项设备锁回归；v1.110 新增 i18n_check 15 项，v1.110.3 再加 2 项（同语言 no-op/切换保留 accentMode）→ 17 项；visual_check 37 图/14 对 PASS） |
+| 仍开放 | 普通 HID 短读写仍在主线程、backup/restore 仍同步（GUI 无入口）、官方网页驱动不参与设备锁、async 自动化覆盖仍限于 fake harness（设备锁有 3 项离线回归）、视觉检查为结构级 smoke 非 golden、i18n 只做 zh_CN/en_US 且切换语言立即重启回主页（同语言直接忽略；自动拉起失败时需手动）、n68 CLI/backend 日志/缺失许可证兜底文案仍中文、动态数量文案用 key(s)/slot(s) 简化、英文截图未入 docs、应答 cmd/addr 匹配、打包/CI（暂缓：用户明确暂不考虑发布打包） |
