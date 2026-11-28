@@ -78,7 +78,7 @@ connected, active, firmware, capabilities}`。
 
 ## 5. 接入新键盘型号需要做什么
 
-**Phase 2 状态**（v1.115.0，必须诚实）：NANO68 9 域功能已迁入 `app/devices/features/nano68/`（约 2520 行）；CanonicalState 已完整投影（to_qml 旧扁平键集/值/顺序等价，nested 视图待 QML 消费），QML 主要 limits/catalogs 已去硬编码；
+**Phase 2 状态**（v1.115.0，必须诚实）：NANO68 9 域功能已迁入 `app/devices/features/nano68/`（约 2521 行）；CanonicalState 已完整投影（to_qml 旧扁平键集/值/顺序等价，nested 视图待 QML 消费；limits 含 keys=68、matrixKeys=128（校准索引空间）、macroSlots=10），QML 主要 limits/catalogs 已去硬编码（MacroPage/CalibrationPage 分别取 macroSlots/matrixKeys）；
 Pro/Plus 是 `NANO68_FAMILY` 实验性白名单（base 0x1064 + Pro 7 PID + Plus 0x1101，**无真机验证**，Ultra/LL 不加入）。新增并注册 `KeyboardAdapter` 后，主页可发现/选择/展示该型号并 open session，可参考 NANO68 provider 实现新协议；但第二型号全功能未完成，协议不同仍需自己实现 providers。需要继续做：
 
 1. 参考 `features/nano68/` 为新型号实现 providers（state/keymap/lighting/travel/advanced/macro/
@@ -98,16 +98,16 @@ Pro/Plus 是 `NANO68_FAMILY` 实验性白名单（base 0x1064 + Pro 7 PID + Plus
    profile/名称；多设备 present 同 serial 时用路径限定 `serial:<serial>#p:<path hash>` 隔离（冲突出现/消失身份会变、历史共用数据无法拆分时保留）；无 serial 仍按 path（换口会变）；旧/新目录冲突时保留新且旧不删不合并。
 3. **feature 层仍 NANO68-specific**（见 §5）；`_device_hid` 校准仍是 NANO68 0xA0 专用。
 4. **无第二把真机**：多设备/热插拔/路径重枚举只是 fake/patched 验证，真机双设备时序待验证。
-5. **能力位已用于 QML 门控**：为代码/适配器静态声明而非设备上报；缺失 map 全显示、缺细分回退粗根；守卫消息已 T()/英文翻译，能力守卫只对非 NANO68 fake 子集可见。**Pro/Plus 实验性**：只白名单同厂 PID（base+Pro+Plus），协议证据来自官方 bundle、无真机验证；写入前备份；Ultra/LL 未发布不加入；QML 灯效语义/校准 128/宏 M1-M10 等型号常量仍在。
-6. **CanonicalState/QML limits（v1.115）**：canonical 完整投影 + QML 主要 limits/catalogs 去硬编码；但 nested 视图未被 QML 直接消费，backend 仍有 legacy n68 接触点；像素回归 14 页最大差异 0.036%。
+5. **能力位已用于 QML 门控**：为代码/适配器静态声明而非设备上报；缺失 map 全显示、缺细分回退粗根；守卫消息已 T()/英文翻译，能力守卫只对非 NANO68 fake 子集可见。**Pro/Plus 实验性**：只白名单同厂 PID（base+Pro+Plus），协议证据来自官方 bundle、无真机验证；写入前备份；Ultra/LL 未发布不加入；QML 灯效语义（1/5 forced full color 等）/宏 M1-M10 等型号常量仍在（校准矩阵已数据驱动）。
+6. **CanonicalState/QML limits（v1.115）**：canonical 完整投影（limits 含 keys=68/matrixKeys=128/macroSlots=10）+ QML 主要 limits/catalogs 去硬编码（MacroPage/CalibrationPage 已数据驱动）；但 nested 视图未被 QML 直接消费，backend 仍有 legacy n68 接触点；像素回归 14 页最大差异 0.036%。
 6. **失败转移延迟**：2 次 presence poll（约 ≤5s）；切换读状态仍在主线程同步读取（沿用旧模型）。
 7. 同 serial 的多把同型号设备无法区分；无 serial 设备只能按 path 兜底。
 8. 已知断连卡按扫描次数 TTL 清理（非墙钟），频繁刷新会更快回收。
 
 ## 7. 测试
 
-- `python tests/run_tests.py`：433 项离线测试（5741 行；含 HAL、fake 多设备、选择/失败回主页、duplicate serial 身份、per-device 锁、UID/迁移、Phase 0 契约/门控、Phase 1 provider/路由/golden、
+- `python tests/run_tests.py`：434 项离线测试（5775 行；含 HAL、fake 多设备、选择/失败回主页、duplicate serial 身份、per-device 锁、UID/迁移、Phase 0 契约/门控、Phase 1 provider/路由/golden、
   path 重枚举、同路径换机、cache TTL、profile 按 uid 独立）。
 - `python tests/i18n_check.py`：17 项。
 - `python tests/visual_check.py`：docs 截图 44 张（42 张单设备/状态证据 + 2 张多设备 fake 证据；均为 fake harness/常规截图流程，非真机双设备）。
-- 真机单设备只读：`python -m app --selftest`（0 QML warning/0 ERROR）。没有第二把键盘，禁止把 fake 结果当作真机多设备验证。规模（v1.115.0）：n68.py 3156 行；backend 4421 行（89 @Slot / 25 Signal / 11 Property）；app/devices/ 4241 行（features/nano68 2520、api 708）；QML 11042 行（Main 956 + 11 页面 7326 + 12 组件 2740 + qmldir 20）；tests/run_tests.py 5741 行/433 项；i18n_check 157/17；TS 4439/794、QM 96387。
+- 真机单设备只读：`python -m app --selftest`（0 QML warning/0 ERROR）。没有第二把键盘，禁止把 fake 结果当作真机多设备验证。规模（v1.115.0）：n68.py 3156 行；backend 4421 行（89 @Slot / 25 Signal / 11 Property）；app/devices/ 4242 行（features/nano68 2521、api 708）；QML 11050 行（Main 956 + 11 页面 7334 + 12 组件 2740 + qmldir 20）；tests/run_tests.py 5775 行/434 项；i18n_check 157/17；TS 4439/794、QM 96387。

@@ -66,8 +66,8 @@
 - v1.112.0 功能抽象 Phase 0：新增 features 契约骨架（api.py 581+init 53；FeatureProvider/9 领域 ABC 全 NotImplemented/DeviceFeatures/CanonicalState 骨架/KeyboardSession）；DeviceCapabilities detail/点号 supports/to_qml_dict（to_dict 仍 8 粗键）；backend capabilities Property + dev.capabilities/limits/schema/identity + 47 槽 _feature_guard；QML Main/Lighting/Keys/Config 按 caps 显隐（旧后端全显示）；tests 237→283（+46 契约/门控，含 QML harness）。明确未完成：真实功能仍 backend 直连 n68、Nano68Adapter.features 返回 None、CanonicalState 仅骨架、第二型号未全功能；Phase 1+ 迁移 45 槽/2400 行。
 - v1.113.0 Phase 1：NANO68 9 域 provider 迁入 app/devices/features/nano68/（约 2476 行：Nano68Features + state/lighting/perkey/performance/remap/travel+shaft/advanced/macros+monitor/calibration/backup+restore+factory；catalogs 467 迁出；adapter.features 返回真实 facade，fake 支持 features/raw_hid）；backend 4837→4270（协议实现迁走，保留 busy/异步/path 重绑/回读/回滚/profile/消息编排与 legacy shim）；QML identityWarning、守卫消息 T()+英文翻译（TS 4311/770）；tests 283→384（+101 provider/路由/golden）。
 - v1.114.0 NANO68 家族实验性支持：官方 bundle 确认 Pro/Plus 共用 Fire controller，只白名单 base 0x1064 + Pro 7 PID + Plus 0x1101（Ultra/LL 排除）；n68 NANO68_FAMILY/family_info/product_id_for_path，device_paths/dump/restore 接受 family PID，adapter 按 PID 返回型号；DeviceCard 左上「实验性」角标 + 进入配置前 LModal 警告（「不再提示」按 model 持久化到 ui-settings）；新增 7 条翻译；tests 384→400（16 项 family/ack/card/dump）。**实验性：无 Pro/Plus 真机验证，写入前备份。**
-- v1.115.0 架构补全与收尾：CanonicalState 完整投影（api 708 行；to_qml 旧扁平键集/值/顺序等价，nested 视图待 QML 消费）+ QML limits 去硬编码（Remap/Advanced/Lighting/Keys/PerKey/Calibration/Test；像素回归 14 页最大差异 0.036%）；固件提示参数化、关于页清空本地数据/提交哈希、首次启动默认值、设置页输入 blocker、Pro/Plus 默认名 model-aware、Pro/Plus 保持可写；tests 400→433；visual 44 图/14 对。
-- 433 项离线测试全通过。
+- v1.115.0 架构补全与收尾：CanonicalState 完整投影（api 708 行；to_qml 旧扁平键集/值/顺序等价，nested 视图待 QML 消费）+ QML limits 去硬编码（Remap/Advanced/Lighting/Keys/PerKey/Calibration/Test/Macro；MacroPage/CalibrationPage 改取 dev.limits.macroSlots/matrixKeys；像素回归 14 页最大差异 0.036%）；固件提示参数化、关于页清空本地数据/提交哈希、首次启动默认值、设置页输入 blocker、Pro/Plus 默认名 model-aware、Pro/Plus 保持可写；tests 400→434（含 QML 发布收尾自检）；visual 44 图/14 对。
+- 434 项离线测试全通过。
 
 ## P1：下一步优先做
 
