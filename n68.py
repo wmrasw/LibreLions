@@ -74,7 +74,13 @@ def _hid_serial(handle) -> str:
 
 
 def _device_uid(path: str, serial: str) -> str:
-    """Stable-ish local identity: USB serial + HID port instance hash."""
+    """Stable-ish local identity: USB serial + HID port instance hash.
+
+    The port token changes when the interface is re-enumerated (polling-rate
+    / debounce change, replug), so this uid is stable only while the HID path
+    stays the same.  Cross-path rediscovery must match on the serial instead
+    (see Backend._resolve_active_path).
+    """
     token = hashlib.sha1((path or "").lower().encode("utf-8")).hexdigest()[:12]
     return "%s:%s" % (serial or "no-serial", token)
 
@@ -125,8 +131,63 @@ def _hid_paths():
     return out
 
 def device_paths():
-    return [p for p in _hid_paths()
+    """All attached NANO68 interfaces (vendor collection mi_01), path-sorted.
+
+    Sorting is case-insensitive and stable so a multi-device machine always
+    reports the same order: the CLI and the backend can therefore pick the
+    "first" device deterministically.  This function only enumerates SetupAPI
+    interfaces; it never opens a handle or takes the device mutex.
+    """
+    hits = [p for p in _hid_paths()
             if ("vid_%04x&pid_%04x" % (VID, PID)) in p.lower() and "mi_01" in p.lower()]
+    return sorted(set(hits), key=lambda value: value.lower())
+
+
+def enumerate_device_paths():
+    """All attached NANO68 HID paths (never raises; [] on discovery failure)."""
+    try:
+        return device_paths()
+    except Exception:
+        return []
+
+
+def read_serial(path: str) -> str:
+    """Read one HID interface's serial string without opening a device session.
+
+    Used by the HAL adapter probe so device-list/presence polling stays cheap.
+    The handle is opened with zero access rights and closed immediately; no
+    device I/O is performed and the cross-process device mutex is not taken.
+    Returns "" when the interface cannot be opened or has no serial string.
+    """
+    if not path:
+        return ""
+    handle = None
+    try:
+        handle = _k32.CreateFileW(str(path), 0, 3, None, 3, 0, None)
+        if not handle or handle == INVALID_HANDLE:
+            return ""
+        return _hid_serial(handle)
+    except Exception:
+        return ""
+    finally:
+        if handle and handle != INVALID_HANDLE:
+            try:
+                _k32.CloseHandle(handle)
+            except Exception:
+                pass
+
+
+def descriptors():
+    """Descriptors for every attached supported keyboard via the HAL registry.
+
+    Lazy import keeps the driver module free of an import cycle with
+    app.devices (adapter modules import this module).
+    """
+    try:
+        from app.devices.registry import enumerate_devices
+        return enumerate_devices()
+    except Exception:
+        return []
 
 
 def is_device_present(path=None) -> bool:
@@ -175,6 +236,11 @@ def _notify_io(active: bool) -> None:
 # the timeout message mentions that the device may be held by such a program.
 # A GUI calibration-monitor session opens Hid() directly (not Nano68), therefore
 # Hid() takes the same lock as Nano68 so that raw sessions are covered too.
+#
+# Multi-device limitation (accepted for this iteration): the mutex is
+# product-wide, not one-per-HID-path.  Two NANO68 keyboards therefore operate
+# one at a time instead of in parallel; per-path locks are a follow-up once
+# multi-device hardware is available for verification.
 DEVICE_LOCK_NAME_ENV = "N68_DEVICE_LOCK_NAME"
 DEVICE_LOCK_TIMEOUT_ENV = "N68_DEVICE_LOCK_TIMEOUT"
 DEVICE_LOCK_DEFAULT_NAME = "Global\\LibreLions-NANO68-DeviceLock-v1"
@@ -511,8 +577,15 @@ def _chk(name, value, lo, hi):
     return value
 
 class Nano68:
-    def __init__(self, verbose=False):
-        self.hid = Hid()
+    def __init__(self, verbose=False, path=None):
+        """Open one NANO68 session.
+
+        *path* selects a specific HID interface (see device_paths() and
+        app.devices.nano68_adapter.Nano68Adapter); None keeps the historical
+        behaviour of using the first attached NANO68.  Multi-device callers
+        must pass an explicit path so sessions never target the wrong keyboard.
+        """
+        self.hid = Hid(path)
         self.verbose = verbose
         self._inbox = []
         self.version = None
@@ -1533,10 +1606,15 @@ def write_all(kb, data):
         pass
     return True
 
-def read_all_with_retry(tries=8, delay=1.5):
+def read_all_with_retry(tries=8, delay=1.5, path=None):
+    """Read every block, retrying while the USB device re-enumerates.
+
+    *path* keeps the retry loop on one physical keyboard in multi-device
+    setups; None preserves the historical "first device" behaviour.
+    """
     for _ in range(tries):
         try:
-            with Nano68() as kb:
+            with Nano68(path=path) as kb:
                 kb.start(); kb.get_info()
                 data = collect_all(kb)
                 kb.stop()

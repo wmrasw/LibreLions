@@ -24,8 +24,20 @@ if ROOT not in sys.path:
 import n68  # noqa: E402
 from .ui_settings import load_theme_mode, save_theme_mode  # noqa: E402
 from .i18n import T  # noqa: E402
+from .devices import registry as device_registry  # noqa: E402
+from .devices.descriptor import (  # noqa: E402
+    DeviceCapabilities,
+    DeviceDescriptor,
+)
 
 DEFAULT_DEVICE_NAME = "MADLIONS Nano 68"
+DEFAULT_DEVICE_MODEL = "NANO68"
+#: Consecutive absent HAL polls before the active keyboard is declared lost
+#: (presence timer is 2.5 s, so this matches the historical ~5 s detection).
+DEVICE_LOSS_POLLS = 2
+#: Forget a disconnected card after this many scans (~5 min) so a long session
+#: that sees many re-plugged keyboards cannot grow the card cache forever.
+KNOWN_PATH_TTL_SCANS = 120
 LAYOUT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "layout.json")
 try:
     with open(LAYOUT_PATH, encoding="utf-8") as _fh:
@@ -496,8 +508,39 @@ def _adv_undo_apply(kb, undo):
                 raise RuntimeError(T("回滚校验不一致（travel 键 %d）") % index)
 
 
-def _adv_rollback(kb, undo) -> bool:
-    """Write back a captured transaction; retry once with a fresh session."""
+@contextmanager
+def _open_hal_session(path=""):
+    """Open one device session through the HAL adapter registry.
+
+    This is the single session boundary used by backend device operations
+    (see :meth:`Backend._device_session`): a non-empty HID path is resolved to
+    the adapter that owns it and opened through ``adapter.open(path)``, so a
+    future model shares the boundary instead of the backend constructing
+    :class:`n68.Nano68` directly.  An empty path keeps the historical
+    first-device fallback (NANO68-only, used by CLI/startup compatibility).
+
+    Multi-device limitation (accepted for this iteration): ``n68`` still
+    serialises every model behind one product-wide cross-process mutex, so two
+    keyboards are operated one at a time rather than in parallel.
+    """
+    target = str(path or "")
+    if not target:
+        with n68.Nano68() as kb:
+            yield kb
+        return
+    adapter = device_registry.adapter_for(target)
+    if adapter is None:
+        raise RuntimeError(T("未找到兼容的键盘"))
+    with adapter.open(target) as session:
+        yield session
+
+
+def _adv_rollback(kb, undo, path=None) -> bool:
+    """Write back a captured transaction; retry once with a fresh session.
+
+    *path* targets the same physical keyboard as the original transaction in a
+    multi-device setup (None keeps the legacy first-device fallback).
+    """
     if not undo:
         return False
     attempts = [kb, None] if kb is not None else [None, None]
@@ -506,7 +549,8 @@ def _adv_rollback(kb, undo) -> bool:
             if session is not None:
                 _adv_undo_apply(session, undo)
             else:
-                with n68.Nano68() as kb2:
+                target = str(path or "")
+                with _open_hal_session(target) as kb2:
                     kb2.start()
                     try:
                         _adv_undo_apply(kb2, undo)
@@ -525,11 +569,16 @@ def _adv_rollback(kb, undo) -> bool:
     return False
 
 
-def _clean_orphan_slots_best_effort() -> int:
-    """Zero advanced slots no keymap entry references; returns how many were cleaned."""
+def _clean_orphan_slots_best_effort(path=None) -> int:
+    """Zero advanced slots no keymap entry references; returns how many were cleaned.
+
+    *path* keeps the best-effort repair on the active keyboard in multi-device
+    setups (None keeps the legacy first-device fallback).
+    """
     cleaned = 0
     try:
-        with n68.Nano68() as kb:
+        target = str(path or "")
+        with _open_hal_session(target) as kb:
             try:
                 kb.start()
                 layers = [kb.get_keymap_raw(li) for li in range(4)]
@@ -559,19 +608,19 @@ def _clean_orphan_slots_best_effort() -> int:
         return cleaned
 
 
-def _adv_failure_message(exc, undo) -> str:
+def _adv_failure_message(exc, undo, path=None) -> str:
     """Roll back a failed bind if it wrote anything, log it, explain to QML."""
     text = str(exc)
     if not undo or not undo.get("written"):
         return text
     rolled = undo.get("rolled")
     if rolled is None:
-        rolled = _adv_rollback(None, undo)
+        rolled = _adv_rollback(None, undo, path)
     if rolled:
         logger.warning("高级键写入失败，已回滚并通过回读校验：{}", exc)
         return text + T("；已回滚（已校验）")
     logger.warning("高级键写入失败且回滚未完成：{}", exc)
-    cleaned = _clean_orphan_slots_best_effort()
+    cleaned = _clean_orphan_slots_best_effort(path)
     if cleaned:
         return text + T("；回滚失败，已清理 %d 个无引用槽位") % cleaned
     return text + T("；回滚失败，请检查连接后重试")
@@ -768,6 +817,9 @@ class Backend(QObject):
     deviceSeenChanged = Signal()
     deviceLost = Signal()
     profilesChanged = Signal()
+    # 多设备 HAL：设备卡片列表/当前设备变化（QML 可监听刷新主页卡片）。
+    devicesChanged = Signal()
+    activeDeviceChanged = Signal()
     # 后台长操作（applyPerf/factoryReset）生命周期，QML 可监听以刷新/提示。
     operationStarted = Signal(str)
     operationFinished = Signal(str, "QVariantMap")
@@ -806,6 +858,13 @@ class Backend(QObject):
         self._device_names = _load_device_names()
         self._device_seen = False
         self._device_path = ""
+        # 多设备 HAL 缓存：设备卡片、已知路径、当前枚举到的路径、探测元数据。
+        self._devices: list = []
+        self._known_paths: set = set()
+        self._present_paths: set = set()
+        self._descriptor_cache: dict = {}
+        self._device_meta: dict = {}
+        self._path_absent_polls: dict = {}
         self._missing_polls = 0
         self._device_lost_notified = False
         self._home_polling = False
@@ -859,6 +918,20 @@ class Backend(QObject):
     def deviceId(self) -> str:
         return self._device_uid
 
+    @Property("QVariantList", notify=devicesChanged)
+    def devices(self):
+        """All known device cards: {id, uid, name, model, adapter, path, ...}."""
+        return [dict(card) for card in self._devices]
+
+    @Property(str, notify=activeDeviceChanged)
+    def activeDeviceId(self) -> str:
+        """HID path of the active device ("" when nothing is selected)."""
+        return self._device_path
+
+    @Property(int, notify=devicesChanged)
+    def deviceCount(self) -> int:
+        return len(self._devices)
+
     @Property(bool, notify=deviceSeenChanged)
     def deviceSeenThisSession(self) -> bool:
         return self._device_seen
@@ -871,26 +944,555 @@ class Backend(QObject):
         self._device_lost_notified = False
         self.deviceSeenChanged.emit()
 
+    # ---------------- multi-device HAL: discovery / cards / switching ----------------
+    def _can_scan_devices(self) -> bool:
+        """True when HID discovery/probing is safe (no session/worker owns the device)."""
+        return not (self._busy or self._long_op_active or self._async_op
+                    or self._mon_active or self._recording or self._calibrating)
+
+    def _card_dict(self, path, descriptor=None) -> dict:
+        """Build one QML device-card map for *path* (keys are always present)."""
+        meta = self._device_meta.get(path) or {}
+        uid = ""
+        if descriptor is not None and descriptor.uid:
+            uid = descriptor.uid
+        if not uid:
+            uid = str(meta.get("uid") or "")
+        model = ""
+        adapter_id = ""
+        product = ""
+        serial = ""
+        capabilities = None
+        if descriptor is not None:
+            model = descriptor.model or ""
+            adapter_id = descriptor.adapter_id or ""
+            product = descriptor.product or ""
+            serial = descriptor.serial or ""
+            capabilities = descriptor.capabilities
+        if not model:
+            model = str(meta.get("model") or "")
+        if not adapter_id:
+            adapter_id = str(meta.get("adapter") or "")
+        if not serial:
+            serial = str(meta.get("serial") or "")
+        # Unknown-display fallback: use the registered adapter's model/flags
+        # instead of hard-coding NANO68 when the descriptor cache is empty.
+        adapter = device_registry.get_adapter(adapter_id) if adapter_id else None
+        if not model:
+            model = adapter.model if adapter is not None else DEFAULT_DEVICE_MODEL
+        if capabilities is None:
+            capabilities = (adapter.capabilities if adapter is not None
+                            else DeviceCapabilities())
+        connected = path in self._present_paths
+        is_active = path == self._device_path
+        if is_active and self._info.get("ok"):
+            connected = True
+        firmware = str(meta.get("firmware") or "")
+        if is_active and self._info.get("ok") and self._info.get("version"):
+            firmware = str(self._info.get("version"))
+        name = ""
+        if uid:
+            name = str(self._device_names.get(uid) or "")
+        if not name:
+            name = DEFAULT_DEVICE_NAME
+        return {
+            "id": path,
+            "uid": uid,
+            "name": name,
+            "model": model,
+            "adapter": adapter_id,
+            "path": path,
+            "serial": serial,
+            "product": product,
+            "connected": bool(connected),
+            "active": bool(is_active),
+            "firmware": firmware,
+            "capabilities": capabilities.to_dict(),
+        }
+
+    def _rebuild_cards(self) -> bool:
+        """Rebuild the QML card list from the HAL caches; emit devicesChanged on change."""
+        paths = set(self._known_paths)
+        if self._device_path:
+            paths.add(self._device_path)
+        cards = [self._card_dict(path, self._descriptor_cache.get(path))
+                 for path in sorted(paths, key=lambda value: str(value).lower())]
+        if cards == self._devices:
+            return False
+        self._devices = cards
+        self.devicesChanged.emit()
+        return True
+
+    def _scan_devices(self, probe=False) -> list:
+        """Enumerate all adapters and refresh the card cache.
+
+        Enumeration never opens a session or takes the device mutex. Probing
+        (serial/uid) is cached per path and only attempted when idle, so the
+        presence timer does not add HID open/close churn.
+
+        A path that was absent on the previous scan and is present again may
+        now host a *different* keyboard (same USB port after re-plug), so its
+        cached uid/serial/descriptor are dropped and it is probed again.
+        """
+        try:
+            descriptors = device_registry.enumerate_devices()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("设备枚举失败：{}", exc)
+            descriptors = []
+        previous_present = self._present_paths
+        present = {d.path for d in descriptors if d.path}
+        for path in present - previous_present:
+            self._forget_path_identity(path)
+        self._present_paths = present
+        for descriptor in descriptors:
+            if not descriptor.path:
+                continue
+            self._known_paths.add(descriptor.path)
+            self._descriptor_cache[descriptor.path] = descriptor
+            meta = self._device_meta.setdefault(descriptor.path, {})
+            if descriptor.adapter_id:
+                meta["adapter"] = descriptor.adapter_id
+            if descriptor.model:
+                meta["model"] = descriptor.model
+        if probe and self._can_scan_devices():
+            for descriptor in descriptors:
+                if not descriptor.path:
+                    continue
+                meta = self._device_meta.setdefault(descriptor.path, {})
+                if meta.get("uid") and meta.get("serial"):
+                    descriptor.uid = str(meta["uid"])
+                    descriptor.serial = str(meta["serial"])
+                    self._descriptor_cache[descriptor.path] = descriptor
+                    continue
+                try:
+                    probed = device_registry.probe(descriptor.path)
+                except Exception as exc:  # noqa: BLE001 - probe is best effort
+                    logger.debug("设备探测失败（{}）：{}", descriptor.path, exc)
+                    continue
+                if not probed.path:
+                    probed.path = descriptor.path
+                if not probed.id:
+                    probed.id = probed.path
+                if not probed.adapter_id:
+                    probed.adapter_id = descriptor.adapter_id
+                if not probed.model:
+                    probed.model = descriptor.model
+                self._descriptor_cache[probed.path] = probed
+                meta = self._device_meta.setdefault(probed.path, {})
+                meta["uid"] = probed.uid
+                meta["serial"] = probed.serial
+                meta["adapter"] = probed.adapter_id
+        self._prune_absent_cards()
+        self._rebuild_cards()
+        return descriptors
+
+    def _forget_path_identity(self, path: str) -> None:
+        """Drop the cached identity of *path* (absent -> present transition).
+
+        A different keyboard can appear on the same HID path (same USB port
+        after a re-plug), so a uid/serial read earlier no longer identifies the
+        hardware currently on that path: force a fresh probe and a fresh card.
+        """
+        if not path:
+            return
+        meta = self._device_meta.get(path)
+        if meta:
+            for key in ("uid", "serial", "firmware"):
+                meta.pop(key, None)
+        self._descriptor_cache.pop(path, None)
+        self._path_absent_polls.pop(path, None)
+
+    def _prune_absent_cards(self) -> None:
+        """Forget cards that stayed disconnected for a long time (bounded cache).
+
+        The active path is never pruned, and a card survives a short unplug so
+        the UI can still show a disconnected device; only a path absent for
+        roughly five minutes of scans is dropped.
+        """
+        active = self._device_path
+        for path in list(self._known_paths):
+            if not path or path == active or path in self._present_paths:
+                self._path_absent_polls.pop(path, None)
+                continue
+            count = self._path_absent_polls.get(path, 0) + 1
+            if count < KNOWN_PATH_TTL_SCANS:
+                self._path_absent_polls[path] = count
+                continue
+            self._path_absent_polls.pop(path, None)
+            self._known_paths.discard(path)
+            self._descriptor_cache.pop(path, None)
+            self._device_meta.pop(path, None)
+
+    def _set_active_path(self, path: str) -> bool:
+        """Switch the active device path, clear per-device state and notify QML."""
+        target = str(path or "")
+        if target == self._device_path:
+            return False
+        self._device_path = target
+        self._info = {"ok": False}
+        self._current_config_fp = ""
+        self._cal_keymap = {}
+        self._cal_key_state = {}
+        self._missing_polls = 0
+        self._device_lost_notified = False
+        changed_id = bool(self._device_uid)
+        changed_name = self._device_name != DEFAULT_DEVICE_NAME
+        self._device_uid = ""
+        self._device_serial = ""
+        self._device_name = DEFAULT_DEVICE_NAME
+        self._rebuild_cards()
+        if changed_id:
+            self.deviceIdChanged.emit()
+        if changed_name:
+            self.deviceNameChanged.emit()
+        self.activeDeviceChanged.emit()
+        return True
+
+    def _auto_select_active(self) -> bool:
+        """Pick the path-sorted first connected device when none is active yet."""
+        if self._device_path or self._async_op or self._long_op_active or self._busy:
+            return False
+        candidates = sorted((path for path in self._present_paths if path),
+                            key=lambda value: str(value).lower())
+        if not candidates:
+            return False
+        return self._set_active_path(candidates[0])
+
+    def _select_failover_path(self, exclude=()) -> str:
+        """Path-sorted first present path not in *exclude* ("" when none)."""
+        skipped = {str(path) for path in exclude if path}
+        candidates = sorted((path for path in self._present_paths
+                             if path and path not in skipped),
+                            key=lambda value: str(value).lower())
+        return candidates[0] if candidates else ""
+
+    def _resolve_active_path(self, preferred_serial: str = "",
+                             preferred_uid: str = "", descriptors=None) -> str:
+        """Return the current HAL path of the active keyboard's identity.
+
+        USB re-enumeration (polling-rate/debounce change, replug into another
+        port) can change the HID path.  The persistent serial (or a path-stable
+        uid) identifies the same physical keyboard, so discovery is matched
+        against it.  Probing only reads the serial string - no session and no
+        full configuration read - and this helper mutates no backend cache, so
+        the background worker may call it.  Returns "" when the identity is
+        unknown or no present path matches.
+
+        Limitation: NANO68 uids embed a path hash and change with
+        re-enumeration, so serial-less keyboards cannot be followed.
+        """
+        serial = str(preferred_serial or self._device_serial or "")
+        uid = str(preferred_uid or self._device_uid or "")
+        if not serial and not uid and self._device_path:
+            # No full state read yet: the scan-time descriptor still carries
+            # the probed serial/uid of the active path, which is enough.
+            cached = self._descriptor_cache.get(self._device_path)
+            if cached is not None:
+                serial = str(cached.serial or "")
+                uid = str(cached.uid or "")
+        if not serial and not uid:
+            return ""
+        try:
+            items = (list(descriptors) if descriptors is not None
+                     else device_registry.enumerate_devices())
+        except Exception:  # noqa: BLE001 - discovery is best effort
+            return ""
+        matches = []
+        for descriptor in items:
+            path = str(descriptor.path or descriptor.id or "")
+            if not path:
+                continue
+            candidate_serial = str(descriptor.serial or "")
+            candidate_uid = str(descriptor.uid or "")
+            meta = self._device_meta.get(path) or {}
+            if not candidate_serial:
+                candidate_serial = str(meta.get("serial") or "")
+            if not candidate_uid:
+                candidate_uid = str(meta.get("uid") or "")
+            if not candidate_serial and not candidate_uid:
+                try:
+                    probed = device_registry.probe(path)
+                except Exception:  # noqa: BLE001 - probe is best effort
+                    continue
+                candidate_serial = str(probed.serial or "")
+                candidate_uid = str(probed.uid or "")
+            if ((serial and candidate_serial and serial == candidate_serial)
+                    or (uid and candidate_uid and uid == candidate_uid)):
+                matches.append(path)
+        if not matches:
+            return ""
+        return sorted(matches, key=lambda value: str(value).lower())[0]
+
+    def _rebind_active_path(self, new_path: str) -> bool:
+        """Move the active binding to the same keyboard's new HID path.
+
+        Keeps identity/state (uid, serial, name, last read info) while only the
+        platform path changes; migrates the descriptor/meta caches so the card
+        list immediately shows the new path instead of a stale disconnected
+        card.  Emits activeDeviceChanged/devicesChanged.  Returns True when the
+        path actually changed.
+        """
+        new_path = str(new_path or "")
+        old_path = self._device_path
+        if not new_path or new_path == old_path:
+            return False
+        old_descriptor = None
+        old_meta = None
+        if old_path:
+            old_descriptor = self._descriptor_cache.pop(old_path, None)
+            old_meta = self._device_meta.pop(old_path, None)
+            self._known_paths.discard(old_path)
+            self._present_paths.discard(old_path)
+            self._path_absent_polls.pop(old_path, None)
+        self._device_path = new_path
+        self._known_paths.add(new_path)
+        self._present_paths.add(new_path)
+        self._path_absent_polls.pop(new_path, None)
+        meta = self._device_meta.setdefault(new_path, {})
+        if old_meta:
+            for key, value in old_meta.items():
+                meta.setdefault(key, value)
+        # Prefer a descriptor already enumerated/probed on the new path (its
+        # uid/serial are current); only migrate the old one as a fallback.
+        current = self._descriptor_cache.get(new_path)
+        descriptor = current if current is not None else old_descriptor
+        if descriptor is not None:
+            descriptor = descriptor.copy_with(id=new_path, path=new_path)
+            self._descriptor_cache[new_path] = descriptor
+            if descriptor.uid:
+                meta.setdefault("uid", descriptor.uid)
+            if descriptor.serial:
+                meta.setdefault("serial", descriptor.serial)
+        self._missing_polls = 0
+        self._device_lost_notified = False
+        self._rebuild_cards()
+        self.activeDeviceChanged.emit()
+        return True
+
+    def _refresh_active_path(self) -> str:
+        """Owner thread: rebind the active path to its current enumerated path.
+
+        Called when the active path vanished from enumeration but the keyboard
+        may simply have re-enumerated elsewhere (M3).  Returns the active path
+        (unchanged when nothing needed rebinding), or "" when it cannot be
+        resolved and remains absent.
+        """
+        active = self._device_path
+        if not active:
+            return ""
+        if active in self._present_paths:
+            return active
+        resolved = self._resolve_active_path()
+        if resolved and resolved != active:
+            logger.info("设备路径已重新枚举：{} -> {}", active, resolved)
+            self._rebind_active_path(resolved)
+            return resolved
+        if resolved and resolved == active:
+            return active
+        return ""
+
+    def _wait_for_active_device(self, timeout: float = 6.0) -> str:
+        """Wait for the active keyboard to re-enumerate; return its current path.
+
+        Restore/factory-reset can reset USB, so the path captured before the
+        write may be dead when read-back starts.  Discovery + serial probe only
+        (no session, no device lock); rebinds the active path through
+        :meth:`_refresh_active_path`.  Returns "" when the keyboard did not
+        reappear before *timeout*.
+        """
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        while True:
+            try:
+                descriptors = device_registry.enumerate_devices()
+            except Exception:  # noqa: BLE001 - discovery is best effort
+                descriptors = []
+            resolved = self._resolve_active_path(descriptors=descriptors)
+            if resolved:
+                if resolved != self._device_path:
+                    logger.info("设备重连后路径变化：{} -> {}",
+                                self._device_path, resolved)
+                    self._rebind_active_path(resolved)
+                return resolved
+            if self._device_path and any(
+                    str(d.path or d.id or "") == self._device_path
+                    for d in descriptors):
+                # Identity unknown (legacy session) but the same path is back.
+                return self._device_path
+            if time.monotonic() >= deadline:
+                return ""
+            self._sleep_pumping(0.5)
+
+    def _failover_active_path(self, exclude=()) -> str:
+        """Replace the active device with the path-sorted first other present one.
+
+        Shared hot-unplug policy (M2): the caller detected that the active
+        keyboard is gone.  *exclude* lists further paths to treat as missing
+        (default: the current active path).  Returns the new active path, or
+        "" when no other enumerated device remains; the caller decides whether
+        to read the new device state.
+        """
+        skipped = {str(path) for path in exclude if path}
+        if not skipped:
+            skipped = {self._device_path} if self._device_path else set()
+        replacement = self._select_failover_path(skipped)
+        self._current_config_fp = ""
+        self._info = {"ok": False, "error": "device disconnected"}
+        self._set_active_path(replacement)
+        self._missing_polls = 0
+        self._device_lost_notified = True
+        self._cal_keymap = {}
+        self._cal_key_state = {}
+        self._rebuild_cards()
+        return replacement
+
+    def _snapshot_active_binding(self) -> dict:
+        """Saved owner-thread state of the active device (switch rollback, M4)."""
+        return {
+            "path": self._device_path,
+            "uid": self._device_uid,
+            "serial": self._device_serial,
+            "name": self._device_name,
+            "info": dict(self._info) if isinstance(self._info, dict) else {"ok": False},
+            "config_fp": self._current_config_fp,
+            "cal_keymap": dict(self._cal_keymap),
+            "cal_key_state": dict(self._cal_key_state),
+        }
+
+    def _restore_active_binding(self, snapshot: dict) -> None:
+        """Roll the active-device binding back after a failed switch (M4)."""
+        snapshot = snapshot or {}
+        old_uid, old_name = self._device_uid, self._device_name
+        self._device_path = str(snapshot.get("path") or "")
+        self._info = dict(snapshot.get("info") or {"ok": False})
+        self._current_config_fp = str(snapshot.get("config_fp") or "")
+        self._cal_keymap = dict(snapshot.get("cal_keymap") or {})
+        self._cal_key_state = dict(snapshot.get("cal_key_state") or {})
+        self._device_uid = str(snapshot.get("uid") or "")
+        self._device_serial = str(snapshot.get("serial") or "")
+        self._device_name = str(snapshot.get("name") or DEFAULT_DEVICE_NAME)
+        self._missing_polls = 0
+        self._device_lost_notified = False
+        if self._device_uid != old_uid:
+            self.deviceIdChanged.emit()
+        if self._device_name != old_name:
+            self.deviceNameChanged.emit()
+        self._rebuild_cards()
+        self.activeDeviceChanged.emit()
+
+    def _recover_failed_device_switch(self, previous: dict, attempted: str,
+                                      error) -> str:
+        """Roll back selectDevice after its state read failed (M4).
+
+        The previous active device is restored (path/state/uid/name/signals)
+        when it is still enumerated.  When it has also disappeared, the
+        hot-unplug policy (M2) is applied instead: fail over to the path-sorted
+        first other present device, or clear the binding when none is left.
+        """
+        previous_path = str(previous.get("path") or "")
+        try:
+            # Cached cards can still say "connected" for a device that vanished
+            # since the last poll; verify enumeration before trusting prev.
+            self._scan_devices(probe=False)
+        except Exception:  # noqa: BLE001 - recovery is best effort
+            pass
+        if previous_path and previous_path in self._present_paths:
+            self._restore_active_binding(previous)
+            return previous_path
+        replacement = self._failover_active_path(exclude=(previous_path,))
+        if replacement and replacement != attempted:
+            try:
+                self._info = self._read_state(replacement)
+                self._mark_device_seen()
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("切换失败后转移设备失败（{}）：{}", replacement, exc)
+                self._info = {"ok": False, "error": str(exc)}
+        elif replacement:
+            # The attempted device is the only candidate left: leave it active
+            # but keep the readable failure in _info so a retry is a re-read.
+            self._info = {"ok": False, "error": str(error)}
+        self._missing_polls = 0
+        self._device_lost_notified = False
+        self._rebuild_cards()
+        return replacement
+
+    @contextmanager
+    def _device_session(self, path=None):
+        """Open one HAL session bound to the active device (or an explicit path).
+
+        Every backend device operation must go through this helper: it is the
+        single place that decides which physical keyboard a session addresses.
+        A non-empty path is opened through the HAL adapter that owns it
+        (``adapter.open(path)``); an empty path keeps the legacy first-device
+        fallback while discovery is still unresolved (CLI compatibility).
+
+        Sessions of all models still serialise on n68's single product-wide
+        cross-process mutex (accepted multi-device limitation).
+        """
+        target = self._device_path if path is None else str(path or "")
+        with _open_hal_session(target) as session:
+            yield session
+
+    def _device_hid(self, path=None):
+        """Raw HID handle (calibration live monitor) bound to the active device.
+
+        Deliberately NANO68-only: calibration's 0xA0 debug report is a NANO68
+        feature and is not part of the HAL adapter boundary yet.  Multi-device
+        calibration therefore serialises with other models on the product-wide
+        device lock instead of using a model-specific raw-session facade.
+        """
+        target = self._device_path if path is None else str(path or "")
+        return n68.Hid(path=target) if target else n68.Hid()
+
     def _check_device_presence(self) -> None:
-        if self._busy or not self._info.get("ok"):
+        """Poll every adapter path; keep cards fresh and fail over on device loss.
+
+        Enumeration only (no session, no device lock) unless the active device
+        actually disappeared; then it follows a re-enumerated path by identity
+        or fails over to another present keyboard (and reads its state), or
+        clears the active binding when none is left.  A device is declared lost
+        after two consecutive absent polls, matching the previous single-device
+        behaviour.  Skipped entirely while a session/worker/monitor is active so
+        it can never race a write.
+        """
+        if not self._can_scan_devices():
             return
         try:
-            present = n68.is_device_present(self._device_path)
-        except Exception:
+            self._scan_devices(probe=True)
+        except Exception:  # noqa: BLE001
             return
-        if present:
+        if not self._device_path:
+            return
+        if self._device_path in self._present_paths:
+            self._missing_polls = 0
+            self._device_lost_notified = False
+            return
+        # The path may only have changed (polling rate / debounce / replug):
+        # follow the same keyboard by serial before declaring it unplugged.
+        if self._refresh_active_path():
             self._missing_polls = 0
             self._device_lost_notified = False
             return
         self._missing_polls += 1
-        if self._missing_polls < 2 or self._device_lost_notified:
+        if self._missing_polls < DEVICE_LOSS_POLLS or self._device_lost_notified:
             return
-        self._device_lost_notified = True
-        self._missing_polls = 0
-        self._current_config_fp = ""
-        self._info = {"ok": False, "error": "device disconnected"}
+        was_connected = bool(self._info.get("ok"))
+        replacement = self._failover_active_path()
+        if replacement:
+            try:
+                self._info = self._read_state(replacement)
+                self._mark_device_seen()
+                if self._info.get("ok"):
+                    # The replacement is healthy again: re-arm loss detection
+                    # so a later unplug of the new device is reported too.
+                    self._missing_polls = 0
+                    self._device_lost_notified = False
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("设备丢失后切换失败（{}）：{}", replacement, exc)
+                self._info = {"ok": False, "error": str(exc)}
+            self.profilesChanged.emit()
         self.updated.emit()
-        self.deviceLost.emit()
+        if was_connected:
+            self.deviceLost.emit()
 
     @Slot(bool)
     def setHomePolling(self, enabled) -> None:
@@ -904,15 +1506,28 @@ class Backend(QObject):
             self._home_scan_timer.stop()
 
     def _check_home_arrival(self) -> None:
-        if not self._home_polling or self._busy or self._info.get("ok"):
+        """Home-page poll: recover device state after arrival/re-enumeration.
+
+        Covers three cases the QML home page relies on: no active device yet,
+        active path stale after a USB re-enumeration, and a previously failed
+        read.  Scans/probes first (cheap, no session), follows a changed path or
+        fails over, then reads the active state exactly once.
+        """
+        if not self._home_polling or not self._can_scan_devices() or self._info.get("ok"):
             return
         try:
-            if not n68.is_device_present(""):
-                return
-        except Exception:
+            self._scan_devices(probe=True)
+        except Exception:  # noqa: BLE001
+            return
+        if self._device_path and self._device_path not in self._present_paths:
+            if not self._refresh_active_path():
+                self._failover_active_path()
+        self._auto_select_active()
+        if not self._device_path:
             return
         try:
             self._info = self._read_state()
+            self._mark_device_seen()
             self.updated.emit()
             self._say(T("已连接 NANO68（固件 %s）") % self._info.get("version"))
         except Exception as exc:  # noqa: BLE001
@@ -955,6 +1570,7 @@ class Backend(QObject):
             return {"ok": False, "message": T("保存名称失败：%s") % exc}
         self._device_name = text
         self.deviceNameChanged.emit()
+        self._rebuild_cards()
         self._say(T("设备名称已更新"))
         return {"ok": True, "name": text}
 
@@ -969,6 +1585,7 @@ class Backend(QObject):
             return {"ok": False, "message": T("保存名称失败：%s") % exc}
         self._device_name = DEFAULT_DEVICE_NAME
         self.deviceNameChanged.emit()
+        self._rebuild_cards()
         self._say(T("设备名称已恢复默认"))
         return {"ok": True, "name": DEFAULT_DEVICE_NAME}
 
@@ -1288,20 +1905,28 @@ class Backend(QObject):
     def debounceItems(self):
         return [{"label": n, "value": v} for n, v in DEBOUNCE_ITEMS]
 
-    def _read_state_data(self) -> dict:
+    def _read_state_data(self, path=None) -> dict:
         """Read and parse the complete device state, QObject-free.
 
         Returns {"info", "device", "cal_keymap", "config_fp"}; the owner thread
         applies it with _apply_read_state(). The split keeps the HID reading
         side effect free so it can also run in the background worker thread.
+        *path* pins the read to one physical keyboard; None uses the active path.
         """
-        with n68.Nano68() as kb:
+        target = self._device_path if path is None else str(path or "")
+        with self._device_session(target) as kb:
             kb.start()
             info = kb.get_info() or {}
+            actual_path = str(getattr(getattr(kb, "hid", None), "path", "") or target or "")
+            # Record which HAL adapter served the session so _apply_read_state
+            # can refresh the descriptor without hard-coding a model.
+            adapter = (device_registry.adapter_for(actual_path)
+                       if actual_path else None)
             device = {
                 "uid": getattr(kb, "device_uid", ""),
                 "serial": getattr(kb, "device_serial", ""),
-                "path": getattr(kb.hid, "path", ""),
+                "path": actual_path,
+                "adapter": adapter.adapter_id if adapter is not None else "",
             }
             kb_func = kb.get_func()
             kb_travel_raw = kb.get_travel_raw()
@@ -1423,21 +2048,81 @@ class Backend(QObject):
         }
 
     def _apply_read_state(self, snapshot: dict) -> None:
-        """Owner thread: apply the QObject-visible state of a _read_state_data() snapshot."""
+        """Owner thread: apply the QObject-visible state of a _read_state_data() snapshot.
+
+        Also the owner-thread rebinding point for USB re-enumeration: if the
+        session reported a different HID path than the active binding, the
+        active path follows the same keyboard (M3) and the descriptor/meta/card
+        identity is refreshed from the session (M5).
+        """
         snapshot = snapshot or {}
         device = snapshot.get("device") or {}
+        path = str(device.get("path") or "")
+        if path and self._device_path:
+            if os.path.normcase(path) != os.path.normcase(self._device_path):
+                # The session resolved a different HID path than the binding:
+                # USB re-enumerated this keyboard, so follow it instead of
+                # leaving every later operation on the dead path.
+                self._rebind_active_path(path)
+        elif path:
+            # Legacy first-device fallback: the session resolved a path for us.
+            self._set_active_path(path)
         self._apply_device_identity(device.get("uid", ""), device.get("serial", ""))
-        if device.get("path"):
-            self._device_path = device["path"]
+        meta_path = path or self._device_path
+        if meta_path:
+            self._present_paths.add(meta_path)
+            self._known_paths.add(meta_path)
+            self._path_absent_polls.pop(meta_path, None)
+            meta = self._device_meta.setdefault(meta_path, {})
+            meta["uid"] = self._device_uid or meta.get("uid", "")
+            meta["serial"] = self._device_serial or meta.get("serial", "")
+            info = snapshot.get("info") or {}
+            if info.get("ok"):
+                meta["firmware"] = str(info.get("version") or "")
+            descriptor = self._descriptor_cache.get(meta_path)
+            adapter_id = str(device.get("adapter") or meta.get("adapter")
+                             or getattr(descriptor, "adapter_id", "") or "")
+            adapter = device_registry.get_adapter(adapter_id) if adapter_id else None
+            changes = {}
+            if self._device_uid:
+                changes["uid"] = self._device_uid
+            if self._device_serial:
+                changes["serial"] = self._device_serial
+            if meta.get("firmware"):
+                changes["firmware"] = meta["firmware"]
+            if adapter is not None:
+                changes.update(adapter_id=adapter.adapter_id, model=adapter.model,
+                               product=adapter.product)
+                # Keep per-device capabilities a probe may have provided
+                # instead of overwriting them with the family defaults.
+                if descriptor is None or not any(
+                        descriptor.capabilities.to_dict().values()):
+                    changes["capabilities"] = adapter.capabilities
+            elif descriptor is None:
+                # No adapter resolved (custom/legacy session): keep neutral
+                # defaults instead of claiming NANO68 capabilities.
+                changes["model"] = DEFAULT_DEVICE_MODEL
+                changes["adapter_id"] = adapter_id
+                changes["capabilities"] = DeviceCapabilities()
+            if descriptor is None:
+                descriptor = DeviceDescriptor(id=meta_path, path=meta_path, **changes)
+            elif changes:
+                descriptor = descriptor.copy_with(**changes)
+            self._descriptor_cache[meta_path] = descriptor
+            if descriptor.adapter_id:
+                meta["adapter"] = descriptor.adapter_id
+            if descriptor.model:
+                meta["model"] = descriptor.model
         self._cal_keymap = dict(snapshot.get("cal_keymap") or {})
         self._current_config_fp = snapshot.get("config_fp") or ""
         info = snapshot.get("info")
         if info:
             self._info = info
         self._mark_device_seen()
+        self._rebuild_cards()
 
-    def _read_state(self) -> dict:
-        snapshot = self._read_state_data()
+    def _read_state(self, path=None) -> dict:
+        snapshot = self._read_state_data(path)
         self._apply_read_state(snapshot)
         return snapshot["info"]
 
@@ -1503,7 +2188,7 @@ class Backend(QObject):
         if len(text) > 64:
             return {"ok": False, "message": T("名称最多 64 个字符")}
         try:
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 info = kb.get_info() or {}
                 data = n68.collect_all(kb)
@@ -1653,7 +2338,7 @@ class Backend(QObject):
                 raise ValueError(T("无效层"))
             if not (0 <= index < 128):
                 raise ValueError(T("按键索引超出范围"))
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 layer_raw = kb.get_keymap_raw(layer)
@@ -1680,7 +2365,7 @@ class Backend(QObject):
     def orphanReport(self) -> dict:
         """Read-only report of advanced slots that no keymap entry references."""
         try:
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 layers = [kb.get_keymap_raw(li) for li in range(4)]
@@ -1699,7 +2384,7 @@ class Backend(QObject):
     def cleanOrphanSlots(self) -> dict:
         """Zero advanced slots that no keymap entry references (with readback)."""
         try:
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 layers = [kb.get_keymap_raw(li) for li in range(4)]
@@ -1742,9 +2427,133 @@ class Backend(QObject):
             self._say(T("清理孤儿槽位失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
+    # ---------------- multi-device public API (HAL cards/selection) ----------------
+    def _device_switch_summary(self, ok: bool, message: str = "") -> dict:
+        """Stable {ok, activeDeviceId, deviceCount[, message]} reply for switch slots."""
+        result = {"ok": bool(ok), "activeDeviceId": self._device_path,
+                  "deviceCount": self.deviceCount}
+        if message:
+            result["message"] = message
+        return result
+
+    @Slot(result="QVariantMap")
+    def refreshDevices(self) -> dict:
+        """Enumerate all adapters and refresh the QML device cards.
+
+        Cheap by design: no session is opened and no configuration is read.
+        Serial/uid probing is cached per path and skipped while the device is
+        busy. The active device is auto-selected (path-sorted first) when none
+        is active yet, which keeps single-device startup behaviour unchanged.
+        A vanished active path is first followed by identity (USB
+        re-enumeration); if another device is already present the binding
+        fails over to it so returning home never shows a dead active card.
+        """
+        try:
+            self._scan_devices(probe=True)
+            if (self._can_scan_devices() and self._device_path
+                    and self._device_path not in self._present_paths):
+                # Path re-enumeration or unplug: follow the same keyboard by
+                # identity first.  If that fails and another device is already
+                # present, switch to it now (QML home only calls refreshDevices
+                # when leaving the config page).  When nothing is enumerated,
+                # leave the binding alone: a transient SetupAPI failure must
+                # not clear a connected keyboard - the presence timer owns
+                # loss detection and failover.
+                if not self._refresh_active_path() and self._present_paths:
+                    if self._failover_active_path():
+                        self.updated.emit()
+            self._auto_select_active()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("刷新设备列表失败：{}", exc)
+            return {"ok": False, "message": str(exc), "devices": self.devices,
+                    "activeDeviceId": self._device_path,
+                    "deviceCount": self.deviceCount}
+        return {"ok": True, "devices": self.devices,
+                "activeDeviceId": self._device_path,
+                "deviceCount": self.deviceCount}
+
+    @Slot()
+    def scanDevices(self) -> None:
+        """Enumeration-only rescan (no probe/session); updates the device cards."""
+        if not self._can_scan_devices():
+            return
+        try:
+            self._scan_devices(probe=False)
+            self._auto_select_active()
+        except Exception:  # noqa: BLE001
+            logger.exception("扫描设备失败")
+
+    @Slot(str, result="QVariantMap")
+    def selectDevice(self, device_id) -> dict:
+        """Make one enumerated device active, then read its state (path-aware).
+
+        Refused while a device operation/worker/real-time monitor is running so
+        an in-flight write can never land on a different keyboard. On success
+        the old per-device state is cleared, the new device state is read and
+        the usual signals (updated/profilesChanged/deviceNameChanged/
+        devicesChanged/activeDeviceChanged) fire.
+        """
+        target = str(device_id or "")
+        if not target:
+            return self._device_switch_summary(False, T("设备未连接"))
+        if not self._can_scan_devices():
+            return self._device_switch_summary(False, T("已有设备操作进行中，请稍候"))
+        if self._device_path and self._device_path not in self._present_paths:
+            # The previously active path may have re-enumerated: follow the
+            # same keyboard by identity so clicking its new card is a re-read,
+            # not a switch that would clear uid/name/profile state.
+            self._refresh_active_path()
+        card = next((item for item in self._devices if item.get("id") == target), None)
+        if card is None or not card.get("connected"):
+            self._scan_devices(probe=True)
+            if self._device_path and self._device_path not in self._present_paths:
+                self._refresh_active_path()
+            card = next((item for item in self._devices if item.get("id") == target), None)
+        if card is None or not card.get("connected"):
+            return self._device_switch_summary(False, T("未找到兼容的键盘"))
+        if target == self._device_path:
+            try:
+                self._refresh_active_path()
+                self._info = self._read_state()
+                self._mark_device_seen()
+                self.updated.emit()
+                self.profilesChanged.emit()
+                return self._device_switch_summary(
+                    True, T("已连接 NANO68（固件 %s）") % self._info.get("version"))
+            except Exception as exc:  # noqa: BLE001
+                self._info = {"ok": False, "error": str(exc)}
+                self.updated.emit()
+                return self._device_switch_summary(False, T("连接失败：%s") % exc)
+        # Optimistic switch with full rollback (M4): the snapshot is restored
+        # unless the new device state could actually be read.
+        previous = self._snapshot_active_binding()
+        self._set_active_path(target)
+        try:
+            self._info = self._read_state()
+            self._mark_device_seen()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("切换设备失败（{}）：{}", target, exc)
+            self._recover_failed_device_switch(previous, target, exc)
+            self.updated.emit()
+            self.profilesChanged.emit()
+            return self._device_switch_summary(False, T("连接失败：%s") % exc)
+        self.updated.emit()
+        self.profilesChanged.emit()
+        self._rebuild_cards()
+        return self._device_switch_summary(bool(self._info.get("ok")), "")
+
     @Slot(result="QVariantMap")
     def refresh(self) -> dict:
+        """Refresh the active device state and the device card list."""
         try:
+            self._scan_devices(probe=True)
+            if self._device_path and self._device_path not in self._present_paths:
+                # The active path vanished: follow the same keyboard if USB
+                # re-enumerated it, otherwise fall back to discovery so the
+                # historical "未找到兼容的键盘" message / auto-select is kept.
+                if not self._refresh_active_path():
+                    self._set_active_path("")
+            self._auto_select_active()
             self._info = self._read_state()
             self.updated.emit()
             self._say(T("已连接 NANO68（固件 %s）") % self._info.get("version"))
@@ -1770,7 +2579,7 @@ class Backend(QObject):
                 raise ValueError(T("无效的灯效模式"))
             if side_mode not in range(5):
                 raise ValueError(T("无效的箱灯模式"))
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 func = bytearray(kb.get_func())
                 func[8] = mode
@@ -1801,7 +2610,7 @@ class Backend(QObject):
     @Slot(int, float, float, float, float, float, int, result="QVariantMap")
     def applyKey(self, index, act, prt, rrt, pdz, rdz, trigger_type) -> dict:
         try:
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 raw = kb.get_travel_raw()
                 old = raw[index * 8:index * 8 + 8]
@@ -1826,6 +2635,10 @@ class Backend(QObject):
         """Blocking applyPerf body; no QObject mutation, safe in the worker thread.
 
         *stage* reports progress text (worker signal or main-thread busy caption).
+        The polling-rate/debounce write re-enumerates USB, so read-back
+        re-resolves the active keyboard by serial before every retry (M3);
+        the returned state snapshot carries the session's actual path for the
+        owner thread to rebind.
         """
         try:
             if rate not in (1, 2, 3, 4):
@@ -1833,7 +2646,7 @@ class Backend(QObject):
             if debounce not in (0, 1, 2):
                 raise ValueError(T("无效防抖等级"))
             stage(T("正在写入轮询率与防抖…"))
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 func = bytearray(kb.get_func())
                 func[4] = (func[4] & 0xF0) | rate
@@ -1851,20 +2664,28 @@ class Backend(QObject):
             self._sleep_pumping(1.5)
             stage(T("正在回读校验…"))
             ok = False
+            verify_path = ""
             for _ in range(6):
                 try:
-                    with n68.Nano68() as kb2:
+                    # USB re-enumeration can change the HID path (M3): resolve
+                    # the same keyboard by serial before every retry instead of
+                    # pinning the read-back to the pre-write path.
+                    candidate = verify_path or self._resolve_active_path() \
+                        or self._device_path
+                    with self._device_session(candidate) as kb2:
                         kb2.start()
                         back = kb2.get_func()
                         kb2.stop()
+                    verify_path = candidate
                     ok = bytes(back) == target
                     break
                 except Exception:
+                    verify_path = ""  # path may change again: re-resolve
                     self._sleep_pumping(1.0)
             if not ok:
                 raise RuntimeError(T("设备重连后校验失败，请点刷新"))
             stage(T("正在读取设备状态…"))
-            snapshot = self._read_state_data()
+            snapshot = self._read_state_data(verify_path)
             return {"ok": True, "rate": rate, "debounce": debounce, "state": snapshot}
         except (Exception, SystemExit) as exc:  # noqa: BLE001
             logger.warning("性能设置失败：{}", exc)
@@ -1897,7 +2718,7 @@ class Backend(QObject):
     def setKey(self, layer, index, token, allow_factory_fn=False) -> dict:
         try:
             entry = _entry_token(token, allow_factory_fn)
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 raw = kb.get_keymap_raw(layer)
@@ -1925,7 +2746,7 @@ class Backend(QObject):
                 raise ValueError(T("无效层"))
             entry = _entry_token(token, allow_factory_fn)
             targets = self._normalize_indices(indices)
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 for idx in targets:
@@ -1953,7 +2774,7 @@ class Backend(QObject):
             if layer not in (0, 1, 2, 3):
                 raise ValueError(T("无效层"))
             targets = self._normalize_indices(indices)
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 defaults = kb.get_default_keys_raw(layer)
@@ -1979,7 +2800,7 @@ class Backend(QObject):
     @Slot(int, int, result="QVariantMap")
     def resetKey(self, layer, index) -> dict:
         try:
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 defaults = kb.get_default_keys_raw(layer)
@@ -2030,7 +2851,7 @@ class Backend(QObject):
             delay_raw = max(1, min(100, int(round(delay / 10.0))))
             tap_b = n68.action_bytes(tap)
             hold_b = n68.action_bytes(hold)
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 km = kb.get_keymap_raw(layer)
@@ -2058,7 +2879,7 @@ class Backend(QObject):
                     kb.stop()
                 except Exception:
                     if undo["written"]:
-                        undo["rolled"] = _adv_rollback(kb, undo)
+                        undo["rolled"] = _adv_rollback(kb, undo, self._device_path)
                     raise
             if bytes(mt2[slot * 6:slot * 6 + 6]) != payload or bytes(km2[3 * index:3 * index + 3]) != entry:
                 raise RuntimeError(T("回读校验不一致"))
@@ -2067,7 +2888,7 @@ class Backend(QObject):
             self._say(T("已绑定 MT：单击 %s / 按住 %s（%dms）") % (tap, hold, delay_raw * 10))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            msg = _adv_failure_message(exc, undo)
+            msg = _adv_failure_message(exc, undo, self._device_path)
             self._say(T("绑定 MT 失败：%s") % msg)
             return {"ok": False, "message": msg}
 
@@ -2093,7 +2914,7 @@ class Backend(QObject):
                 raise ValueError(T("DKS 区间掩码必须在 0..0x3FF"))
             if all(m == 0 for m in masks):
                 raise ValueError(T("至少拖选一个区间，否则按键会失灵"))
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 km = kb.get_keymap_raw(layer)
@@ -2130,7 +2951,7 @@ class Backend(QObject):
                     kb.stop()
                 except Exception:
                     if undo["written"]:
-                        undo["rolled"] = _adv_rollback(kb, undo)
+                        undo["rolled"] = _adv_rollback(kb, undo, self._device_path)
                     raise
             if bytes(dsk2[slot * 24:slot * 24 + 24]) != bytes(block) or bytes(km2[3 * index:3 * index + 3]) != entry:
                 raise RuntimeError(T("回读校验不一致"))
@@ -2139,7 +2960,7 @@ class Backend(QObject):
             self._say(T("已绑定 DKS（4 段深度 + 4 个动作 + 区间掩码）"))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            msg = _adv_failure_message(exc, undo)
+            msg = _adv_failure_message(exc, undo, self._device_path)
             self._say(T("绑定 DKS 失败：%s") % msg)
             return {"ok": False, "message": msg}
 
@@ -2148,7 +2969,7 @@ class Backend(QObject):
         undo = None
         try:
             act = n68.action_bytes(target)
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 km = kb.get_keymap_raw(layer)
@@ -2175,7 +2996,7 @@ class Backend(QObject):
                     kb.stop()
                 except Exception:
                     if undo["written"]:
-                        undo["rolled"] = _adv_rollback(kb, undo)
+                        undo["rolled"] = _adv_rollback(kb, undo, self._device_path)
                     raise
             if bytes(tgl2[slot * 3:slot * 3 + 3]) != act or bytes(km2[3 * index:3 * index + 3]) != entry:
                 raise RuntimeError(T("回读校验不一致"))
@@ -2184,7 +3005,7 @@ class Backend(QObject):
             self._say(T("已绑定 TGL：切换 %s") % target)
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            msg = _adv_failure_message(exc, undo)
+            msg = _adv_failure_message(exc, undo, self._device_path)
             self._say(T("绑定 TGL 失败：%s") % msg)
             return {"ok": False, "message": msg}
 
@@ -2200,7 +3021,7 @@ class Backend(QObject):
             if tbyte is None:
                 raise ValueError(T("未知配对类型：") + str(kind))
             nibble = {"last": (0, 0), "key1": (1, 2), "key2": (2, 1), "neutral": (3, 3)}
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 km = kb.get_keymap_raw(layer)
@@ -2232,7 +3053,7 @@ class Backend(QObject):
                             raise RuntimeError(T("SOCD 搭档优先级回读不一致"))
                     except Exception:
                         if undo["written"]:
-                            undo["rolled"] = _adv_rollback(kb, undo)
+                            undo["rolled"] = _adv_rollback(kb, undo, self._device_path)
                         raise
                     undo = None
                     kb.stop()
@@ -2284,7 +3105,7 @@ class Backend(QObject):
                     kb.stop()
                 except Exception:
                     if undo["written"]:
-                        undo["rolled"] = _adv_rollback(kb, undo)
+                        undo["rolled"] = _adv_rollback(kb, undo, self._device_path)
                     raise
             ok = (bytes(mt2[s1 * 6:s1 * 6 + 6]) == slot1 and bytes(mt2[s2 * 6:s2 * 6 + 6]) == slot2
                   and bytes(km2[3 * index:3 * index + 3]) == ke1 and bytes(km2[3 * partner:3 * partner + 3]) == ke2)
@@ -2298,7 +3119,7 @@ class Backend(QObject):
             self._say(T("已绑定 %s 配对（搭档键 #%d）") % (kind.upper(), partner))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
-            msg = _adv_failure_message(exc, undo)
+            msg = _adv_failure_message(exc, undo, self._device_path)
             self._say(T("绑定配对失败：%s") % msg)
             return {"ok": False, "message": msg}
 
@@ -2308,7 +3129,7 @@ class Backend(QObject):
             if not (1 <= number <= 10):
                 raise ValueError(T("宏编号必须在 1..10"))
             entry = bytes([0x70, (number - 1) & 0xFF, 0x00])
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 km = kb.get_keymap_raw(layer)
@@ -2331,7 +3152,7 @@ class Backend(QObject):
     @Slot(result="QVariantList")
     def readMacros(self):
         try:
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 area = kb.read_chunks(n68.CMD["get_macro"], 0, 0x400)
@@ -2372,7 +3193,7 @@ class Backend(QObject):
                 steps = [] if not (spec or "").strip() else n68.parse_steps_spec(spec)
             except SystemExit as exc:
                 raise ValueError(str(exc))
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 area = kb.read_chunks(n68.CMD["get_macro"], 0, 0x400)
@@ -2384,7 +3205,7 @@ class Backend(QObject):
                 return {"ok": True, "skipped": True}
             macros[number - 1] = steps
             new_area = n68.build_macro_area(macros)
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 addr = 0
@@ -2394,7 +3215,7 @@ class Backend(QObject):
                     addr += len(part)
                 kb.stop()
             time.sleep(0.3)
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 back_area = kb.read_chunks(n68.CMD["get_macro"], 0, 0x400)
@@ -2420,7 +3241,7 @@ class Backend(QObject):
                 raise ValueError(T("按键索引超出范围"))
             if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
                 raise ValueError(T("RGB 必须在 0..255"))
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 kb.set_perkey_light(index, bytes([r, g, b]))
@@ -2449,7 +3270,7 @@ class Backend(QObject):
                     targets.append(idx)
             if not targets:
                 targets = list(range(128))
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 for idx in targets:
@@ -2470,7 +3291,7 @@ class Backend(QObject):
     @Slot(result="QVariantMap")
     def setCustomLightMode(self) -> dict:
         try:
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 func = bytearray(kb.get_func())
@@ -2493,7 +3314,7 @@ class Backend(QObject):
         if self._long_op_active:
             return {"ok": False, "message": T("已有设备操作进行中，请稍候")}
         try:
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 info = kb.get_info() or {}
                 data = n68.collect_all(kb)
@@ -2511,7 +3332,7 @@ class Backend(QObject):
         saved = None
         try:
             stage(T("正在备份当前配置…"))
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 info = kb.get_info() or {}
                 data = n68.collect_all(kb)
@@ -2580,7 +3401,7 @@ class Backend(QObject):
                         pid = str(dev.get("pid", "")).lower()
                         if vid != hex(n68.VID).lower() or pid != hex(n68.PID).lower():
                             raise ValueError(T("备份来自其他设备（%s:%s），拒绝写入") % (vid, pid))
-                    with n68.Nano68() as kb:
+                    with self._device_session() as kb:
                         kb.start()
                         info = kb.get_info() or {}
                         cur = n68.collect_all(kb)
@@ -2588,7 +3409,7 @@ class Backend(QObject):
                     self._set_busy_stage(T("正在保存 pre-restore 快照…"))
                     saved = n68.save_pre_restore(n68.dump_to_dict(cur, info))
                     self._set_busy_stage(T("正在写入设备…"))
-                    with n68.Nano68() as kb:
+                    with self._device_session() as kb:
                         kb.start()
                         n68.write_all(kb, data)
                         time.sleep(0.5)
@@ -2596,7 +3417,11 @@ class Backend(QObject):
                     self._set_busy_stage(T("等待设备重连…"))
                     self._sleep_pumping(1.5)
                     self._set_busy_stage(T("正在回读校验…"))
-                    back = n68.read_all_with_retry()
+                    # Restore resets USB: wait for the same keyboard to
+                    # re-enumerate and rebind its (possibly new) HID path (M3).
+                    reconnect_path = self._wait_for_active_device()
+                    back = n68.read_all_with_retry(
+                        path=reconnect_path or self._device_path or None)
                     if back is None or any(back[k] != data[k] for k in data):
                         raise RuntimeError(T("还原后校验不一致"))
                     self._info = self._read_state()
@@ -2609,13 +3434,15 @@ class Backend(QObject):
                     if cur is not None:
                         self._set_busy_stage(T("正在回滚…"))
                         try:
-                            with n68.Nano68() as kb:
+                            with self._device_session() as kb:
                                 kb.start()
                                 n68.write_all(kb, cur)
                                 time.sleep(0.5)
                                 kb.stop()
                             self._sleep_pumping(1.5)
-                            rb = n68.read_all_with_retry()
+                            reconnect_path = self._wait_for_active_device()
+                            rb = n68.read_all_with_retry(
+                                path=reconnect_path or self._device_path or None)
                             rolled = rb is not None and all(rb[k] == cur[k] for k in cur)
                         except Exception as rexc:  # noqa: BLE001
                             rollback_err = str(rexc)
@@ -2635,7 +3462,7 @@ class Backend(QObject):
     @Slot(result="QVariantMap")
     def calStart(self) -> dict:
         try:
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 func = bytearray(kb.get_func())
                 saved = "pre-cal-%s.json" % time.strftime("%Y%m%d-%H%M%S")
@@ -2683,7 +3510,7 @@ class Backend(QObject):
                         break
                     except Exception:
                         continue
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 answered = kb.xfer(n68.CMD["cal_end"], timeout=3.0)
                 current = bytearray(kb.get_func())
@@ -2732,7 +3559,7 @@ class Backend(QObject):
 
     def _set_debug_bit(self, on: bool) -> bytes:
         """Official calibration toggle: debugMode on + backlight off while monitoring."""
-        with n68.Nano68() as kb:
+        with self._device_session() as kb:
             kb.start()
             func = bytearray(kb.get_func())
             snapshot = bytes(func)
@@ -2762,7 +3589,7 @@ class Backend(QObject):
         if snap is None:
             return True
         try:
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 func = bytearray(kb.get_func())
                 func[7] = (func[7] & ~0x08) | (snap[7] & 0x08)
@@ -2786,7 +3613,7 @@ class Backend(QObject):
             if not self._cal_keymap:
                 self._info = self._read_state()
             self._mon_func_snapshot = self._set_debug_bit(True)
-            self._mon_hid = n68.Hid()
+            self._mon_hid = self._device_hid()
             # 先进入高速通信，设备才会推送实时调试帧
             self._mon_hid.write(b"\x00" + n68.build_frame(n68.CMD["start"]))
             deadline = time.time() + 1.0
@@ -2885,7 +3712,7 @@ class Backend(QObject):
             snap = self._mon_func_snapshot
             self._mon_func_snapshot = None
             if snap is not None:
-                with n68.Nano68() as kb:
+                with self._device_session() as kb:
                     kb.start()
                     func = bytearray(kb.get_func())
                     func[7] = (func[7] & ~0x08) | (snap[7] & 0x08)
@@ -2938,7 +3765,7 @@ class Backend(QObject):
             snap = self._mon_func_snapshot
             self._mon_func_snapshot = None
             if snap is not None:
-                with n68.Nano68() as kb:
+                with self._device_session() as kb:
                     kb.start()
                     func = bytearray(kb.get_func())
                     func[7] = (func[7] & ~0x08) | (snap[7] & 0x08)
@@ -2950,7 +3777,7 @@ class Backend(QObject):
                 ok = (back[7] & 0x08) == (snap[7] & 0x08) and back[9] == snap[9]
             else:
                 # 无快照时按回退目标（调试模式关闭、亮度 60）校验
-                with n68.Nano68() as kb:
+                with self._device_session() as kb:
                     kb.start()
                     back = kb.get_func()
                     kb.stop()
@@ -3122,7 +3949,7 @@ class Backend(QObject):
         try:
             if not (0 <= shaft_type <= 31):
                 raise ValueError(T("轴体编码超出范围"))
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 raw = kb.get_travel_raw()
                 old = raw[index * 8:index * 8 + 8]
@@ -3145,7 +3972,7 @@ class Backend(QObject):
     @Slot(bool, result="QVariantMap")
     def setBottomOptimize(self, on) -> dict:
         try:
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 func = bytearray(kb.get_func())
                 if on:
@@ -3204,7 +4031,7 @@ class Backend(QObject):
         return self._bulk_travel_indices(indexes, patcher, message)
 
     def _bulk_travel_indices(self, indexes, patcher, message):
-        with n68.Nano68() as kb:
+        with self._device_session() as kb:
             kb.start()
             kb.get_info()
             raw = bytearray(kb.get_travel_raw())
@@ -3401,7 +4228,7 @@ class Backend(QObject):
             if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
                 raise ValueError(T("RGB 必须在 0..255"))
             targets = self._normalize_indices(indices)
-            with n68.Nano68() as kb:
+            with self._device_session() as kb:
                 kb.start()
                 kb.get_info()
                 for idx in targets:

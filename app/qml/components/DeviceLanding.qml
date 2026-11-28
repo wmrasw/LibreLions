@@ -1,17 +1,167 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls.Basic
 import HuskarUI.Basic
 
+/*
+ * DeviceLanding —— 首页设备入口。
+ *
+ * 数据来自 backend.devices（多设备列表，每项 {id,uid,name,model,adapter,path,
+ * connected,active,firmware}）：
+ *   - 0 台：保持原有「未找到兼容的键盘」空状态；
+ *   - 1 台：沿用原有 480x410 居中大卡（观感与旧版一致）；
+ *   - 多台：响应式 Flow（宽时 2 列、窄时 1 列）+ 超出高度时纵向滚动。
+ * 点击卡片：非 active 先 backend.selectDevice(id)，返回 ok 后再 enterRequested()；
+ * 已是 active 直接进入；backend.busy / 切换进行中时禁用。
+ */
 Item {
     id: root
+    // 仍由 Main 传入当前 active 设备信息（backend.current()），用于旧版固件兜底。
     property var dev: ({})
 
     signal enterRequested()
     signal settingsRequested()
     signal testRequested()
 
+    // ---------------- 设备数据 ----------------
+    readonly property var deviceItems: backend.devices
+    readonly property int deviceTotal: root.deviceItems ? root.deviceItems.length : 0
+    readonly property bool emptyState: root.deviceTotal === 0
+    readonly property bool singleDevice: root.deviceTotal === 1
+    readonly property var firstDevice: root.deviceTotal > 0 ? root.deviceItems[0] : ({})
     readonly property string officialImageSource: backend.officialImageUrl()
-    readonly property bool emptyState: !root.dev.ok && !backend.deviceSeenThisSession
+
+    // ---------------- 响应式卡片网格 ----------------
+    readonly property int cardGap: 24
+    readonly property real contentWidth: Math.max(0, root.width - 176)
+    // 够宽（两列各 >= 420px）时 2 列，否则 1 列；单卡另走居中大卡分支。
+    readonly property int columnCount: root.contentWidth >= 864 ? 2 : 1
+    readonly property real cardWidth: {
+        var maxW = root.columnCount === 2 ? (root.contentWidth - root.cardGap) / 2
+                                          : root.contentWidth;
+        return Math.max(260, Math.min(520, maxW));
+    }
+    readonly property real gridWidth: root.columnCount * root.cardWidth
+                                      + (root.columnCount - 1) * root.cardGap
+    readonly property int connectedCount: root.connectedDeviceCount()
+    readonly property bool anyConnected: root.connectedCount > 0
+
+    // 正在 selectDevice 的设备 id（"" = 空闲）；用于禁用点击并给该卡显示"正在切换…"。
+    property string switchingId: ""
+
+    function deviceId(dev) {
+        if (!dev)
+            return "";
+        if (dev.id !== undefined && dev.id !== null)
+            return String(dev.id);
+        if (dev.path !== undefined && dev.path !== null)
+            return String(dev.path);
+        return "";
+    }
+
+    function deviceConnected(dev) {
+        return !dev || dev.connected !== false;
+    }
+
+    function deviceActive(dev) {
+        if (!dev)
+            return false;
+        if (dev.active === true)
+            return true;
+        var activeId = backend.activeDeviceId;
+        if (activeId === undefined || activeId === null || activeId === "")
+            return false;
+        return root.deviceId(dev) === String(activeId);
+    }
+
+    function deviceTitle(dev) {
+        var name = dev && dev.name !== undefined && dev.name !== null ? String(dev.name) : "";
+        if (name !== "")
+            return name;
+        if (root.deviceActive(dev) && backend.deviceName !== undefined
+                && backend.deviceName !== null && backend.deviceName !== "")
+            return String(backend.deviceName);
+        return qsTr("键盘");
+    }
+
+    function deviceModelText(dev) {
+        var model = dev && dev.model !== undefined && dev.model !== null ? String(dev.model) : "";
+        if (model !== "")
+            return model;
+        var product = dev && dev.product !== undefined && dev.product !== null ? String(dev.product) : "";
+        if (product !== "")
+            return product;
+        if (dev && dev.adapter !== undefined && dev.adapter !== null && String(dev.adapter) !== "")
+            return String(dev.adapter);
+        return "MADLIONS NANO68";
+    }
+
+    function deviceFirmware(dev) {
+        var fw = dev && dev.firmware !== undefined && dev.firmware !== null ? String(dev.firmware) : "";
+        // 非 active 设备的固件可能尚未探测；active 设备用 backend.current() 的 version 兜底。
+        if (fw === "" && root.deviceActive(dev) && root.dev && root.dev.ok === true
+                && root.dev.version !== undefined && root.dev.version !== null)
+            fw = String(root.dev.version);
+        return fw;
+    }
+
+    function deviceSerial(dev) {
+        var serial = "";
+        if (dev && dev.serial !== undefined && dev.serial !== null)
+            serial = String(dev.serial);
+        if (serial === "" && dev && dev.uid !== undefined && dev.uid !== null)
+            serial = String(dev.uid);
+        if (serial.length > 16)
+            serial = serial.substring(0, 10) + "\u2026" + serial.substring(serial.length - 4);
+        return serial;
+    }
+
+    function connectedDeviceCount() {
+        var count = 0;
+        for (var i = 0; i < root.deviceTotal; i++) {
+            if (root.deviceConnected(root.deviceItems[i]))
+                count++;
+        }
+        return count;
+    }
+
+    // 重新枚举设备（插拔/热插拔兜底）；新 backend 用 refreshDevices()，旧接口退化为 refresh()。
+    function refreshDevices() {
+        if (typeof backend.refreshDevices === "function")
+            backend.refreshDevices();
+        else
+            backend.refresh();
+    }
+
+    // 点击卡片：非 active 先切换，成功后再进入配置；active 直接进入。
+    function activateDevice(dev) {
+        if (!dev || root.switchingId !== "" || backend.busy)
+            return;
+        if (!root.deviceConnected(dev))
+            return;
+        var id = root.deviceId(dev);
+        if (root.deviceActive(dev) || id === "") {
+            root.enterRequested();
+            return;
+        }
+        if (typeof backend.selectDevice !== "function") {
+            // 兼容尚未接入多设备 API 的中间态：单设备直接进入。
+            root.enterRequested();
+            return;
+        }
+        root.switchingId = id;
+        var result = null;
+        try {
+            result = backend.selectDevice(id);
+        } catch (err) {
+            result = null;
+        }
+        root.switchingId = "";
+        if (result && result.ok === true)
+            root.enterRequested();
+        else if (result && result.message)
+            backend.showToast(result.message);
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -54,239 +204,130 @@ Item {
                 width: 8
                 height: 8
                 radius: 4
-                color: root.dev.ok ? HusTheme.Primary.colorSuccess
-                                  : (backend.deviceSeenThisSession ? HusTheme.Primary.colorError
-                                                                  : HusTheme.Primary.colorTextTertiary)
+                color: root.anyConnected ? HusTheme.Primary.colorSuccess
+                                         : (root.deviceTotal > 0 ? HusTheme.Primary.colorError
+                                                                 : HusTheme.Primary.colorTextTertiary)
             }
             HusText {
-                text: root.dev.ok ? qsTr("1 台设备已连接")
-                                  : (backend.deviceSeenThisSession ? qsTr("未连接设备") : qsTr("未检测到设备"))
+                text: root.emptyState ? qsTr("未检测到设备")
+                                      : (root.anyConnected
+                                         ? qsTr("%1 台设备已连接").arg(root.connectedCount)
+                                         : qsTr("未连接设备"))
                 font.pixelSize: 13
                 color: HusTheme.Primary.colorTextTertiary
+                Layout.alignment: Qt.AlignVCenter
+            }
+
+            // 有设备但全部处于未连接（异常/待重连）时提供手动刷新。
+            HusButton {
+                objectName: "landingRefreshButton"
+                visible: root.deviceTotal > 0 && !root.anyConnected
+                text: qsTr("刷新设备")
+                sizeHint: "small"
+                onClicked: root.refreshDevices()
             }
         }
     }
 
-    Rectangle {
-        id: deviceCard
+    // ---------------- 单设备：居中大卡（保持旧观感） ----------------
+    DeviceCard {
+        id: singleCardView
+        objectName: "singleDeviceCard"
+        visible: !root.emptyState && root.singleDevice
         width: 480
         height: 410
-        visible: !root.emptyState
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: 0
-        radius: 16
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: HusTheme.isDark ? "#2b2b2b" : "#ffffff" }
-            GradientStop { position: 0.58; color: HusTheme.isDark ? "#1e1e1e" : "#f4f4f4" }
-            GradientStop { position: 1.0; color: HusTheme.isDark ? "#151515" : "#ededed" }
-        }
-        border.color: cardMouse.pressed ? HusTheme.Primary.colorPrimaryBorderActive
-                                       : cardHover.hovered ? HusTheme.Primary.colorPrimaryBorderHover
-                                                            : HusTheme.Primary.colorBorder
-        border.width: 1
-        opacity: root.dev.ok ? 1.0 : 0.72
-
-        Behavior on border.color { ColorAnimation { duration: 120 } }
-        Behavior on border.width { NumberAnimation { duration: 120 } }
-        scale: cardMouse.pressed ? 0.996 : 1.0
-        Behavior on scale { NumberAnimation { duration: 100 } }
-
-        Rectangle {
-            anchors.fill: parent
-            radius: parent.radius
-            color: HusTheme.Primary.colorPrimary
-            opacity: cardHover.hovered ? (cardMouse.pressed ? 0.045 : 0.025) : 0.0
-            Behavior on opacity { NumberAnimation { duration: 140 } }
-        }
-
-        HoverHandler {
-            id: cardHover
-            enabled: root.dev.ok
-            cursorShape: root.dev.ok ? Qt.PointingHandCursor : Qt.ArrowCursor
-        }
-
-        ColumnLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 24
-            anchors.rightMargin: 24
-            anchors.topMargin: 18
-            anchors.bottomMargin: 18
-            spacing: 0
-
-            Item {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.bottomMargin: 8
-
-                Rectangle {
-                    width: Math.min(parent.width - 20, 430)
-                    height: width * 278 / 721
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.verticalCenter: parent.verticalCenter
-                    radius: 10
-                    color: "#000000"
-                    clip: true
-                    visible: officialImage.status === Image.Ready
-
-                    Image {
-                        id: officialImage
-                        anchors.fill: parent
-                        source: root.officialImageSource
-                        fillMode: Image.PreserveAspectFit
-                        asynchronous: true
-                        mipmap: true
-                    }
-                }
-
-                KeyboardView {
-                    anchors.fill: parent
-                    anchors.margins: 12
-                    layout: root.dev.ok ? root.dev.layout : []
-                    boardW: root.dev.ok ? root.dev.boardW : 16
-                    boardH: root.dev.ok ? root.dev.boardH : 5
-                    currentLayer: 0
-                    selectedIdx: -1
-                    enabled: false
-                    visible: officialImage.status !== Image.Ready
-                }
-
-                HusText {
-                    anchors.centerIn: parent
-                    visible: !root.dev.ok
-                    text: qsTr("未连接设备")
-                    color: HusTheme.Primary.colorTextTertiary
-                    font.pixelSize: 15
-                }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                height: 1
-                color: HusTheme.Primary.colorBorderSecondary
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: 18
-                spacing: 12
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 4
-                    HusText {
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        text: backend.deviceName
-                        font.bold: true
-                        font.pixelSize: 20
-                        color: HusTheme.Primary.colorTextPrimary
-                    }
-                    HusText {
-                        text: "Madlions · 373B:1064"
-                        font.pixelSize: 12
-                        color: HusTheme.Primary.colorTextTertiary
-                    }
-                }
-
-                Item { Layout.fillWidth: true }
-
-                RowLayout {
-                    spacing: 6
-                    Rectangle {
-                        width: 8
-                        height: 8
-                        radius: 4
-                        Layout.alignment: Qt.AlignVCenter
-                        color: root.dev.ok ? HusTheme.Primary.colorSuccess : HusTheme.Primary.colorError
-                    }
-                    HusText {
-                        text: root.dev.ok ? (qsTr("已连接 · 固件 ") + root.dev.version) : qsTr("未连接")
-                        font.pixelSize: 13
-                        color: root.dev.ok ? HusTheme.Primary.colorTextSecondary : HusTheme.Primary.colorTextTertiary
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                }
-
-                Rectangle {
-                    width: 36
-                    height: 36
-                    radius: 18
-                    color: HusTheme.Primary.colorFillSecondary
-                    border.width: 0
-                    HusText {
-                        anchors.centerIn: parent
-                        text: "→"
-                        color: HusTheme.Primary.colorTextSecondary
-                        font.pixelSize: 17
-                    }
-                }
-            }
-        }
-
-        MouseArea {
-            id: cardMouse
-            objectName: "deviceCardMouse"
-            anchors.fill: parent
-            enabled: root.dev.ok
-            hoverEnabled: true
-            onClicked: root.enterRequested()
-        }
+        compact: false
+        active: false
+        showActiveBadge: false
+        imageSource: root.officialImageSource
+        displayName: root.deviceTitle(root.firstDevice)
+        modelText: root.deviceModelText(root.firstDevice)
+        firmwareText: root.deviceFirmware(root.firstDevice)
+        serialText: root.deviceSerial(root.firstDevice)
+        connected: root.deviceConnected(root.firstDevice)
+        interactive: root.deviceConnected(root.firstDevice) && !backend.busy && root.switchingId === ""
+        switching: root.switchingId === root.deviceId(root.firstDevice)
+        onClicked: root.activateDevice(root.firstDevice)
     }
 
-    Rectangle {
-        id: dismissDisconnected
-        objectName: "dismissDisconnected"
-        visible: deviceCard.visible && !root.dev.ok
-        width: 26
-        height: 26
-        radius: 13
-        anchors.right: deviceCard.right
-        anchors.top: deviceCard.top
-        anchors.rightMargin: 14
-        anchors.topMargin: 14
-        color: dismissMouse.containsMouse ? HusTheme.Primary.colorFillSecondary : "transparent"
-        border.color: "transparent"
-        z: 2
-
-        HusIconText {
-            anchors.centerIn: parent
-            iconSource: HusIcon.CloseOutlined
-            iconSize: 13
-            color: dismissMouse.containsMouse ? HusTheme.Primary.colorTextSecondary
-                                              : HusTheme.Primary.colorTextTertiary
-        }
-
-        MouseArea {
-            id: dismissMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: backend.dismissDisconnectedDevice()
-        }
-    }
-
-    RowLayout {
-        id: refreshRow
-        visible: deviceCard.visible && !(root.dev && root.dev.ok === true)
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: deviceCard.bottom
+    // ---------------- 多设备：响应式两列/单列 + 滚动 ----------------
+    Item {
+        id: multiArea
+        objectName: "multiDeviceArea"
+        visible: !root.emptyState && !root.singleDevice
+        anchors.top: pageHeader.bottom
         anchors.topMargin: 22
-        spacing: 8
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 82
 
-        HusText {
-            text: qsTr("未识别到设备？请点击")
-            color: HusTheme.Primary.colorTextTertiary
-            font.pixelSize: 13
-            Layout.alignment: Qt.AlignVCenter
-        }
+        readonly property int rows: Math.max(1, Math.ceil(root.deviceTotal / root.columnCount))
+        readonly property real cardHeight: Math.max(260, Math.min(340,
+            (height - root.cardGap * (rows - 1)) / rows))
 
-        HusButton {
-            text: qsTr("刷新设备")
-            sizeHint: "small"
-            onClicked: backend.refresh()
+        Flickable {
+            id: cardFlick
+            objectName: "deviceCardFlick"
+            anchors.fill: parent
+            contentWidth: width
+            contentHeight: cardFlow.height
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {
+                id: cardScrollBar
+                width: 10
+                policy: cardFlick.contentHeight > cardFlick.height ? ScrollBar.AsNeeded
+                                                                  : ScrollBar.AlwaysOff
+                contentItem: Rectangle {
+                    implicitWidth: 4
+                    radius: 2
+                    color: cardScrollBar.pressed ? HusTheme.Primary.colorPrimary
+                                                 : HusTheme.Primary.colorTextQuaternary
+                    opacity: cardScrollBar.active ? 1.0 : 0.55
+                }
+            }
+
+            Flow {
+                id: cardFlow
+                objectName: "deviceCardFlow"
+                width: root.gridWidth
+                x: Math.max(0, (cardFlick.width - width) / 2)
+                spacing: root.cardGap
+
+                move: Transition {
+                    NumberAnimation { properties: "x,y"; duration: 180; easing.type: Easing.OutCubic }
+                }
+
+                Repeater {
+                    objectName: "deviceCardsRepeater"
+                    model: root.deviceItems
+
+                    DeviceCard {
+                        width: root.cardWidth
+                        height: multiArea.cardHeight
+                        compact: true
+                        active: root.deviceActive(modelData)
+                        showActiveBadge: true
+                        imageSource: root.officialImageSource
+                        displayName: root.deviceTitle(modelData)
+                        modelText: root.deviceModelText(modelData)
+                        firmwareText: root.deviceFirmware(modelData)
+                        serialText: root.deviceSerial(modelData)
+                        connected: root.deviceConnected(modelData)
+                        switching: root.switchingId === root.deviceId(modelData)
+                        interactive: root.deviceConnected(modelData)
+                                     && !backend.busy
+                                     && root.switchingId === ""
+                        onClicked: root.activateDevice(modelData)
+                    }
+                }
+            }
         }
     }
 
+    // ---------------- 空状态（保持原有布局） ----------------
     Item {
         id: emptyStateView
         anchors.left: parent.left
@@ -412,7 +453,7 @@ Item {
                 Layout.alignment: Qt.AlignHCenter
                 text: qsTr("刷新设备")
                 type: HusButton.Type_Primary
-                onClicked: backend.refresh()
+                onClicked: root.refreshDevices()
             }
         }
     }
@@ -498,5 +539,4 @@ Item {
             onClicked: root.settingsRequested()
         }
     }
-
 }

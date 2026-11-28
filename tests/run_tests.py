@@ -916,6 +916,728 @@ except Exception:  # noqa: BLE001
 check("device lock acquired after child exits", _released_ok)
 os.environ.pop("N68_DEVICE_LOCK_NAME", None)
 
+# ======================================================================
+# HAL / multi-device offline tests (fake adapters; no real device I/O)
+# ======================================================================
+print()
+import contextlib as _contextlib  # noqa: E402
+import inspect as _inspect  # noqa: E402
+import shutil as _shutil  # noqa: E402
+from app.devices import (descriptor as _device_descriptor,  # noqa: E402
+                         fake_adapter as _fake_adapter,
+                         nano68_adapter as _nano68_adapter,
+                         registry as _device_registry)
+
+_cap_all = _device_descriptor.DeviceCapabilities.all_enabled()
+check("HAL capabilities all enabled", _cap_all.to_dict() == {
+    "remap": True, "lighting": True, "travel": True, "advanced": True,
+    "macros": True, "calibration": True, "profiles": True, "factory_reset": True}
+      and _cap_all.supports("remap") and not _cap_all.supports("unknown"))
+check("HAL NANO68 capabilities complete",
+      _device_descriptor.NANO68_CAPABILITIES == _nano68_adapter.Nano68Adapter.capabilities
+      and all(_device_descriptor.NANO68_CAPABILITIES.to_dict().values()))
+_desc_default = _device_descriptor.DeviceDescriptor(id="path-x")
+check("HAL descriptor defaults", _desc_default.path == "path-x"
+      and _desc_default.capabilities == _device_descriptor.DeviceCapabilities())
+_desc_full = _fake_adapter.make_descriptors(1)[0]
+check("HAL descriptor card keys",
+      set(_desc_full.to_dict()) == {"id", "path", "uid", "adapter", "model", "product",
+                                    "serial", "firmware", "connected", "active", "capabilities"}
+      and _desc_full.connected and not _desc_full.active)
+
+_prod_adapters = _device_registry.adapters()
+check("HAL production adapter list is NANO68 only",
+      [adapter.adapter_id for adapter in _prod_adapters] == ["nano68"])
+_nano_adapter = _prod_adapters[0]
+check("HAL NANO68 adapter matching",
+      _nano_adapter.matches(n68.VID, n68.PID) and not _nano_adapter.matches(0x1234, 0x5678))
+check("HAL NANO68 adapter path ownership",
+      _nano_adapter.handles_path("vid_373b&pid_1064&mi_01#abc")
+      and not _nano_adapter.handles_path("vid_373b&pid_1064&mi_00#abc"))
+check("HAL fake adapter is not in production list",
+      "fake" not in [adapter.adapter_id for adapter in _device_registry.adapters()])
+
+_hal_unsorted = _fake_adapter.make_descriptors(3, path_prefix="hal-unsorted")
+_hal_sorted = [d.path for d in _device_registry.enumerate_devices(
+    [_fake_adapter.FakeAdapter(list(reversed(_hal_unsorted)))])]
+check("HAL enumerate sorts devices by path",
+      _hal_sorted == sorted(d.path for d in _hal_unsorted))
+
+_hal_descs = _fake_adapter.make_descriptors(2, path_prefix="hal-fake-path")
+_hal_adapter = _fake_adapter.FakeAdapter(_hal_descs)
+_device_registry.set_adapters([_hal_adapter])
+try:
+    _hal_probed = _device_registry.probe(_hal_descs[0].path)
+    _hal_session = None
+    with _hal_adapter.open(_hal_descs[1].path) as _hal_session:
+        _hal_session_open = _hal_session.path == _hal_descs[1].path and not _hal_session.closed
+    check("HAL registry adapter_for/probe",
+          _device_registry.adapter_for(_hal_descs[0].path) is _hal_adapter
+          and _hal_probed.uid == _hal_descs[0].uid
+          and _hal_probed.serial == _hal_descs[0].serial)
+    check("HAL registry probe unknown path rejected",
+          _expect_error(lambda: _device_registry.probe("no-such-hal-path"), KeyError))
+    check("HAL fake session boundary",
+          _hal_session_open and _hal_session.closed is True
+          and len(_hal_adapter.opened) == 1)
+finally:
+    _device_registry.set_adapters(None)
+check("HAL registry restored defaults",
+      [adapter.adapter_id for adapter in _device_registry.adapters()] == ["nano68"])
+
+check("n68 Nano68 accepts explicit path",
+      "path" in _inspect.signature(n68.Nano68.__init__).parameters
+      and _inspect.signature(n68.Nano68.__init__).parameters["path"].default is None)
+check("n68 Hid accepts explicit path",
+      "path" in _inspect.signature(n68.Hid.__init__).parameters)
+check("n68 read_all_with_retry accepts path",
+      "path" in _inspect.signature(n68.read_all_with_retry).parameters)
+_hal_paths_now = n68.enumerate_device_paths()
+check("n68 enumerate_device_paths sorted list",
+      isinstance(_hal_paths_now, list)
+      and _hal_paths_now == sorted(_hal_paths_now, key=lambda v: v.lower()))
+check("n68 read_serial empty path safe", n68.read_serial("") == "")
+check("n68 descriptors helper returns list", isinstance(n68.descriptors(), list))
+
+try:
+    from PySide6.QtCore import QCoreApplication  # noqa: E402
+    import app.backend as _backend_mod  # noqa: E402
+except ModuleNotFoundError:
+    print("SKIP  HAL backend tests (PySide6 not installed)")
+else:
+    _qt_app = QCoreApplication.instance() or QCoreApplication([])
+    _orig_nano68_cls = _backend_mod.n68.Nano68
+    _orig_hid_cls = _backend_mod.n68.Hid
+    _orig_localappdata = os.environ.get("LOCALAPPDATA")
+    _hal_tmp = tempfile.mkdtemp(prefix="librelions-hal-")
+    os.environ["LOCALAPPDATA"] = _hal_tmp
+
+    class _PathHid:
+        def __init__(self, path=None):
+            self.path = path
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    class _PathNano68:
+        opened = []
+
+        def __init__(self, verbose=False, path=None):
+            self.path_arg = path
+            self.hid = _PathHid(path)
+            self.device_uid = "fake-uid"
+            self.device_serial = "fake-serial"
+            self.closed = False
+
+        def __enter__(self):
+            _PathNano68.opened.append(self.path_arg)
+            return self
+
+        def __exit__(self, *exc):
+            self.close()
+
+        def close(self):
+            self.closed = True
+
+    # A HID path that the production NANO68 adapter owns (no hardware used).
+    _nano_path = r"\\?\hid#vid_373b&pid_1064&mi_01#hal-session"
+
+    class _RecordingNano68Adapter(_nano68_adapter.Nano68Adapter):
+        """Production adapter wrapper that records every open() call (M1)."""
+
+        def __init__(self):
+            super().__init__()
+            self.open_paths = []
+
+        @_contextlib.contextmanager
+        def open(self, path):
+            self.open_paths.append(str(path))
+            with super().open(path) as session:
+                yield session
+
+    def _restore_hal_env():
+        _backend_mod.n68.Nano68 = _orig_nano68_cls
+        _backend_mod.n68.Hid = _orig_hid_cls
+        _backend_mod.n68.set_io_observer(None)
+        _device_registry.set_adapters(None)
+        if _orig_localappdata is None:
+            os.environ.pop("LOCALAPPDATA", None)
+        else:
+            os.environ["LOCALAPPDATA"] = _orig_localappdata
+        _shutil.rmtree(_hal_tmp, ignore_errors=True)
+
+    try:
+        # ---- path-aware session helper (patched Nano68/Hid, no HID access) ----
+        _hal_backend = None
+        try:
+            _backend_mod.n68.Nano68 = _PathNano68
+            _backend_mod.n68.Hid = _PathHid
+            _hal_backend = _backend_mod.Backend()
+            _hal_backend._presence_timer.stop()
+            _hal_backend._home_scan_timer.stop()
+            _PathNano68.opened = []
+            _recording_adapter = _RecordingNano68Adapter()
+            _device_registry.set_adapters([_recording_adapter])
+            _hal_backend._device_path = _nano_path
+            with _hal_backend._device_session() as _hal_sess:
+                _hal_session_path_ok = _hal_sess.path_arg == _nano_path
+            check("HAL backend session helper is path-aware",
+                  _hal_session_path_ok and _hal_sess.closed is True)
+            check("HAL backend session opens via adapter boundary (M1)",
+                  _recording_adapter.open_paths == [_nano_path]
+                  and _PathNano68.opened[-1] == _nano_path)
+            _hal_raw_hid = _hal_backend._device_hid()
+            check("HAL backend HID helper is path-aware",
+                  _hal_raw_hid.path == _nano_path)
+            _hal_raw_hid.close()
+            _hal_backend._device_path = ""
+            with _hal_backend._device_session() as _hal_fallback:
+                _hal_fallback_ok = _hal_fallback.path_arg is None
+            check("HAL backend session keeps first-device fallback", _hal_fallback_ok)
+            _hal_opened_before = len(_PathNano68.opened)
+            _hal_refresh = _hal_backend.refreshDevices()
+            check("HAL backend refreshDevices opens no sessions",
+                  _hal_refresh.get("ok") is True
+                  and len(_PathNano68.opened) == _hal_opened_before)
+        finally:
+            if _hal_backend is not None:
+                _hal_backend._presence_timer.stop()
+                _hal_backend._home_scan_timer.stop()
+                _hal_backend.shutdown()
+            _backend_mod.n68.Nano68 = _orig_nano68_cls
+            _backend_mod.n68.Hid = _orig_hid_cls
+            _backend_mod.n68.set_io_observer(None)
+            _device_registry.set_adapters(None)
+
+        # ---- multi-device cards / switching / independent profiles ----
+        _multi_descs = _fake_adapter.make_descriptors(2, path_prefix="hal-multi-path")
+        _multi_by_path = {d.path: d for d in _multi_descs}
+
+        class _MultiNano68(_PathNano68):
+            # path -> descriptor map and shared func block; subclasses used by
+            # the failover/re-enumeration tests override/refill them.
+            path_map = {}
+            func_state = None
+
+            def __init__(self, verbose=False, path=None):
+                descriptor = type(self).path_map.get(path)
+                if descriptor is None:
+                    raise RuntimeError("NANO68 not found (fake)")
+                super().__init__(verbose=verbose, path=path)
+                self.device_uid = descriptor.uid
+                self.device_serial = descriptor.serial
+
+            def start(self):
+                return None
+
+            def stop(self):
+                return None
+
+            def get_info(self):
+                return {"version": "9.99", "build": "fake-build"}
+
+            def get_func(self):
+                state = type(self).func_state
+                return bytes(state) if state is not None else bytes(0x38)
+
+            def set_func(self, data):
+                type(self).func_state = bytes(data)
+
+            def get_travel_raw(self):
+                return bytes(0x400)
+
+            def get_keymap_raw(self, layer=0):
+                return bytes(0x180)
+
+            def get_default_keys_raw(self, layer=0):
+                return bytes(0x180)
+
+            def get_dsk(self):
+                return bytes(0x300)
+
+            def get_mt(self):
+                return bytes(0xC0)
+
+            def get_tgl(self):
+                return bytes(0x60)
+
+            def get_perkey_light(self):
+                return bytes(0x180)
+
+            def xfer(self, *args, **kwargs):
+                return {"data": bytes(0x38)}
+
+            def read_chunks(self, *args, **kwargs):
+                return bytes(0x400)
+
+        _MultiNano68.path_map = dict(_multi_by_path)
+        _multi_opened_paths = []
+
+        def _multi_session_factory(path, descriptor=None):
+            _multi_opened_paths.append(path)
+            return _MultiNano68(path=path)
+
+        _multi_adapter = _fake_adapter.FakeAdapter(
+            _multi_descs, session_factory=_multi_session_factory)
+        _multi_backend = None
+        _multi_events = []
+        try:
+            _PathNano68.opened = []
+            _backend_mod.n68.Nano68 = _MultiNano68
+            _backend_mod.n68.Hid = _PathHid
+            _device_registry.set_adapters([_multi_adapter])
+            _multi_backend = _backend_mod.Backend()
+            _multi_backend._presence_timer.stop()
+            _multi_backend._home_scan_timer.stop()
+            _multi_backend.devicesChanged.connect(lambda: _multi_events.append("devices"))
+            _multi_backend.activeDeviceChanged.connect(lambda: _multi_events.append("active"))
+            _multi_summary = _multi_backend.refreshDevices()
+            _multi_ids = [card["id"] for card in _multi_backend.devices]
+            check("HAL multi-device refresh lists all cards",
+                  _multi_summary.get("ok") is True
+                  and _multi_backend.deviceCount == 2
+                  and len(_multi_summary.get("devices") or []) == 2)
+            check("HAL multi-device cards sorted by path",
+                  _multi_ids == sorted(_multi_ids, key=lambda v: v.lower()))
+            _required_card_keys = {"id", "uid", "name", "model", "adapter", "path",
+                                   "connected", "active", "firmware"}
+            check("HAL multi-device card keys/types",
+                  all(_required_card_keys <= set(card)
+                      for card in _multi_backend.devices)
+                  and all(isinstance(card["connected"], bool)
+                          and isinstance(card["active"], bool)
+                          for card in _multi_backend.devices))
+            check("HAL multi-device first device active",
+                  _multi_backend.activeDeviceId == _multi_ids[0]
+                  and [card["active"] for card in _multi_backend.devices].count(True) == 1
+                  and "devices" in _multi_events and "active" in _multi_events)
+            check("HAL refreshDevices opens no device sessions",
+                  _PathNano68.opened == [] and _multi_opened_paths == [])
+            _probe_after_first = len(_multi_adapter.probed)
+            _multi_backend.refreshDevices()
+            check("HAL device probe cached across scans",
+                  _probe_after_first == 2
+                  and len(_multi_adapter.probed) == _probe_after_first)
+            _multi_refresh = _multi_backend.refresh()
+            check("HAL refresh reads active device state",
+                  _multi_refresh.get("ok") is True
+                  and _multi_refresh.get("version") == "9.99"
+                  and _multi_backend.current().get("ok") is True)
+            _multi_backend._device_names[_multi_descs[1].uid] = "Second keyboard"
+            _multi_select = _multi_backend.selectDevice(_multi_descs[1].path)
+            check("HAL selectDevice switches active device",
+                  _multi_select.get("ok") is True
+                  and _multi_backend.activeDeviceId == _multi_descs[1].path
+                  and _multi_backend.deviceId == _multi_descs[1].uid
+                  and _multi_backend.deviceName == "Second keyboard"
+                  and _multi_select.get("deviceCount") == 2)
+            check("HAL selectDevice updates active flags/firmware",
+                  [card["active"] for card in _multi_backend.devices] == [False, True]
+                  and _multi_backend.devices[1]["firmware"] == "9.99")
+            check("HAL selectDevice reads device state",
+                  _multi_backend.current().get("ok") is True
+                  and _multi_backend.current().get("version") == "9.99"
+                  and bool(_multi_backend._current_config_fp))
+            check("HAL selectDevice session used active path",
+                  _multi_descs[1].path in _multi_opened_paths)
+            from app.backend import _profiles_dir as _profiles_dir_fn  # noqa: E402
+            check("HAL profiles keyed by real uid",
+                  _profiles_dir_fn(_multi_descs[0].uid)
+                  != _profiles_dir_fn(_multi_descs[1].uid))
+            _profile_dir_a = _profiles_dir_fn(_multi_descs[0].uid)
+            os.makedirs(_profile_dir_a, exist_ok=True)
+            _zero_blocks = {
+                "func": bytes(0x38), "app": bytes(0x38), "travel": bytes(0x400),
+                "keymap_layers": [bytes(0x180) for _ in range(4)],
+                "macro": bytes(0x400), "dsk": bytes(0x300), "mt": bytes(0xC0),
+                "tgl": bytes(0x60), "light": bytes(0x180),
+            }
+            _profile_dump = n68.dump_to_dict(_zero_blocks,
+                                             {"version": "1.10", "build": "fake"})
+            _profile_dump["_profile"] = {
+                "id": "fake-profile-1", "name": "Fake profile A",
+                "created_at": "2026-01-01T00:00:00",
+                "updated_at": "2026-01-01T00:00:00",
+            }
+            with open(os.path.join(_profile_dir_a, "fake-profile-1.json"),
+                      "w", encoding="utf-8") as _profile_fh:
+                json.dump(_profile_dump, _profile_fh)
+            _multi_backend.selectDevice(_multi_descs[0].path)
+            check("HAL profile list follows active uid (A)",
+                  [p["id"] for p in _multi_backend.profileList()] == ["fake-profile-1"])
+            _multi_backend.selectDevice(_multi_descs[1].path)
+            check("HAL profile list follows active uid (B)",
+                  _multi_backend.profileList() == [])
+            _multi_backend._long_op_active = True
+            _busy_switch = _multi_backend.selectDevice(_multi_descs[0].path)
+            _multi_backend._long_op_active = False
+            check("HAL selectDevice refused while busy",
+                  _busy_switch.get("ok") is False
+                  and _multi_backend.activeDeviceId == _multi_descs[1].path)
+            check("HAL legacy single-device API preserved",
+                  isinstance(_multi_backend.deviceName, str)
+                  and isinstance(_multi_backend.deviceId, str)
+                  and isinstance(_multi_backend.current(), dict)
+                  and isinstance(_multi_backend.profileList(), list)
+                  and len(_multi_backend.modeNames()) == len(_backend_mod.MODE_NAMES)
+                  and len(_multi_backend.keyOptions()) > 100
+                  and len(_multi_backend.testLayout()) > 0)
+        finally:
+            if _multi_backend is not None:
+                _multi_backend._presence_timer.stop()
+                _multi_backend._home_scan_timer.stop()
+                _multi_backend.shutdown()
+            _backend_mod.n68.Nano68 = _orig_nano68_cls
+            _backend_mod.n68.Hid = _orig_hid_cls
+            _backend_mod.n68.set_io_observer(None)
+            _device_registry.set_adapters(None)
+
+        # ---- M2-M6 regressions: failover / rollback / path re-enumeration ----
+        # Fake adapters + fake session classes only; no real HID access.  The
+        # backend is driven directly (timers stopped) so no long waits.
+        _reg_nano68 = _backend_mod.n68.Nano68
+        _reg_hid = _backend_mod.n68.Hid
+
+        def _device_desc(path, serial):
+            return _device_descriptor.DeviceDescriptor(
+                id=path, path=path, uid=_fake_adapter.fake_uid(path, serial),
+                serial=serial, adapter_id=_fake_adapter.FAKE_ADAPTER_ID,
+                model=_fake_adapter.FAKE_MODEL, product=_fake_adapter.FAKE_PRODUCT,
+                capabilities=_fake_adapter.FAKE_CAPABILITIES)
+
+        def _make_backend(adapter):
+            _device_registry.set_adapters([adapter])
+            backend = _backend_mod.Backend()
+            backend._presence_timer.stop()
+            backend._home_scan_timer.stop()
+            return backend
+
+        def _close_backend(backend):
+            if backend is None:
+                return
+            backend._presence_timer.stop()
+            backend._home_scan_timer.stop()
+            backend.shutdown()
+
+        try:
+            _backend_mod.n68.Nano68 = _MultiNano68
+            _backend_mod.n68.Hid = _PathHid
+
+            # (a/b) hot-unplug: auto failover to another present device, then
+            # clear the active binding when the last keyboard disappears.
+            _fail_descs = _fake_adapter.make_descriptors(2, path_prefix="hal-fail-path")
+            _MultiNano68.path_map = {d.path: d for d in _fail_descs}
+            _MultiNano68.func_state = None
+            _fail_adapter = _fake_adapter.FakeAdapter(
+                _fail_descs,
+                session_factory=lambda path, descriptor=None: _MultiNano68(path=path))
+            _fail_backend = None
+            try:
+                _fail_backend = _make_backend(_fail_adapter)
+                _fail_events = []
+                _fail_backend.updated.connect(lambda: _fail_events.append("updated"))
+                _fail_backend.devicesChanged.connect(lambda: _fail_events.append("devices"))
+                _fail_backend.activeDeviceChanged.connect(lambda: _fail_events.append("active"))
+                _fail_backend.deviceLost.connect(lambda: _fail_events.append("lost"))
+                _fail_backend.refreshDevices()
+                _fail_backend.refresh()
+                check("HAL failover setup active A",
+                      _fail_backend.activeDeviceId == _fail_descs[0].path
+                      and _fail_backend.current().get("ok") is True)
+                _fail_adapter.descriptors = [_fail_descs[1]]  # A unplugged
+                _fail_backend._check_device_presence()
+                check("HAL failover keeps A for the first absent poll",
+                      _fail_backend.activeDeviceId == _fail_descs[0].path)
+                _fail_events.clear()
+                _fail_backend._check_device_presence()
+                check("HAL active device lost auto-fails over to B (M2)",
+                      _fail_backend.activeDeviceId == _fail_descs[1].path
+                      and _fail_backend.current().get("ok") is True
+                      and _fail_backend.current().get("version") == "9.99"
+                      and _fail_backend.deviceId == _fail_descs[1].uid)
+                check("HAL failover emits devices/active/updated/lost (M2)",
+                      {"devices", "active", "updated", "lost"} <= set(_fail_events))
+                _fail_cards = {card["id"]: card for card in _fail_backend.devices}
+                check("HAL failover cards follow the new active device (M2)",
+                      _fail_cards[_fail_descs[1].path]["active"] is True
+                      and _fail_cards[_fail_descs[0].path]["active"] is False
+                      and _fail_cards[_fail_descs[0].path]["connected"] is False
+                      and _fail_cards[_fail_descs[1].path]["connected"] is True)
+                _fail_adapter.descriptors = []  # last keyboard unplugged too
+                _fail_events.clear()
+                _fail_backend._check_device_presence()
+                _fail_backend._check_device_presence()
+                check("HAL last device lost clears active binding (M2)",
+                      _fail_backend.activeDeviceId == ""
+                      and _fail_backend.current().get("ok") is False
+                      and _fail_backend.deviceId == ""
+                      and _fail_backend.deviceName == _backend_mod.DEFAULT_DEVICE_NAME)
+                check("HAL last device lost emits devices/updated (M2)",
+                      {"devices", "updated"} <= set(_fail_events))
+            finally:
+                _close_backend(_fail_backend)
+                _device_registry.set_adapters(None)
+
+            # (a/b) home arrival also recovers when nothing is active or the
+            # active path went stale; QML only refreshes the list on home.
+            _home_desc = _device_desc(_fake_adapter.fake_path(71), "SER-HOME")
+            _home_old = _device_desc(_fake_adapter.fake_path(72), "SER-HOME")
+            _home_new = _device_desc(_fake_adapter.fake_path(73), "SER-HOME")
+            _MultiNano68.path_map = {_home_desc.path: _home_desc,
+                                     _home_old.path: _home_old,
+                                     _home_new.path: _home_new}
+            _MultiNano68.func_state = None
+            _home_none_adapter = _fake_adapter.FakeAdapter(
+                [_home_desc],
+                session_factory=lambda path, descriptor=None: _MultiNano68(path=path))
+            _home_none_backend = None
+            try:
+                _home_none_backend = _make_backend(_home_none_adapter)
+                _home_none_backend._home_polling = True
+                _home_none_backend._check_home_arrival()
+                check("HAL home arrival auto-selects and reads a device (M2)",
+                      _home_none_backend.activeDeviceId == _home_desc.path
+                      and _home_none_backend.current().get("ok") is True
+                      and _home_none_backend.current().get("version") == "9.99")
+            finally:
+                _close_backend(_home_none_backend)
+                _device_registry.set_adapters(None)
+            _home_stale_adapter = _fake_adapter.FakeAdapter(
+                [_home_old],
+                session_factory=lambda path, descriptor=None: _MultiNano68(path=path))
+            _home_stale_backend = None
+            try:
+                _home_stale_backend = _make_backend(_home_stale_adapter)
+                _home_stale_backend.refresh()
+                check("HAL home arrival setup active old path",
+                      _home_stale_backend.activeDeviceId == _home_old.path
+                      and _home_stale_backend.current().get("ok") is True)
+                _home_stale_adapter.descriptors = [_home_new]
+                _home_stale_backend._info = {"ok": False, "error": "stale"}
+                _home_stale_backend._home_polling = True
+                _home_stale_backend._check_home_arrival()
+                check("HAL home arrival follows stale active path (M2/M3)",
+                      _home_stale_backend.activeDeviceId == _home_new.path
+                      and _home_stale_backend.current().get("ok") is True)
+            finally:
+                _close_backend(_home_stale_backend)
+                _device_registry.set_adapters(None)
+
+            # (c) selectDevice read failure must roll back the previous device.
+            _roll_descs = _fake_adapter.make_descriptors(2, path_prefix="hal-roll-path")
+            _MultiNano68.path_map = {d.path: d for d in _roll_descs}
+            _MultiNano68.func_state = None
+            _roll_adapter = _fake_adapter.FakeAdapter(
+                _roll_descs,
+                session_factory=lambda path, descriptor=None: _MultiNano68(path=path))
+            _roll_backend = None
+            try:
+                _roll_backend = _make_backend(_roll_adapter)
+                _roll_backend.refreshDevices()
+                _roll_backend._device_names[_roll_descs[0].uid] = "Keyboard A"
+                _roll_backend.refresh()
+                _roll_events = []
+                _roll_backend.deviceIdChanged.connect(lambda: _roll_events.append("id"))
+                _roll_backend.deviceNameChanged.connect(lambda: _roll_events.append("name"))
+                _roll_backend.activeDeviceChanged.connect(lambda: _roll_events.append("active"))
+                check("HAL rollback setup active A",
+                      _roll_backend.activeDeviceId == _roll_descs[0].path
+                      and _roll_backend.deviceName == "Keyboard A")
+                _roll_adapter.fail_open.add(_roll_descs[1].path)
+                _roll_result = _roll_backend.selectDevice(_roll_descs[1].path)
+                check("HAL selectDevice read failure rolls back previous active (M4)",
+                      _roll_result.get("ok") is False
+                      and bool(_roll_result.get("message"))
+                      and _roll_backend.activeDeviceId == _roll_descs[0].path
+                      and _roll_backend.deviceId == _roll_descs[0].uid
+                      and _roll_backend.deviceName == "Keyboard A"
+                      and _roll_backend.current().get("ok") is True
+                      and _roll_backend.current().get("version") == "9.99")
+                _roll_cards = {card["id"]: card for card in _roll_backend.devices}
+                check("HAL selectDevice rollback restores cards/signals (M4)",
+                      _roll_cards[_roll_descs[0].path]["active"] is True
+                      and _roll_cards[_roll_descs[1].path]["active"] is False
+                      and {"id", "name", "active"} <= set(_roll_events))
+                # Previous active device is gone too: M2 policy must pick
+                # another present device instead of restoring the dead one.
+                _roll_adapter.fail_open.clear()
+                _roll_adapter.descriptors = [_roll_descs[1]]
+                _roll_adapter.fail_open.add(_roll_descs[1].path)
+                _roll_result2 = _roll_backend.selectDevice(_roll_descs[1].path)
+                check("HAL selectDevice failure with prev gone fails over (M4+M2)",
+                      _roll_result2.get("ok") is False
+                      and _roll_backend.activeDeviceId == _roll_descs[1].path
+                      and _roll_backend.current().get("ok") is False)
+            finally:
+                _close_backend(_roll_backend)
+                _device_registry.set_adapters(None)
+
+            # (d) applyPerf read-back after USB re-enumeration: the HID path
+            # changes, so the retry loop must resolve the serial's new path.
+            _perf_old = _device_desc(_fake_adapter.fake_path(41), "SER-PERF")
+            _perf_new = _device_desc(_fake_adapter.fake_path(42), "SER-PERF")
+            _MultiNano68.path_map = {_perf_old.path: _perf_old,
+                                     _perf_new.path: _perf_new}
+            _MultiNano68.func_state = None
+            _perf_adapter = _fake_adapter.FakeAdapter([_perf_old])
+            _perf_backend = None
+
+            def _perf_factory(path, descriptor=None):
+                session = _MultiNano68(path=path)
+                if path == _perf_old.path:
+                    _original_set_func = session.set_func
+
+                    def _set_and_reenumerate(data):
+                        _original_set_func(data)
+                        _perf_adapter.descriptors = [_perf_new]  # USB resets
+
+                    session.set_func = _set_and_reenumerate
+                return session
+
+            try:
+                _perf_adapter.session_factory = _perf_factory
+                _perf_backend = _make_backend(_perf_adapter)
+                _perf_backend.refresh()
+                check("HAL perf setup active old path",
+                      _perf_backend.activeDeviceId == _perf_old.path
+                      and _perf_backend._device_serial == "SER-PERF")
+                _perf_backend._sleep_pumping = lambda seconds: None
+                _perf_result = _perf_backend._apply_perf_work(2, 1, lambda text: None)
+                _perf_state = _perf_result.get("state") or {}
+                check("HAL applyPerf readback follows re-enumerated path (M3)",
+                      _perf_result.get("ok") is True
+                      and (_perf_state.get("device") or {}).get("path")
+                          == _perf_new.path)
+                check("HAL resolve active path matches by serial (M3)",
+                      _perf_backend._resolve_active_path("SER-PERF") == _perf_new.path
+                      and _perf_backend._resolve_active_path("NO-SUCH-SERIAL") == "")
+                _perf_backend._apply_read_state(_perf_state)
+                _perf_card = next((card for card in _perf_backend.devices
+                                   if card["id"] == _perf_new.path), {})
+                _perf_desc = _perf_backend._descriptor_cache.get(_perf_new.path)
+                check("HAL applyPerf state rebinds active path/identity (M3)",
+                      _perf_backend.activeDeviceId == _perf_new.path
+                      and _perf_backend.deviceId == _perf_new.uid
+                      and _perf_new.path in [card["id"] for card in _perf_backend.devices]
+                      and _perf_old.path not in [card["id"]
+                                                 for card in _perf_backend.devices])
+                check("HAL read state syncs descriptor/meta/card identity (M5)",
+                      _perf_desc is not None
+                      and _perf_desc.uid == _perf_new.uid
+                      and _perf_backend._device_meta[_perf_new.path]["serial"]
+                          == "SER-PERF"
+                      and _perf_card.get("uid") == _perf_new.uid)
+            finally:
+                _close_backend(_perf_backend)
+                _device_registry.set_adapters(None)
+
+            # (d) restore-style wait: wait for re-enumeration and rebind path.
+            _wait_old = _device_desc(_fake_adapter.fake_path(51), "SER-WAIT")
+            _wait_new = _device_desc(_fake_adapter.fake_path(52), "SER-WAIT")
+            _MultiNano68.path_map = {_wait_old.path: _wait_old,
+                                     _wait_new.path: _wait_new}
+            _MultiNano68.func_state = None
+            _wait_adapter = _fake_adapter.FakeAdapter(
+                [_wait_old],
+                session_factory=lambda path, descriptor=None: _MultiNano68(path=path))
+            _wait_backend = None
+            try:
+                _wait_backend = _make_backend(_wait_adapter)
+                _wait_backend.refreshDevices()
+                check("HAL restore reconnect relies on probe identity (M3)",
+                      _wait_backend.activeDeviceId == _wait_old.path
+                      and _wait_backend._device_serial == ""
+                      and _wait_backend._descriptor_cache[_wait_old.path].serial
+                          == "SER-WAIT")
+                _wait_adapter.descriptors = [_wait_new]
+                _wait_backend._sleep_pumping = lambda seconds: None
+                _wait_resolved = _wait_backend._wait_for_active_device(timeout=0.2)
+                check("HAL restore reconnect wait follows new path (M3)",
+                      _wait_resolved == _wait_new.path
+                      and _wait_backend.activeDeviceId == _wait_new.path)
+            finally:
+                _close_backend(_wait_backend)
+                _device_registry.set_adapters(None)
+
+            # (e) same path can host a different keyboard after replug: identity
+            # must be re-probed instead of reusing the cached uid/serial.
+            _same_path = _fake_adapter.fake_path(61)
+            _same_old = _device_desc(_same_path, "SERIAL-OLD")
+            _same_new = _device_desc(_same_path, "SERIAL-NEW")
+            _MultiNano68.path_map = {}
+            _same_adapter = _fake_adapter.FakeAdapter([_same_old])
+            _same_backend = None
+            try:
+                _same_backend = _make_backend(_same_adapter)
+                _same_backend._scan_devices(probe=True)
+                _same_probe_before = len(_same_adapter.probed)
+                check("HAL same-path setup probes device (M5)",
+                      _same_probe_before == 1
+                      and _same_backend._device_meta[_same_path]["uid"]
+                          == _same_old.uid)
+                _same_adapter.descriptors = []
+                _same_backend._scan_devices(probe=True)
+                _same_adapter.descriptors = [_same_new]
+                _same_backend._scan_devices(probe=True)
+                _same_card = next((card for card in _same_backend.devices
+                                   if card["id"] == _same_path), {})
+                check("HAL same path new device re-probed (M5)",
+                      len(_same_adapter.probed) == _same_probe_before + 1
+                      and _same_backend._device_meta[_same_path]["serial"]
+                          == "SERIAL-NEW"
+                      and _same_backend._device_meta[_same_path]["uid"]
+                          == _same_new.uid)
+                check("HAL same path new device card updated (M5)",
+                      _same_card.get("uid") == _same_new.uid
+                      and _same_card.get("serial") == "SERIAL-NEW")
+                _same_adapter.descriptors = []
+                _same_backend._scan_devices(probe=True)
+                _same_backend._path_absent_polls[_same_path] = \
+                    _backend_mod.KNOWN_PATH_TTL_SCANS - 1
+                _same_backend._scan_devices(probe=True)
+                check("HAL long-absent card pruned (M5)",
+                      _same_path not in _same_backend._known_paths
+                      and _same_path not in [card["id"]
+                                            for card in _same_backend.devices])
+            finally:
+                _close_backend(_same_backend)
+                _device_registry.set_adapters(None)
+
+            # (f) backend reads must enter the session through adapter.open().
+            _open_descs = _fake_adapter.make_descriptors(1, path_prefix="hal-open-path")
+            _MultiNano68.path_map = {d.path: d for d in _open_descs}
+            _MultiNano68.func_state = None
+            _open_calls = []
+
+            def _open_factory(path, descriptor=None):
+                _open_calls.append(path)
+                return _MultiNano68(path=path)
+
+            _open_adapter = _fake_adapter.FakeAdapter(
+                _open_descs, session_factory=_open_factory)
+            _open_backend = None
+            try:
+                _open_backend = _make_backend(_open_adapter)
+                _open_backend.refreshDevices()
+                _open_backend.refresh()
+                _open_snapshot = _open_backend._read_state_data()
+                check("HAL backend session goes through adapter.open (M1)",
+                      _open_calls == [_open_descs[0].path, _open_descs[0].path]
+                      and len(_open_adapter.opened) == 2
+                      and (_open_snapshot.get("device") or {}).get("adapter")
+                          == _fake_adapter.FAKE_ADAPTER_ID)
+            finally:
+                _close_backend(_open_backend)
+                _device_registry.set_adapters(None)
+        finally:
+            _backend_mod.n68.Nano68 = _reg_nano68
+            _backend_mod.n68.Hid = _reg_hid
+            _backend_mod.n68.set_io_observer(None)
+            _device_registry.set_adapters(None)
+    finally:
+        _restore_hal_env()
+
 print()
 if FAILS:
     print("%d test(s) FAILED: %s" % (len(FAILS), ", ".join(FAILS)))

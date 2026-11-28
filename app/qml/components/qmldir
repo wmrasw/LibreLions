@@ -1,4 +1,5 @@
 KeyboardView 1.0 KeyboardView.qml
+DeviceCard 1.0 DeviceCard.qml
 LColorPicker 1.0 LColorPicker.qml
 LModal 1.0 LModal.qml
 TravelCapsule 1.0 TravelCapsule.qml

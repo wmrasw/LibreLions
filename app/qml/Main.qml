@@ -241,6 +241,9 @@ HusWindow {
     }
 
     function enterDevice() {
+        // 多设备：DeviceLanding 已确认 selectDevice 成功（或本来就是 active）后才进入；
+        // 进入前再同步一次 active 设备信息，保证配置页标题/侧栏取自新的 backend.deviceName。
+        window.dev = backend.current();
         contentFadeIn.stop();
         suppressPageTransition = true;
         viewMode = "config";
@@ -262,6 +265,10 @@ HusWindow {
         content.opacity = 0;
         contentFadeIn.restart();
         resetFocus();
+        // 回到首页时重新枚举设备，避免错过热插拔；refreshDevices 非破坏性，
+        // 设备忙碌时后端只返回缓存，不会打断进行中的读写。
+        if (typeof backend.refreshDevices === "function")
+            backend.refreshDevices();
     }
 
     function openSettings() {
@@ -371,6 +378,9 @@ HusWindow {
         repeat: false
         onTriggered: {
             window.dev = backend.refresh();
+            // 启动时枚举设备，首页多卡片依赖 backend.devices；旧后端没有该槽时静默跳过。
+            if (typeof backend.refreshDevices === "function")
+                backend.refreshDevices();
             window.initialLoading = false;
             window.syncHomePolling();
         }

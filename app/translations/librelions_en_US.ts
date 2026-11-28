@@ -476,2011 +476,2011 @@
     <context>
         <name>Backend</name>
         <message>
-            <location filename="app/backend.py" line="90" />
+            <location filename="app/backend.py" line="102" />
             <source>锁Win</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Win Lock</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="90" />
+            <location filename="app/backend.py" line="102" />
             <source>换WASD</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Swap WASD</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="90" />
+            <location filename="app/backend.py" line="102" />
             <source>Win模式</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Win Mode</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="90" />
+            <location filename="app/backend.py" line="102" />
             <source>Mac模式</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Mac Mode</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="91" />
+            <location filename="app/backend.py" line="103" />
             <source>恢复出厂</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Factory Reset</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="91" />
+            <location filename="app/backend.py" line="103" />
             <source>侧灯亮+</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Side Bright+</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="91" />
+            <location filename="app/backend.py" line="103" />
             <source>侧灯亮-</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Side Bright-</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="92" />
+            <location filename="app/backend.py" line="104" />
             <source>侧灯速+</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Side Speed+</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="92" />
+            <location filename="app/backend.py" line="104" />
             <source>侧灯速-</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Side Speed-</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="92" />
+            <location filename="app/backend.py" line="104" />
             <source>侧灯模+</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Side Mode+</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="92" />
+            <location filename="app/backend.py" line="104" />
             <source>侧灯模-</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Side Mode-</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="93" />
+            <location filename="app/backend.py" line="105" />
             <source>侧灯色+</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Side Color+</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="93" />
+            <location filename="app/backend.py" line="105" />
             <source>侧灯色-</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Side Color-</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="93" />
+            <location filename="app/backend.py" line="105" />
             <source>灯效+</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Lighting+</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="93" />
+            <location filename="app/backend.py" line="105" />
             <source>灯效-</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Lighting-</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="94" />
+            <location filename="app/backend.py" line="106" />
             <source>灯效循环</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Lighting Cycle</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="94" />
+            <location filename="app/backend.py" line="106" />
             <source>亮度+</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Brightness+</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="94" />
+            <location filename="app/backend.py" line="106" />
             <source>亮度-</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Brightness-</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="94" />
+            <location filename="app/backend.py" line="106" />
             <source>关背光</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Backlight Off</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="95" />
+            <location filename="app/backend.py" line="107" />
             <source>速度+</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Speed+</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="95" />
+            <location filename="app/backend.py" line="107" />
             <source>速度-</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Speed-</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="95" />
+            <location filename="app/backend.py" line="107" />
             <source>色相+</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Hue+</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="95" />
+            <location filename="app/backend.py" line="107" />
             <source>色相-</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Hue-</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="96" />
+            <location filename="app/backend.py" line="108" />
             <source>点按切层</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Tap Layer</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="96" />
+            <location filename="app/backend.py" line="108" />
             <source>按住FN</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Hold FN</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="96" />
+            <location filename="app/backend.py" line="108" />
             <source>6键无冲</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>6-Key Rollover</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="96" />
+            <location filename="app/backend.py" line="108" />
             <source>特殊组合</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Special Combo</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="100" />
+            <location filename="app/backend.py" line="112" />
             <source>播放器</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Media Player</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="101" />
+            <location filename="app/backend.py" line="113" />
             <source>停止</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Stop</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="101" />
+            <location filename="app/backend.py" line="113" />
             <source>播放暂停</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Play/Pause</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="101" />
+            <location filename="app/backend.py" line="113" />
             <source>上一首</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Prev Track</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="101" />
+            <location filename="app/backend.py" line="113" />
             <source>下一首</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Next Track</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="102" />
+            <location filename="app/backend.py" line="114" />
             <source>静音</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Mute</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="102" />
+            <location filename="app/backend.py" line="114" />
             <source>音量-</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Volume-</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="102" />
+            <location filename="app/backend.py" line="114" />
             <source>音量+</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Volume+</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="102" />
+            <location filename="app/backend.py" line="114" />
             <source>邮件</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Mail</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="103" />
+            <location filename="app/backend.py" line="115" />
             <source>主页</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Home</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="103" />
+            <location filename="app/backend.py" line="115" />
             <source>搜索</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Search</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="103" />
+            <location filename="app/backend.py" line="115" />
             <source>刷新</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Refresh</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="103" />
+            <location filename="app/backend.py" line="115" />
             <source>收藏</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Favorite</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="104" />
+            <location filename="app/backend.py" line="116" />
             <source>网页停止</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Web Stop</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="104" />
+            <location filename="app/backend.py" line="116" />
             <source>前进</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Forward</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="104" />
+            <location filename="app/backend.py" line="116" />
             <source>后退</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Back</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="105" />
+            <location filename="app/backend.py" line="117" />
             <source>计算器</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Calculator</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="105" />
+            <location filename="app/backend.py" line="117" />
             <source>我的电脑</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>My Computer</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="107" />
+            <location filename="app/backend.py" line="119" />
             <source>左键</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Left Click</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="107" />
+            <location filename="app/backend.py" line="119" />
             <source>右键</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Right Click</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="107" />
+            <location filename="app/backend.py" line="119" />
             <source>中键</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Middle Click</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="266" />
+            <location filename="app/backend.py" line="278" />
             <source>自定义</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Custom</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="266" />
+            <location filename="app/backend.py" line="278" />
             <source>光谱循环</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Spectrum</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="266" />
+            <location filename="app/backend.py" line="278" />
             <source>阶梯</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Ladder</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="266" />
+            <location filename="app/backend.py" line="278" />
             <source>静态</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Static</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="266" />
+            <location filename="app/backend.py" line="278" />
             <source>呼吸</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Breathing</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="266" />
+            <location filename="app/backend.py" line="278" />
             <source>百花</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Blossom</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="266" />
+            <location filename="app/backend.py" line="278" />
             <source>波浪</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Wave</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="266" />
+            <location filename="app/backend.py" line="278" />
             <source>上下波浪</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Up-Down Wave</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="267" />
+            <location filename="app/backend.py" line="279" />
             <source>喷泉</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Fountain</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="267" />
+            <location filename="app/backend.py" line="279" />
             <source>银河</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Milky Way</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="267" />
+            <location filename="app/backend.py" line="279" />
             <source>旋转</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Rotate</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="267" />
+            <location filename="app/backend.py" line="279" />
             <source>潮汐</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Tide</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="267" />
+            <location filename="app/backend.py" line="279" />
             <source>海浪</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Ocean Wave</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="267" />
+            <location filename="app/backend.py" line="279" />
             <source>涟漪</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Ripple</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="267" />
+            <location filename="app/backend.py" line="279" />
             <source>常亮涟漪</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Steady Ripple</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="267" />
+            <location filename="app/backend.py" line="279" />
             <source>单点</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Single Point</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="267" />
+            <location filename="app/backend.py" line="279" />
             <source>宫格</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Grid</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="268" />
+            <location filename="app/backend.py" line="280" />
             <source>钢琴</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Piano</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="268" />
+            <location filename="app/backend.py" line="280" />
             <source>流光</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Streamer</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="268" />
+            <location filename="app/backend.py" line="280" />
             <source>落雨</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Rain</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="268" />
+            <location filename="app/backend.py" line="280" />
             <source>星光</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Starlight</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="268" />
+            <location filename="app/backend.py" line="280" />
             <source>烟花</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Fireworks</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="268" />
+            <location filename="app/backend.py" line="280" />
             <source>波带</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Wave Band</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="268" />
+            <location filename="app/backend.py" line="280" />
             <source>熄灭灯效</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Lights Off</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="269" />
+            <location filename="app/backend.py" line="281" />
             <source>常亮</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Steady</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="293" />
+            <location filename="app/backend.py" line="305" />
             <source>FN层(按住)</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>FN layer (hold)</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="294" />
+            <location filename="app/backend.py" line="306" />
             <source>Win/Mac切换</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Win/Mac switch</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="295" />
+            <location filename="app/backend.py" line="307" />
             <source>交换WASD</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Swap WASD</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="296" />
+            <location filename="app/backend.py" line="308" />
             <source>侧灯亮度+</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Side brightness +</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="297" />
+            <location filename="app/backend.py" line="309" />
             <source>侧灯亮度-</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Side brightness -</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="298" />
+            <location filename="app/backend.py" line="310" />
             <source>侧灯模式+</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Side mode +</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="299" />
+            <location filename="app/backend.py" line="311" />
             <source>侧灯模式-</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Side mode -</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="300" />
+            <location filename="app/backend.py" line="312" />
             <source>侧灯速度+</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Side speed +</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="301" />
+            <location filename="app/backend.py" line="313" />
             <source>侧灯速度-</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Side speed -</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="302" />
+            <location filename="app/backend.py" line="314" />
             <source>侧灯颜色+</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Side color +</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="303" />
+            <location filename="app/backend.py" line="315" />
             <source>侧灯颜色-</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Side color -</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="304" />
+            <location filename="app/backend.py" line="316" />
             <source>切层(点按)</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Layer switch (tap)</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="305" />
+            <location filename="app/backend.py" line="317" />
             <source>切换6键无冲</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Toggle 6-key rollover</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="306" />
+            <location filename="app/backend.py" line="318" />
             <source>切换Mac模式</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Toggle Mac mode</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="307" />
+            <location filename="app/backend.py" line="319" />
             <source>切换Win模式</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Toggle Win mode</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="308" />
+            <location filename="app/backend.py" line="320" />
             <source>灯效模式+</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Lighting mode +</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="309" />
+            <location filename="app/backend.py" line="321" />
             <source>灯效模式-</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Lighting mode -</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="310" />
+            <location filename="app/backend.py" line="322" />
             <source>灯效模式循环</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Cycle lighting mode</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="311" />
+            <location filename="app/backend.py" line="323" />
             <source>灯效速度+</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Lighting speed +</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="312" />
+            <location filename="app/backend.py" line="324" />
             <source>灯效速度-</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Lighting speed -</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="313" />
+            <location filename="app/backend.py" line="325" />
             <source>特殊组合键(EDGE60)</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Special combo (EDGE60)</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="314" />
+            <location filename="app/backend.py" line="326" />
             <source>锁定Win键</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Lock Win key</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="315" />
+            <location filename="app/backend.py" line="327" />
             <source>长按恢复出厂</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Long-press factory reset</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="173" />
+            <location filename="app/backend.py" line="185" />
             <source>扩展</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Extended</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="176" />
+            <location filename="app/backend.py" line="188" />
             <source>切普通层</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Switch to Base layer</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="180" />
+            <location filename="app/backend.py" line="192" />
             <source>写空键（无功能）</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Write empty key (no function)</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="180" />
+            <location filename="app/backend.py" line="192" />
             <source>写空键</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Empty key</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="272" />
+            <location filename="app/backend.py" line="284" />
             <source>磁白轴</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Magnetic White</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="273" />
+            <location filename="app/backend.py" line="285" />
             <source>磁玉轴</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Magnetic Jade</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="274" />
+            <location filename="app/backend.py" line="286" />
             <source>万磁轴</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Magneto</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="275" />
+            <location filename="app/backend.py" line="287" />
             <source>封底磁银轴</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Bottom-Sealed Magnetic Silver</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="276" />
+            <location filename="app/backend.py" line="288" />
             <source>磁玉轴Pro</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Magnetic Jade Pro</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="277" />
+            <location filename="app/backend.py" line="289" />
             <source>磁皇轴</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Magnetic Emperor</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="278" />
+            <location filename="app/backend.py" line="290" />
             <source>天王轴</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Sky King</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="279" />
+            <location filename="app/backend.py" line="291" />
             <source>禾金磁王轴</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Magnetic King Grain Gold</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="280" />
+            <location filename="app/backend.py" line="292" />
             <source>磁玉电竞Pro轴</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Magnetic Jade Esports Pro</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="281" />
+            <location filename="app/backend.py" line="293" />
             <source>万磁Gaming</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Magneto Gaming</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="282" />
+            <location filename="app/backend.py" line="294" />
             <source>万磁王轴</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Magneto King</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="283" />
+            <location filename="app/backend.py" line="295" />
             <source>磁神轴</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Magnetic God</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="284" />
+            <location filename="app/backend.py" line="296" />
             <source>幻神轴</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Phantom God</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="285" />
+            <location filename="app/backend.py" line="297" />
             <source>极光磁轴</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Aurora Magnetic</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="325" />
+            <location filename="app/backend.py" line="337" />
             <source>未知(%d)</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Unknown (%d)</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="577" />
+            <location filename="app/backend.py" line="626" />
             <source>；回滚失败，请检查连接后重试</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>; rollback failed, check the connection and try again</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="802" />
+            <location filename="app/backend.py" line="854" />
             <source>正在与设备通信…</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Communicating with device…</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="117" />
+            <location filename="app/backend.py" line="129" />
             <source>字母</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Letters</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="119" />
+            <location filename="app/backend.py" line="131" />
             <source>数字</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Numbers</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="136" />
+            <location filename="app/backend.py" line="148" />
             <source>功能</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Function</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="138" />
+            <location filename="app/backend.py" line="150" />
             <source>功能键</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Function keys</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="145" />
+            <location filename="app/backend.py" line="157" />
             <source>修饰键</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Modifier keys</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="149" />
+            <location filename="app/backend.py" line="161" />
             <source>停止播放</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Stop Playback</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="150" />
+            <location filename="app/backend.py" line="162" />
             <source>播放/暂停</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Play/Pause</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="155" />
+            <location filename="app/backend.py" line="167" />
             <source>收藏夹</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Favorites</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="156" />
+            <location filename="app/backend.py" line="168" />
             <source>网页前进</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Web Forward</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="156" />
+            <location filename="app/backend.py" line="168" />
             <source>网页后退</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Web Back</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="160" />
+            <location filename="app/backend.py" line="172" />
             <source>系统</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>System</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="171" />
+            <location filename="app/backend.py" line="183" />
             <source>灯效</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Lighting</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="179" />
+            <location filename="app/backend.py" line="191" />
             <source>宏</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Macros</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="572" />
-            <source>；已回滚（已校验）</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>; rolled back (verified)</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="958" />
-            <source>设备名称已更新</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Device name updated</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="972" />
-            <source>设备名称已恢复默认</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Device name restored to default</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1209" />
-            <source>性能设置失败</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Performance settings failed</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1209" />
-            <source>恢复出厂设置失败</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Factory reset failed</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="81" />
-            <source>长按恢复出厂是危险绑定，需要二次确认</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Long-press factory reset is a dangerous binding and requires confirmation.</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="576" />
-            <source>；回滚失败，已清理 %d 个无引用槽位</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>; rollback failed, cleaned up %d orphan slots</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="598" />
-            <source>深度 %.2fmm 超出范围（0-25.5mm）</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Depth %.2fmm is out of range (0-25.5mm)</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="945" />
-            <source>设备未连接</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Device not connected</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="948" />
-            <source>名称不能为空</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Name cannot be empty</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="950" />
-            <source>名称最多 64 个字符</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Name must be 64 characters or fewer</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1108" />
-            <source>正在应用性能设置…</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Applying performance settings…</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1109" />
-            <source>正在恢复出厂设置…</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Performing factory reset…</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1163" />
-            <source>已有设备操作进行中，请稍候</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Another device operation is in progress. Please wait.</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1169" />
-            <source>实时监控或录制进行中，请先停止后再操作</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Live monitoring or recording is in progress. Please stop it first.</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1172" />
-            <source>后台设备线程不可用，请重启程序</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Background device thread is unavailable. Please restart the app.</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1413" />
-            <source>普通层</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Base layer</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1502" />
-            <source>配置名称不能为空</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Profile name cannot be empty</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1557" />
-            <source>配置不存在</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Profile not found</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1562" />
-            <source>已应用配置</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Profile applied</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1610" />
-            <source>未选择导出文件</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>No export file selected</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1623" />
-            <source>文件不存在</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>File not found</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1795" />
-            <source>灯效已应用</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Lighting applied</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1835" />
-            <source>正在写入轮询率与防抖…</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Writing polling rate and debounce…</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1850" />
-            <source>等待 USB 重新枚举…</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Waiting for USB re-enumeration…</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1852" />
-            <source>正在回读校验…</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Verifying readback…</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1866" />
-            <source>正在读取设备状态…</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Reading device status…</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2001" />
-            <source>已恢复出厂键值</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Factory default key restored</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2139" />
-            <source>已绑定 DKS（4 段深度 + 4 个动作 + 区间掩码）</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>DKS bound (4 depth points + 4 actions + range mask)</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2485" />
-            <source>已切换到「自定义」灯效模式，逐键颜色现在可见</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Switched to "Custom" lighting mode; per-key colors are now visible.</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2513" />
-            <source>正在备份当前配置…</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Backing up current configuration…</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2523" />
-            <source>等待设备恢复…</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Waiting for device to recover…</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2658" />
-            <source>校准已开始：请逐个按键到底并保持约 1 秒，重复 2-3 轮，完成后点结束</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Calibration started: press each key to the bottom and hold for about 1 second, repeat 2-3 rounds, then click Finish when done.</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2749" />
-            <source>调试模式回读校验不一致</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Debug mode readback mismatch</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2751" />
-            <source>校准背光关闭回读校验不一致</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Calibration backlight-off readback mismatch</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2811" />
-            <source>已开启实时行程上报（离开页面或关闭后自动恢复）</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Live travel reporting enabled (restores automatically when you leave the page or turn it off)</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2899" />
-            <source>已关闭实时行程上报</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Live travel reporting disabled</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2920" />
-            <source>校准已开始：逐个按键到底并保持约 1 秒，重复 2-3 次，完成后点「保存校准」</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Calibration started: press each key to the bottom and hold for about 1 second, repeat 2-3 times, then click "Save Calibration" when done.</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3073" />
-            <source>宏录制已开始：按键盘录入，点击「停止录制」结束（录制期间背光会暂时关闭）</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Macro recording started: press keys to record, click "Stop Recording" to finish (the backlight turns off temporarily while recording).</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3197" />
-            <source>没有选择按键</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>No keys selected</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3203" />
-            <source>没有可写入的物理按键</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>No physical keys available to write</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3238" />
-            <source>已把行程写入全部 %d 键</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Applied travel to all %d keys</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3251" />
-            <source>已把 RT 设置（按下 %.2f / 抬起 %.2f mm）写入全部 %%d 键</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Applied RT settings (press %.2f / release %.2f mm) to all %%d keys</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3263" />
-            <source>已把死区设置（触发 %.2f / 重置 %.2f mm）写入全部 %%d 键</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Applied deadzone settings (actuation %.2f / reset %.2f mm) to all %%d keys</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3280" />
-            <source>已写入 %d 个选中按键</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Applied to %d selected keys</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3295" />
-            <source>已把轴体写入 %d 个选中按键</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Applied switch type to %d selected keys</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3365" />
-            <source>LibreLions（本项目）</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>LibreLions (this project)</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3383" />
-            <source>LibreLions 文档</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>LibreLions documentation</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="691" />
-            <source>（无法读取许可证文件 %s，请直接查看仓库中的该文件。）</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>(Could not read license file %s. Please view that file in the repository.)</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="917" />
-            <source>已连接 NANO68（固件 %s）</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Connected to NANO68 (firmware %s)</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1203" />
-            <source>性能设置已应用（轮询率 %s）</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Performance settings applied (polling rate %s)</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1205" />
-            <source>已恢复出厂设置（配置备份：%s）</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Factory reset complete (profile backup: %s)</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1210" />
-            <source>未知错误</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Unknown error</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1539" />
-            <source>已保存配置：%s</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Profile saved: %s</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1543" />
-            <source>保存配置失败：%s</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to save profile: %s</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1642" />
-            <source>已导入配置：%s</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Imported profile: %s</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1653" />
-            <source>无效层</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Invalid layer</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1655" />
-            <source>按键索引超出范围</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Key index out of range</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1738" />
-            <source>没有需要清理的孤儿槽位</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>No orphan slots to clean up</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1766" />
-            <source>亮度必须在 0..100</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Brightness must be within 0..100</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1768" />
-            <source>速度必须在 0..4</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Speed must be within 0..4</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1770" />
-            <source>无效的灯效模式</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Invalid lighting mode</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1772" />
-            <source>无效的箱灯模式</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Invalid side light mode</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1792" />
-            <source>回读校验不一致</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Read-back verification mismatch</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1819" />
-            <source>键 %d 参数已写入</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Parameters for key %d written</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1832" />
-            <source>无效轮询率</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Invalid polling rate</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1834" />
-            <source>无效防抖等级</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Invalid debounce level</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1865" />
-            <source>设备重连后校验失败，请点刷新</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Verification failed after the device reconnected; click Refresh</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1915" />
-            <source>已改键：%s</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Remapped: %s</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1944" />
-            <source>已把 %d 个选中键改为 %s</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Remapped %d selected keys to %s</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1973" />
-            <source>已恢复 %d 个选中键的出厂键值</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Restored factory defaults for %d selected keys</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2029" />
-            <source>MT 判定延迟必须在 10..1000ms</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>MT tap/hold delay must be within 10..1000ms</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2067" />
-            <source>已绑定 MT：单击 %s / 按住 %s（%dms）</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Bound MT: tap %s / hold %s (%dms)</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2090" />
-            <source>至少选择一个动作</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Select at least one action</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2093" />
-            <source>DKS 区间掩码必须在 0..0x3FF</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>DKS range masks must be within 0..0x3FF</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2095" />
-            <source>至少拖选一个区间，否则按键会失灵</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Drag to select at least one range, or the key will not trigger</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2184" />
-            <source>已绑定 TGL：切换 %s</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Bound TGL: toggle %s</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2196" />
-            <source>搭档键不能是自己</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Partner key cannot be the same key</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2298" />
-            <source>已绑定 %s 配对（搭档键 #%d）</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Bound %s pair (partner key #%d)</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2309" />
-            <source>宏编号必须在 1..10</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Macro number must be 1..10</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2325" />
-            <source>已绑定宏 M%d</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Bound macro M%d</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2405" />
-            <source>宏回读校验不一致</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Macro read-back verification mismatch</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2406" />
-            <source>宏 M%d 已保存（%d 步）</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Macro M%d saved (%d steps)</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2422" />
-            <source>RGB 必须在 0..255</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>RGB values must be 0..255</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2431" />
-            <source>逐键颜色回读校验不一致</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Per-key color read-back verification mismatch</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2433" />
-            <source>键 %d 颜色已设置为 #%02X%02X%02X</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Key %d color set to #%02X%02X%02X</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2464" />
-            <source>已把 %d 个键填充为 #%02X%02X%02X</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Filled %d keys with #%02X%02X%02X</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2503" />
-            <source>已备份到 %s</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Backed up to %s</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2519" />
-            <source>正在发送恢复出厂设置…</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Sending factory reset command…</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2522" />
-            <source>设备没有响应恢复出厂设置命令</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>The device did not respond to the factory reset command</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2573" />
-            <source>正在还原配置…</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Restoring configuration…</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2706" />
-            <source>校准已结束，但设置回读校验不一致，请检查亮度/调试模式</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Calibration finished, but the settings read-back verification failed; check brightness/debug mode</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2708" />
-            <source>校准已结束（0xA9 %s），亮度/调试模式已恢复</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Calibration finished (0xA9 %s); brightness/debug mode restored</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2775" />
-            <source>调试模式/亮度恢复校验不一致</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Debug mode/brightness restore verification failed</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2883" />
-            <source>请先保存校准再关闭实时上报</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Save the calibration before turning off live reporting</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2909" />
-            <source>请先开启实时上报</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Turn on live reporting first</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2930" />
-            <source>实时上报未开启</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Live reporting is off</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2932" />
-            <source>尚未开始校准</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Calibration has not started</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2960" />
-            <source>校准已保存，但亮度/调试模式回读校验不一致</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Calibration saved, but the brightness/debug mode read-back verification failed</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="2962" />
-            <source>校准已保存（0xA9 %s），实时上报已关闭</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Calibration saved (0xA9 %s); live reporting turned off</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3062" />
-            <source>校准进行中，不能录制宏</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Cannot record a macro during calibration</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3064" />
-            <source>校准页的实时上报正在运行，请先关闭</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Live reporting is running on the Calibration page; turn it off first</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3124" />
-            <source>轴体编码超出范围</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Switch type code out of range</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3139" />
-            <source>键 %d 轴体已写入（编码 %d）</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Switch type for key %d written (code %d)</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3160" />
-            <source>断触优化回读校验不一致</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Bottom-out optimization read-back verification mismatch</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3163" />
-            <source>断触优化已%s</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Bottom-out optimization %s</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3247" />
-            <source>全局 RT 状态必须是 0/1/2</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Global RT state must be 0/1/2</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="3416" />
-            <source>已把 %d 个选中键设为 #%02X%02X%02X</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Set %d selected keys to #%02X%02X%02X</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="486" />
-            <source>回滚校验不一致（%s 槽位 %d）</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Rollback verification mismatch (%s slot %d)</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="491" />
-            <source>回滚校验不一致（键 %d）</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Rollback verification mismatch (key %d)</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="496" />
-            <source>回滚校验不一致（travel 键 %d）</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Rollback verification mismatch (travel key %d)</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="955" />
-            <source>保存名称失败：%s</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to save device name: %s</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="984" />
-            <source>正在备份配置…</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Backing up configuration…</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="988" />
-            <source>正在读取设备配置…</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Loading device configuration…</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="990" />
-            <source>正在校准 / 实时上报…</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Calibrating / live reporting…</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="992" />
-            <source>正在应用修改…</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Applying changes…</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1190" />
-            <source>启动后台操作失败：%s</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to start background operation: %s</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1225" />
-            <source>后台操作收尾失败：%s</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to finish background operation: %s</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1732" />
-            <source>清理回读不一致：%s</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Cleanup read-back mismatch: %s</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1735" />
-            <source>已清理孤儿槽位：MT %d / TGL %d / DKS %d</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Cleaned up orphan slots: MT %d / TGL %d / DKS %d</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1742" />
-            <source>清理孤儿槽位失败：%s</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to clean up orphan slots: %s</translation>
-        </message>
-        <message>
-            <location filename="app/backend.py" line="1756" />
+            <location filename="app/backend.py" line="533" />
             <source>未找到兼容的键盘</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>No compatible keyboard found</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="1798" />
-            <source>灯效写入失败：%s</source>
+            <location filename="app/backend.py" line="621" />
+            <source>；已回滚（已校验）</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to write lighting: %s</translation>
+            <translation>; rolled back (verified)</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="1822" />
-            <source>键 %d 写入失败：%s</source>
+            <location filename="app/backend.py" line="1574" />
+            <source>设备名称已更新</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to write key %d: %s</translation>
+            <translation>Device name updated</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="1918" />
-            <source>改键失败：%s</source>
+            <location filename="app/backend.py" line="1589" />
+            <source>设备名称已恢复默认</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Remap failed: %s</translation>
+            <translation>Device name restored to default</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="1947" />
-            <source>多键改键失败：%s</source>
+            <location filename="app/backend.py" line="1826" />
+            <source>性能设置失败</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Multi-key remap failed: %s</translation>
+            <translation>Performance settings failed</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="1976" />
-            <source>多键恢复出厂失败：%s</source>
+            <location filename="app/backend.py" line="1826" />
+            <source>恢复出厂设置失败</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to restore factory defaults for multiple keys: %s</translation>
+            <translation>Factory reset failed</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="1988" />
-            <source>该键没有出厂默认值</source>
+            <location filename="app/backend.py" line="93" />
+            <source>长按恢复出厂是危险绑定，需要二次确认</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>This key has no factory default value</translation>
+            <translation>Long-press factory reset is a dangerous binding and requires confirmation.</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2004" />
-            <source>恢复失败：%s</source>
+            <location filename="app/backend.py" line="625" />
+            <source>；回滚失败，已清理 %d 个无引用槽位</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Restore failed: %s</translation>
+            <translation>; rollback failed, cleaned up %d orphan slots</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2071" />
-            <source>绑定 MT 失败：%s</source>
+            <location filename="app/backend.py" line="647" />
+            <source>深度 %.2fmm 超出范围（0-25.5mm）</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to bind MT: %s</translation>
+            <translation>Depth %.2fmm is out of range (0-25.5mm)</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2143" />
-            <source>绑定 DKS 失败：%s</source>
+            <location filename="app/backend.py" line="1560" />
+            <source>设备未连接</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to bind DKS: %s</translation>
+            <translation>Device not connected</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2188" />
-            <source>绑定 TGL 失败：%s</source>
+            <location filename="app/backend.py" line="1563" />
+            <source>名称不能为空</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to bind TGL: %s</translation>
+            <translation>Name cannot be empty</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2201" />
-            <source>未知配对类型：</source>
+            <location filename="app/backend.py" line="1565" />
+            <source>名称最多 64 个字符</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Unknown pair type: </translation>
+            <translation>Name must be 64 characters or fewer</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2241" />
-            <source>SOCD 优先模式已更新</source>
+            <location filename="app/backend.py" line="1725" />
+            <source>正在应用性能设置…</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>SOCD priority mode updated</translation>
+            <translation>Applying performance settings…</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2243" />
-            <source>配对需要两个普通键（请先解除高级键）</source>
+            <location filename="app/backend.py" line="1726" />
+            <source>正在恢复出厂设置…</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Pairing requires two normal keys (remove the advanced keys first)</translation>
+            <translation>Performing factory reset…</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="1780" />
+            <source>已有设备操作进行中，请稍候</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Another device operation is in progress. Please wait.</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="1786" />
+            <source>实时监控或录制进行中，请先停止后再操作</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Live monitoring or recording is in progress. Please stop it first.</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="1789" />
+            <source>后台设备线程不可用，请重启程序</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Background device thread is unavailable. Please restart the app.</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2038" />
+            <source>普通层</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Base layer</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2187" />
+            <source>配置名称不能为空</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Profile name cannot be empty</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2242" />
+            <source>配置不存在</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Profile not found</translation>
         </message>
         <message>
             <location filename="app/backend.py" line="2247" />
-            <source>没有足够的空闲 MT 槽位</source>
+            <source>已应用配置</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Not enough free MT slots</translation>
+            <translation>Profile applied</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2302" />
-            <source>绑定配对失败：%s</source>
+            <location filename="app/backend.py" line="2295" />
+            <source>未选择导出文件</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to bind pair: %s</translation>
+            <translation>No export file selected</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2328" />
-            <source>绑定宏失败：%s</source>
+            <location filename="app/backend.py" line="2308" />
+            <source>文件不存在</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to bind macro: %s</translation>
+            <translation>File not found</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2350" />
-            <source>读取宏失败：%s</source>
+            <location filename="app/backend.py" line="2604" />
+            <source>灯效已应用</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to read macros: %s</translation>
+            <translation>Lighting applied</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2383" />
-            <source>宏 M%d 本来就是空的，未写入设备</source>
+            <location filename="app/backend.py" line="2648" />
+            <source>正在写入轮询率与防抖…</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Macro M%d is already empty; nothing was written to the device</translation>
+            <translation>Writing polling rate and debounce…</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2409" />
-            <source>保存宏失败：%s</source>
+            <location filename="app/backend.py" line="2663" />
+            <source>等待 USB 重新枚举…</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to save macro: %s</translation>
+            <translation>Waiting for USB re-enumeration…</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2436" />
-            <source>写入逐键颜色失败：%s</source>
+            <location filename="app/backend.py" line="2665" />
+            <source>正在回读校验…</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to write per-key color: %s</translation>
+            <translation>Verifying readback…</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2467" />
-            <source>批量填充失败：%s</source>
+            <location filename="app/backend.py" line="2687" />
+            <source>正在读取设备状态…</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Bulk fill failed: %s</translation>
+            <translation>Reading device status…</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2488" />
-            <source>切换灯效模式失败：%s</source>
+            <location filename="app/backend.py" line="2822" />
+            <source>已恢复出厂键值</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to switch lighting mode: %s</translation>
+            <translation>Factory default key restored</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2506" />
-            <source>备份失败：%s</source>
+            <location filename="app/backend.py" line="2960" />
+            <source>已绑定 DKS（4 段深度 + 4 个动作 + 区间掩码）</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Backup failed: %s</translation>
+            <translation>DKS bound (4 depth points + 4 actions + range mask)</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3306" />
+            <source>已切换到「自定义」灯效模式，逐键颜色现在可见</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Switched to "Custom" lighting mode; per-key colors are now visible.</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3334" />
+            <source>正在备份当前配置…</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Backing up current configuration…</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3344" />
+            <source>等待设备恢复…</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Waiting for device to recover…</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3485" />
+            <source>校准已开始：请逐个按键到底并保持约 1 秒，重复 2-3 轮，完成后点结束</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Calibration started: press each key to the bottom and hold for about 1 second, repeat 2-3 rounds, then click Finish when done.</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3576" />
+            <source>调试模式回读校验不一致</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Debug mode readback mismatch</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3578" />
+            <source>校准背光关闭回读校验不一致</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Calibration backlight-off readback mismatch</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3638" />
+            <source>已开启实时行程上报（离开页面或关闭后自动恢复）</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Live travel reporting enabled (restores automatically when you leave the page or turn it off)</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3726" />
+            <source>已关闭实时行程上报</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Live travel reporting disabled</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3747" />
+            <source>校准已开始：逐个按键到底并保持约 1 秒，重复 2-3 次，完成后点「保存校准」</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Calibration started: press each key to the bottom and hold for about 1 second, repeat 2-3 times, then click "Save Calibration" when done.</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3900" />
+            <source>宏录制已开始：按键盘录入，点击「停止录制」结束（录制期间背光会暂时关闭）</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Macro recording started: press keys to record, click "Stop Recording" to finish (the backlight turns off temporarily while recording).</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4024" />
+            <source>没有选择按键</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>No keys selected</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4030" />
+            <source>没有可写入的物理按键</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>No physical keys available to write</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4065" />
+            <source>已把行程写入全部 %d 键</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Applied travel to all %d keys</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4078" />
+            <source>已把 RT 设置（按下 %.2f / 抬起 %.2f mm）写入全部 %%d 键</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Applied RT settings (press %.2f / release %.2f mm) to all %%d keys</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4090" />
+            <source>已把死区设置（触发 %.2f / 重置 %.2f mm）写入全部 %%d 键</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Applied deadzone settings (actuation %.2f / reset %.2f mm) to all %%d keys</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4107" />
+            <source>已写入 %d 个选中按键</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Applied to %d selected keys</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4122" />
+            <source>已把轴体写入 %d 个选中按键</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Applied switch type to %d selected keys</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4192" />
+            <source>LibreLions（本项目）</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>LibreLions (this project)</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4210" />
+            <source>LibreLions 文档</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>LibreLions documentation</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="740" />
+            <source>（无法读取许可证文件 %s，请直接查看仓库中的该文件。）</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>(Could not read license file %s. Please view that file in the repository.)</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="1532" />
+            <source>已连接 NANO68（固件 %s）</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Connected to NANO68 (firmware %s)</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="1820" />
+            <source>性能设置已应用（轮询率 %s）</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Performance settings applied (polling rate %s)</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="1822" />
+            <source>已恢复出厂设置（配置备份：%s）</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Factory reset complete (profile backup: %s)</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="1827" />
+            <source>未知错误</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Unknown error</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2224" />
+            <source>已保存配置：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Profile saved: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2228" />
+            <source>保存配置失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to save profile: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2327" />
+            <source>已导入配置：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Imported profile: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2338" />
+            <source>无效层</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Invalid layer</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2340" />
+            <source>按键索引超出范围</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Key index out of range</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2423" />
+            <source>没有需要清理的孤儿槽位</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>No orphan slots to clean up</translation>
         </message>
         <message>
             <location filename="app/backend.py" line="2575" />
-            <source>正在读取当前配置…</source>
+            <source>亮度必须在 0..100</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Reading current configuration…</translation>
+            <translation>Brightness must be within 0..100</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2588" />
-            <source>正在保存 pre-restore 快照…</source>
+            <location filename="app/backend.py" line="2577" />
+            <source>速度必须在 0..4</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Saving pre-restore snapshot…</translation>
+            <translation>Speed must be within 0..4</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2590" />
-            <source>正在写入设备…</source>
+            <location filename="app/backend.py" line="2579" />
+            <source>无效的灯效模式</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Writing to the device…</translation>
+            <translation>Invalid lighting mode</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2596" />
-            <source>等待设备重连…</source>
+            <location filename="app/backend.py" line="2581" />
+            <source>无效的箱灯模式</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Waiting for the device to reconnect…</translation>
+            <translation>Invalid side light mode</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2661" />
-            <source>开始校准失败：%s</source>
+            <location filename="app/backend.py" line="2601" />
+            <source>回读校验不一致</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to start calibration: %s</translation>
+            <translation>Read-back verification mismatch</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2708" />
-            <source>应答</source>
+            <location filename="app/backend.py" line="2628" />
+            <source>键 %d 参数已写入</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>acknowledged</translation>
+            <translation>Parameters for key %d written</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2708" />
-            <source>无应答但已接受</source>
+            <location filename="app/backend.py" line="2645" />
+            <source>无效轮询率</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>unacknowledged but accepted</translation>
+            <translation>Invalid polling rate</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2711" />
-            <source>结束校准失败：%s</source>
+            <location filename="app/backend.py" line="2647" />
+            <source>无效防抖等级</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to finish calibration: %s</translation>
+            <translation>Invalid debounce level</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2816" />
-            <source>开启失败且恢复调试状态失败，请检查设备亮度/调试模式</source>
+            <location filename="app/backend.py" line="2686" />
+            <source>设备重连后校验失败，请点刷新</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to start, and restoring the debug state also failed; check the device brightness/debug mode</translation>
+            <translation>Verification failed after the device reconnected; click Refresh</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2817" />
-            <source>开启实时上报失败：%s</source>
+            <location filename="app/backend.py" line="2736" />
+            <source>已改键：%s</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to turn on live reporting: %s</translation>
+            <translation>Remapped: %s</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2902" />
-            <source>关闭实时上报失败：%s</source>
+            <location filename="app/backend.py" line="2765" />
+            <source>已把 %d 个选中键改为 %s</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to turn off live reporting: %s</translation>
+            <translation>Remapped %d selected keys to %s</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2962" />
-            <source>已应答</source>
+            <location filename="app/backend.py" line="2794" />
+            <source>已恢复 %d 个选中键的出厂键值</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>acknowledged</translation>
+            <translation>Restored factory defaults for %d selected keys</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2965" />
-            <source>保存校准失败：%s</source>
+            <location filename="app/backend.py" line="2850" />
+            <source>MT 判定延迟必须在 10..1000ms</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to save calibration: %s</translation>
+            <translation>MT tap/hold delay must be within 10..1000ms</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="3076" />
-            <source>开始宏录制失败：%s</source>
+            <location filename="app/backend.py" line="2888" />
+            <source>已绑定 MT：单击 %s / 按住 %s（%dms）</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to start macro recording: %s</translation>
+            <translation>Bound MT: tap %s / hold %s (%dms)</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="3088" />
-            <source>宏录制已结束：共 %d 步，检查/编辑后点击「保存宏」写入设备</source>
+            <location filename="app/backend.py" line="2911" />
+            <source>至少选择一个动作</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Macro recording finished: %d steps. Review or edit them, then click "Save Macro" to write to the device.</translation>
+            <translation>Select at least one action</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="3091" />
-            <source>停止宏录制失败：%s</source>
+            <location filename="app/backend.py" line="2914" />
+            <source>DKS 区间掩码必须在 0..0x3FF</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to stop macro recording: %s</translation>
+            <translation>DKS range masks must be within 0..0x3FF</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="3142" />
-            <source>键 %d 轴体写入失败：%s</source>
+            <location filename="app/backend.py" line="2916" />
+            <source>至少拖选一个区间，否则按键会失灵</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to write switch type for key %d: %s</translation>
+            <translation>Drag to select at least one range, or the key will not trigger</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="3163" />
-            <source>开启</source>
+            <location filename="app/backend.py" line="3005" />
+            <source>已绑定 TGL：切换 %s</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>enabled</translation>
+            <translation>Bound TGL: toggle %s</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="3163" />
-            <source>关闭</source>
+            <location filename="app/backend.py" line="3017" />
+            <source>搭档键不能是自己</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>disabled</translation>
+            <translation>Partner key cannot be the same key</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="3166" />
-            <source>断触优化写入失败：%s</source>
+            <location filename="app/backend.py" line="3119" />
+            <source>已绑定 %s 配对（搭档键 #%d）</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to write bottom-out optimization: %s</translation>
+            <translation>Bound %s pair (partner key #%d)</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3130" />
+            <source>宏编号必须在 1..10</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Macro number must be 1..10</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3146" />
+            <source>已绑定宏 M%d</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Bound macro M%d</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3226" />
+            <source>宏回读校验不一致</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Macro read-back verification mismatch</translation>
         </message>
         <message>
             <location filename="app/backend.py" line="3227" />
-            <source>写入回读不一致（键 %d）</source>
+            <source>宏 M%d 已保存（%d 步）</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Write read-back mismatch (key %d)</translation>
+            <translation>Macro M%d saved (%d steps)</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="3240" />
-            <source>全局行程写入失败：%s</source>
+            <location filename="app/backend.py" line="3243" />
+            <source>RGB 必须在 0..255</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to write global travel: %s</translation>
+            <translation>RGB values must be 0..255</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3252" />
+            <source>逐键颜色回读校验不一致</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Per-key color read-back verification mismatch</translation>
         </message>
         <message>
             <location filename="app/backend.py" line="3254" />
-            <source>全局 RT 写入失败：%s</source>
+            <source>键 %d 颜色已设置为 #%02X%02X%02X</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to write global RT: %s</translation>
+            <translation>Key %d color set to #%02X%02X%02X</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="3267" />
-            <source>全局死区写入失败：%s</source>
+            <location filename="app/backend.py" line="3285" />
+            <source>已把 %d 个键填充为 #%02X%02X%02X</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to write global deadzone: %s</translation>
+            <translation>Filled %d keys with #%02X%02X%02X</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="3282" />
-            <source>多键行程写入失败：%s</source>
+            <location filename="app/backend.py" line="3324" />
+            <source>已备份到 %s</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Multi-key travel write failed: %s</translation>
+            <translation>Backed up to %s</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="3297" />
-            <source>多键轴体写入失败：%s</source>
+            <location filename="app/backend.py" line="3340" />
+            <source>正在发送恢复出厂设置…</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Multi-key switch type write failed: %s</translation>
+            <translation>Sending factory reset command…</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="3309" />
-            <source>保存主题设置失败：%s</source>
+            <location filename="app/backend.py" line="3343" />
+            <source>设备没有响应恢复出厂设置命令</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Failed to save theme settings: %s</translation>
+            <translation>The device did not respond to the factory reset command</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="3323" />
-            <source>无法打开日志目录：%s</source>
+            <location filename="app/backend.py" line="3394" />
+            <source>正在还原配置…</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Cannot open the log folder: %s</translation>
+            <translation>Restoring configuration…</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="3419" />
-            <source>多键颜色写入失败：%s</source>
+            <location filename="app/backend.py" line="3533" />
+            <source>校准已结束，但设置回读校验不一致，请检查亮度/调试模式</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Multi-key color write failed: %s</translation>
+            <translation>Calibration finished, but the settings read-back verification failed; check brightness/debug mode</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="1183" />
-            <source>未知后台操作：%s</source>
+            <location filename="app/backend.py" line="3535" />
+            <source>校准已结束（0xA9 %s），亮度/调试模式已恢复</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Unknown background operation: %s</translation>
+            <translation>Calibration finished (0xA9 %s); brightness/debug mode restored</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="1758" />
+            <location filename="app/backend.py" line="3602" />
+            <source>调试模式/亮度恢复校验不一致</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Debug mode/brightness restore verification failed</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3710" />
+            <source>请先保存校准再关闭实时上报</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Save the calibration before turning off live reporting</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3736" />
+            <source>请先开启实时上报</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Turn on live reporting first</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3757" />
+            <source>实时上报未开启</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Live reporting is off</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3759" />
+            <source>尚未开始校准</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Calibration has not started</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3787" />
+            <source>校准已保存，但亮度/调试模式回读校验不一致</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Calibration saved, but the brightness/debug mode read-back verification failed</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3789" />
+            <source>校准已保存（0xA9 %s），实时上报已关闭</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Calibration saved (0xA9 %s); live reporting turned off</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3889" />
+            <source>校准进行中，不能录制宏</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Cannot record a macro during calibration</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3891" />
+            <source>校准页的实时上报正在运行，请先关闭</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Live reporting is running on the Calibration page; turn it off first</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3951" />
+            <source>轴体编码超出范围</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Switch type code out of range</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3966" />
+            <source>键 %d 轴体已写入（编码 %d）</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Switch type for key %d written (code %d)</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3987" />
+            <source>断触优化回读校验不一致</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Bottom-out optimization read-back verification mismatch</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3990" />
+            <source>断触优化已%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Bottom-out optimization %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4074" />
+            <source>全局 RT 状态必须是 0/1/2</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Global RT state must be 0/1/2</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4243" />
+            <source>已把 %d 个选中键设为 #%02X%02X%02X</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Set %d selected keys to #%02X%02X%02X</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="498" />
+            <source>回滚校验不一致（%s 槽位 %d）</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Rollback verification mismatch (%s slot %d)</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="503" />
+            <source>回滚校验不一致（键 %d）</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Rollback verification mismatch (key %d)</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="508" />
+            <source>回滚校验不一致（travel 键 %d）</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Rollback verification mismatch (travel key %d)</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="1570" />
+            <source>保存名称失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to save device name: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="1601" />
+            <source>正在备份配置…</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Backing up configuration…</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="1605" />
+            <source>正在读取设备配置…</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Loading device configuration…</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="1607" />
+            <source>正在校准 / 实时上报…</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Calibrating / live reporting…</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="1609" />
+            <source>正在应用修改…</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Applying changes…</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="1807" />
+            <source>启动后台操作失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to start background operation: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="1842" />
+            <source>后台操作收尾失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to finish background operation: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2417" />
+            <source>清理回读不一致：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Cleanup read-back mismatch: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2420" />
+            <source>已清理孤儿槽位：MT %d / TGL %d / DKS %d</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Cleaned up orphan slots: MT %d / TGL %d / DKS %d</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2427" />
+            <source>清理孤儿槽位失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to clean up orphan slots: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2539" />
             <source>连接失败：%s</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Connection failed: %s</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="1942" />
+            <location filename="app/backend.py" line="2607" />
+            <source>灯效写入失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to write lighting: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2631" />
+            <source>键 %d 写入失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to write key %d: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2739" />
+            <source>改键失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Remap failed: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2768" />
+            <source>多键改键失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Multi-key remap failed: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2797" />
+            <source>多键恢复出厂失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to restore factory defaults for multiple keys: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2809" />
+            <source>该键没有出厂默认值</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>This key has no factory default value</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2825" />
+            <source>恢复失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Restore failed: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2892" />
+            <source>绑定 MT 失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to bind MT: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2964" />
+            <source>绑定 DKS 失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to bind DKS: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3009" />
+            <source>绑定 TGL 失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to bind TGL: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3022" />
+            <source>未知配对类型：</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Unknown pair type: </translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3062" />
+            <source>SOCD 优先模式已更新</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>SOCD priority mode updated</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3064" />
+            <source>配对需要两个普通键（请先解除高级键）</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Pairing requires two normal keys (remove the advanced keys first)</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3068" />
+            <source>没有足够的空闲 MT 槽位</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Not enough free MT slots</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3123" />
+            <source>绑定配对失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to bind pair: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3149" />
+            <source>绑定宏失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to bind macro: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3171" />
+            <source>读取宏失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to read macros: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3204" />
+            <source>宏 M%d 本来就是空的，未写入设备</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Macro M%d is already empty; nothing was written to the device</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3230" />
+            <source>保存宏失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to save macro: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3257" />
+            <source>写入逐键颜色失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to write per-key color: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3288" />
+            <source>批量填充失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Bulk fill failed: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3309" />
+            <source>切换灯效模式失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to switch lighting mode: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3327" />
+            <source>备份失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Backup failed: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3396" />
+            <source>正在读取当前配置…</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Reading current configuration…</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3409" />
+            <source>正在保存 pre-restore 快照…</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Saving pre-restore snapshot…</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3411" />
+            <source>正在写入设备…</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Writing to the device…</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3417" />
+            <source>等待设备重连…</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Waiting for the device to reconnect…</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3488" />
+            <source>开始校准失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to start calibration: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3535" />
+            <source>应答</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>acknowledged</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3535" />
+            <source>无应答但已接受</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>unacknowledged but accepted</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3538" />
+            <source>结束校准失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to finish calibration: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3643" />
+            <source>开启失败且恢复调试状态失败，请检查设备亮度/调试模式</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to start, and restoring the debug state also failed; check the device brightness/debug mode</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3644" />
+            <source>开启实时上报失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to turn on live reporting: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3729" />
+            <source>关闭实时上报失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to turn off live reporting: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3789" />
+            <source>已应答</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>acknowledged</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3792" />
+            <source>保存校准失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to save calibration: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3903" />
+            <source>开始宏录制失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to start macro recording: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3915" />
+            <source>宏录制已结束：共 %d 步，检查/编辑后点击「保存宏」写入设备</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Macro recording finished: %d steps. Review or edit them, then click "Save Macro" to write to the device.</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3918" />
+            <source>停止宏录制失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to stop macro recording: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3969" />
+            <source>键 %d 轴体写入失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to write switch type for key %d: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3990" />
+            <source>开启</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>enabled</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3990" />
+            <source>关闭</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>disabled</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="3993" />
+            <source>断触优化写入失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to write bottom-out optimization: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4054" />
+            <source>写入回读不一致（键 %d）</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Write read-back mismatch (key %d)</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4067" />
+            <source>全局行程写入失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to write global travel: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4081" />
+            <source>全局 RT 写入失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to write global RT: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4094" />
+            <source>全局死区写入失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to write global deadzone: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4109" />
+            <source>多键行程写入失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Multi-key travel write failed: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4124" />
+            <source>多键轴体写入失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Multi-key switch type write failed: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4136" />
+            <source>保存主题设置失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Failed to save theme settings: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4150" />
+            <source>无法打开日志目录：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Cannot open the log folder: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="4246" />
+            <source>多键颜色写入失败：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Multi-key color write failed: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="1800" />
+            <source>未知后台操作：%s</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Unknown background operation: %s</translation>
+        </message>
+        <message>
+            <location filename="app/backend.py" line="2763" />
             <source>改键回读不一致（键 %d）</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Remap read-back mismatch (key %d)</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="1971" />
+            <location filename="app/backend.py" line="2792" />
             <source>恢复出厂回读不一致（键 %d）</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Factory-default read-back mismatch (key %d)</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2047" />
+            <location filename="app/backend.py" line="2868" />
             <source>没有空闲 MT 槽位</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>No free MT slots</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2165" />
+            <location filename="app/backend.py" line="2986" />
             <source>没有空闲 TGL 槽位</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>No free TGL slots</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2214" />
+            <location filename="app/backend.py" line="3035" />
             <source>该配对已存在</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>This pair already exists</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2240" />
+            <location filename="app/backend.py" line="3061" />
             <source>已更新 SOCD 优先模式：</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>SOCD priority mode updated: </translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2462" />
+            <location filename="app/backend.py" line="3283" />
             <source>键 %d 回读校验不一致</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Key %d read-back verification mismatch</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2601" />
+            <location filename="app/backend.py" line="3426" />
             <source>还原后校验不一致</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Verification failed after restore</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2604" />
+            <location filename="app/backend.py" line="3429" />
             <source>已从 %s 还原（原状态存 %s）</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Restored from %s (previous state saved to %s)</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2625" />
+            <location filename="app/backend.py" line="3452" />
             <source>还原失败：%s</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Restore failed: %s</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2849" />
+            <location filename="app/backend.py" line="3676" />
             <source>实时行程读取中断：%s</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Live travel read interrupted: %s</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2851" />
+            <location filename="app/backend.py" line="3678" />
             <source>实时行程读取中断：%s；调试模式/亮度恢复失败，请检查设备</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Live travel read interrupted: %s; debug mode/brightness restore failed; check the device</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="741" />
+            <location filename="app/backend.py" line="790" />
             <source>后台操作结果异常：%s</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Unexpected background operation result: %s</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="1367" />
+            <location filename="app/backend.py" line="1992" />
             <source>未知</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Unknown</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="1524" />
+            <location filename="app/backend.py" line="2209" />
             <source>已存在相同配置：%s</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>An identical profile already exists: %s</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="1886" />
+            <location filename="app/backend.py" line="2707" />
             <source>性能设置失败：%s</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Performance settings failed: %s</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2114" />
+            <location filename="app/backend.py" line="2935" />
             <source>没有空闲 DKS 槽位</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>No free DKS slots</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2216" />
+            <location filename="app/backend.py" line="3037" />
             <source>未知 SOCD 模式：</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Unknown SOCD mode: </translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2230" />
+            <location filename="app/backend.py" line="3051" />
             <source>SOCD 优先级回读不一致</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>SOCD priority read-back mismatch</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2232" />
+            <location filename="app/backend.py" line="3053" />
             <source>SOCD 搭档优先级回读不一致</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>SOCD partner priority read-back mismatch</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2555" />
+            <location filename="app/backend.py" line="3376" />
             <source>恢复出厂设置失败：%s</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Factory reset failed: %s</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2610" />
+            <location filename="app/backend.py" line="3435" />
             <source>正在回滚…</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Rolling back…</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2627" />
+            <location filename="app/backend.py" line="3454" />
             <source>；已自动回滚</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>; rolled back automatically</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2582" />
+            <location filename="app/backend.py" line="3403" />
             <source>备份来自其他设备（%s:%s），拒绝写入</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Backup is from another device (%s:%s); refusing to write</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2627" />
+            <location filename="app/backend.py" line="3454" />
             <source>；自动回滚失败，请用 %s 手动还原</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>; automatic rollback failed, restore manually from %s</translation>
         </message>
         <message>
-            <location filename="app/backend.py" line="2629" />
+            <location filename="app/backend.py" line="3456" />
             <source>（回滚错误：%s）</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation> (Rollback error: %s)</translation>
         </message>
         <message>
-            <location filename="app/i18n.py" line="373" />
-            <source>语言已保存，但 %s 翻译文件加载失败，界面将保持中文。</source>
-            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
-            <translation>Language saved, but the %s translation file failed to load; the interface will stay in Chinese.</translation>
-        </message>
-        <message>
-            <location filename="app/i18n.py" line="346" />
+            <location filename="app/i18n.py" line="354" />
             <source>不支持的语言：%s</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Unsupported language: %s</translation>
         </message>
         <message>
-            <location filename="app/i18n.py" line="356" />
+            <location filename="app/i18n.py" line="374" />
+            <source>语言已保存，但 %s 翻译文件加载失败，界面将保持中文。</source>
+            <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
+            <translation>Language saved, but the %s translation file failed to load; the interface will stay in Chinese.</translation>
+        </message>
+        <message>
+            <location filename="app/i18n.py" line="385" />
             <source>保存语言设置失败：%s</source>
             <extracomment>LibreLions T() auto-extracted by tools/build_i18n.py</extracomment>
             <translation>Failed to save language settings: %s</translation>
@@ -2758,9 +2758,54 @@
         </message>
     </context>
     <context>
+        <name>DeviceCard</name>
+        <message>
+            <location filename="../qml/components/DeviceCard.qml" line="+42" />
+            <location line="+152" />
+            <source>已连接</source>
+            <translation>Connected</translation>
+        </message>
+        <message>
+            <location line="-152" />
+            <location line="+153" />
+            <source>未连接</source>
+            <translation>Not connected</translation>
+        </message>
+        <message>
+            <location line="-149" />
+            <source>固件 %1</source>
+            <translation>Firmware %1</translation>
+        </message>
+        <message>
+            <location line="+2" />
+            <source>序列 %1</source>
+            <translation>Serial %1</translation>
+        </message>
+        <message>
+            <location line="+145" />
+            <source>已连接 · 固件 %1</source>
+            <translation>Connected · Firmware %1</translation>
+        </message>
+        <message>
+            <location line="+48" />
+            <source>当前设备</source>
+            <translation>Current device</translation>
+        </message>
+        <message>
+            <location line="+16" />
+            <source>正在切换…</source>
+            <translation>Switching…</translation>
+        </message>
+    </context>
+    <context>
         <name>DeviceLanding</name>
         <message>
-            <location filename="../qml/components/DeviceLanding.qml" line="+35" />
+            <location filename="../qml/components/DeviceLanding.qml" line="+84" />
+            <source>键盘</source>
+            <translation>Keyboard</translation>
+        </message>
+        <message>
+            <location line="+101" />
             <source>设备</source>
             <translation>Device</translation>
         </message>
@@ -2780,39 +2825,23 @@
             <translation>Click the device card to open settings.</translation>
         </message>
         <message>
-            <location line="+21" />
-            <source>1 台设备已连接</source>
-            <translation>1 device connected</translation>
+            <location line="+23" />
+            <source>%1 台设备已连接</source>
+            <translation>%1 device(s) connected</translation>
         </message>
         <message>
-            <location line="+1" />
-            <location line="+93" />
-            <source>未连接设备</source>
-            <translation>Device not connected</translation>
-        </message>
-        <message>
-            <location line="-93" />
+            <location line="-2" />
             <source>未检测到设备</source>
             <translation>No device detected</translation>
         </message>
         <message>
-            <location line="+140" />
-            <source>已连接 · 固件 </source>
-            <translation>Connected · Firmware </translation>
-        </message>
-        <message>
-            <location line="+0" />
-            <source>未连接</source>
+            <location line="+3" />
+            <source>未连接设备</source>
             <translation>Not connected</translation>
         </message>
         <message>
-            <location line="+74" />
-            <source>未识别到设备？请点击</source>
-            <translation>Device not recognized? Click</translation>
-        </message>
-        <message>
-            <location line="+7" />
-            <location line="+129" />
+            <location line="+10" />
+            <location line="+229" />
             <source>刷新设备</source>
             <translation>Refresh devices</translation>
         </message>
@@ -3181,7 +3210,7 @@
     <context>
         <name>LightingPage</name>
         <message>
-            <location filename="../qml/pages/LightingPage.qml" line="+186" />
+            <location filename="../qml/pages/LightingPage.qml" line="+189" />
             <source>背光灯</source>
             <translation>Backlight</translation>
         </message>
@@ -3486,58 +3515,58 @@
         </message>
         <message>
             <location line="+6" />
-            <location line="+258" />
+            <location line="+268" />
             <source>改键</source>
             <translation>Remap</translation>
         </message>
         <message>
-            <location line="-257" />
-            <location line="+256" />
+            <location line="-267" />
+            <location line="+266" />
             <source>灯效</source>
             <translation>Lighting</translation>
         </message>
         <message>
-            <location line="-255" />
-            <location line="+257" />
+            <location line="-265" />
+            <location line="+267" />
             <source>行程</source>
             <translation>Travel</translation>
         </message>
         <message>
-            <location line="-256" />
-            <location line="+257" />
+            <location line="-266" />
+            <location line="+267" />
             <source>高级键</source>
             <translation>Advanced Keys</translation>
         </message>
         <message>
-            <location line="-256" />
-            <location line="+257" />
+            <location line="-266" />
+            <location line="+267" />
             <source>宏</source>
             <translation>Macros</translation>
         </message>
         <message>
-            <location line="-256" />
-            <location line="+257" />
+            <location line="-266" />
+            <location line="+267" />
             <source>校准</source>
             <translation>Calibration</translation>
         </message>
         <message>
-            <location line="-256" />
-            <location line="+257" />
+            <location line="-266" />
+            <location line="+267" />
             <source>配置</source>
             <translation>Profiles</translation>
         </message>
         <message>
-            <location line="-167" />
+            <location line="-177" />
             <source>写入失败，配置未保存</source>
             <translation>Write failed. Configuration not saved.</translation>
         </message>
         <message>
-            <location line="+104" />
+            <location line="+111" />
             <source>设备已断开</source>
             <translation>Device disconnected</translation>
         </message>
         <message>
-            <location line="+157" />
+            <location line="+160" />
             <source>已连接 · 固件 </source>
             <translation>Connected · Firmware </translation>
         </message>
@@ -3970,13 +3999,13 @@
         <name>SettingsPage</name>
         <message>
             <location filename="../qml/pages/SettingsPage.qml" line="+13" />
-            <location line="+255" />
+            <location line="+261" />
             <source>界面设置</source>
             <translation>Interface Settings</translation>
         </message>
         <message>
-            <location line="-255" />
-            <location line="+380" />
+            <location line="-261" />
+            <location line="+386" />
             <source>关于 LibreLions</source>
             <translation>About LibreLions</translation>
         </message>
