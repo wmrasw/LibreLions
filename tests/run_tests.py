@@ -231,9 +231,34 @@ def _qml_capability_harness() -> int:
         def capabilities(self):
             return dict(self._caps or {})
 
-        @Property("QVariantMap", constant=True)
+        @Property("QVariantMap", notify=updated)
         def canonicalState(self):
-            return {}
+            dev = self._dev()
+            status = {key: dev[key] for key in ("ok", "version", "build")}
+            performance = {key: dev[key] for key in (
+                "rate", "rateName", "debounce", "debounceName", "bottomOptimize")}
+            lighting = {key: dev[key] for key in (
+                "mode", "modeName", "brightness", "speed", "color", "fullColor",
+                "sideMode", "sideName", "sideBrightness", "sideSpeed",
+                "sideColor", "sideFullColor")}
+            catalogs = {key: dev[key] for key in (
+                "layerNames", "modes", "sideNames")}
+            return {
+                "schema": dev.get("schema") or {"state": 1, "capabilities": 1,
+                                                "canonical": 1},
+                "identity": dev.get("identity") or {},
+                "status": status,
+                "performance": performance,
+                "lighting": lighting,
+                "travel": {"keys": dev.get("keys") or []},
+                "perkey": dev.get("perkey") or [],
+                "layout": dev.get("layout") or [],
+                "board": {"boardW": dev.get("boardW"), "boardH": dev.get("boardH")},
+                "catalogs": catalogs,
+                "slots": dev.get("slots") or {},
+                "limits": dev.get("limits") or {},
+                "capabilities": dev.get("capabilities") or {},
+            }
 
         # ---- fake state ----
         def _card(self):

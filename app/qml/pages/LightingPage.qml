@@ -6,9 +6,8 @@ import "../components"
 
 Item {
     id: root
-    property var dev: ({})
-    // Nested CanonicalState.to_dict() view (pilot).  Empty/old backend ->
-    // the page falls back to the existing flat dev map.
+    // Canonical-only pilot page: all device state comes from this nested
+    // CanonicalState.to_dict() view.  The old flat dev map is no longer read.
     property var canonical: ({})
     signal perkeyRequested()
 
@@ -27,9 +26,8 @@ Item {
     property int sideB: 0
     property bool sideFullColor: false
 
-    // 模式列表 / 熄灭索引 / 滑杆范围优先取 dev.modes、dev.sideNames 与
-    // dev.limits（含 limits.lighting）；旧后端或设备未连接时回退 NANO68 常量
-    // （backend.modeNames()/backend.sideNames()、熄灭 23/4、范围 0-100 / 0-4）。
+    // 模式列表 / 熄灭索引 / 滑杆范围全部从 canonical.catalogs / canonical.limits
+    // 读取；缺失时才使用 NANO68 的常量作为安全兜底。
     readonly property int offIndex: {
         var value = root.lightingLimitValue("offIndex");
         return (typeof value === "number" && value >= 0) ? Math.floor(value) : 23;
@@ -58,8 +56,6 @@ Item {
         var names = [];
         var catalog = canonicalSection("catalogs");
         var src = catalog ? catalog.modes : null;
-        if (!src || typeof src === "string" || typeof src.length !== "number")
-            src = root.dev ? root.dev.modes : null;
         if (src && typeof src !== "string" && typeof src.length === "number") {
             for (var i = 0; i < src.length; i++)
                 names.push(String(src[i]));
@@ -80,8 +76,6 @@ Item {
         var names = [];
         var catalog = canonicalSection("catalogs");
         var src = catalog ? catalog.sideNames : null;
-        if (!src || typeof src === "string" || typeof src.length !== "number")
-            src = root.dev ? root.dev.sideNames : null;
         if (src && typeof src !== "string" && typeof src.length === "number") {
             for (var i = 0; i < src.length; i++)
                 names.push(String(src[i]));
@@ -109,8 +103,6 @@ Item {
 
     function lightingLimitValue(key) {
         var limits = canonicalSection("limits");
-        if (!limits || typeof limits !== "object")
-            limits = root.dev ? root.dev.limits : null;
         if (!limits || typeof limits !== "object") return undefined;
         var lighting = limits.lighting;
         if (!lighting || typeof lighting !== "object") return undefined;
@@ -119,8 +111,6 @@ Item {
 
     function limitRange(name) {
         var limits = canonicalSection("limits");
-        if (!limits || typeof limits !== "object")
-            limits = root.dev ? root.dev.limits : null;
         if (!limits || typeof limits !== "object") return null;
         var range = limits[name];
         if (!range || typeof range !== "object") return null;
@@ -150,7 +140,7 @@ Item {
     readonly property bool perkeyEnabled: featureEnabled("lighting.perkey")
 
     function featureEnabled(capKey) {
-        var caps = root.dev ? root.dev.capabilities : null;
+        var caps = canonicalSection("capabilities");
         if (!caps || typeof caps !== "object")
             return true;
         var value = caps[capKey];
@@ -179,41 +169,26 @@ Item {
                                             "sideUsesColor", sideIndex, [0, 2, 3])
 
     function syncFromDev() {
-        if (!dev || dev.ok !== true) return;
+        var status = canonicalSection("status");
+        if (!status || status.ok !== true) return;
         var lighting = canonicalSection("lighting");
-        if (lighting && typeof lighting === "object") {
-            var color = lighting.color || [114, 46, 209];
-            var sideColor = lighting.sideColor || [255, 0, 0];
-            modeIndex = (lighting.mode === 255 ? root.offIndex : lighting.mode);
-            brightness = lighting.brightness;
-            speed = lighting.speed;
-            colorR = color[0];
-            colorG = color[1];
-            colorB = color[2];
-            fullColor = lighting.fullColor === true;
-            sideIndex = lighting.sideMode;
-            sideBrightness = lighting.sideBrightness;
-            sideSpeed = lighting.sideSpeed;
-            sideR = sideColor[0];
-            sideG = sideColor[1];
-            sideB = sideColor[2];
-            sideFullColor = lighting.sideFullColor === true;
-        } else {
-            modeIndex = (dev.mode === 255 ? root.offIndex : dev.mode);
-            brightness = dev.brightness;
-            speed = dev.speed;
-            colorR = dev.color[0];
-            colorG = dev.color[1];
-            colorB = dev.color[2];
-            fullColor = dev.fullColor;
-            sideIndex = dev.sideMode;
-            sideBrightness = dev.sideBrightness;
-            sideSpeed = dev.sideSpeed;
-            sideR = dev.sideColor[0];
-            sideG = dev.sideColor[1];
-            sideB = dev.sideColor[2];
-            sideFullColor = dev.sideFullColor === true;
-        }
+        if (!lighting || typeof lighting !== "object") return;
+        var color = lighting.color || [114, 46, 209];
+        var sideColor = lighting.sideColor || [255, 0, 0];
+        modeIndex = (lighting.mode === 255 ? root.offIndex : lighting.mode);
+        brightness = lighting.brightness;
+        speed = lighting.speed;
+        colorR = color[0];
+        colorG = color[1];
+        colorB = color[2];
+        fullColor = lighting.fullColor === true;
+        sideIndex = lighting.sideMode;
+        sideBrightness = lighting.sideBrightness;
+        sideSpeed = lighting.sideSpeed;
+        sideR = sideColor[0];
+        sideG = sideColor[1];
+        sideB = sideColor[2];
+        sideFullColor = lighting.sideFullColor === true;
         // 设备快照是“已写入”的基准，表单与它不同即视为有未保存修改。
         deviceSnapshot = formSnapshot();
         refreshDirty();
@@ -284,7 +259,7 @@ Item {
         root.dirty = false;
     }
 
-    onDevChanged: syncFromDev()
+    onCanonicalChanged: syncFromDev()
 
     // 每次进入灯效主页面都重置为设备当前状态（不主动 refresh，避免“已连接”toast）。
     onVisibleChanged: {
