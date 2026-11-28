@@ -916,6 +916,295 @@ except Exception:  # noqa: BLE001
 check("device lock acquired after child exits", _released_ok)
 os.environ.pop("N68_DEVICE_LOCK_NAME", None)
 
+# ---- per-device device mutex (serial/path key + multi-lock ledger) ----
+# Pure lock/ledger tests plus int-only fake Hid/Nano68 (fake handles are real
+# event handles standing in for HID handles; no device is opened).
+import threading as _threading  # noqa: E402
+import time as _time  # noqa: E402
+
+_pd_tag = "%d-%d" % (os.getpid(), _time.time_ns())
+_pd_serial = "UNIT-SER-" + _pd_tag
+
+# key: HID serial first, so one keyboard keeps one lock across USB re-enumeration
+_pd_key_serial = n68._device_lock_key(r"\\?\hid#unit-a", _pd_serial)
+_pd_key_serial_other_path = n68._device_lock_key(r"\\?\hid#unit-b", _pd_serial)
+_pd_key_other_serial = n68._device_lock_key(r"\\?\hid#unit-a", _pd_serial + "-X")
+check("device lock key uses serial before path",
+      _pd_key_serial == _pd_key_serial_other_path
+      and _pd_key_serial != _pd_key_other_serial
+      and _pd_key_serial.startswith("serial:")
+      and _pd_serial in _pd_key_serial)
+
+# key: devices without a serial fall back to a stable hash of the HID path
+_pd_path_a = r"\\?\hid#unit-path-a"
+_pd_path_b = r"\\?\hid#unit-path-b"
+_pd_key_path_a = n68._device_lock_key(_pd_path_a, "")
+_pd_key_path_b = n68._device_lock_key(_pd_path_b, "")
+check("device lock key falls back to hashed path",
+      _pd_key_path_a != _pd_key_path_b
+      and _pd_key_path_a == n68._device_lock_key(_pd_path_a.upper(), "")
+      and _pd_key_path_a.startswith("path:")
+      and _pd_path_a.lower() not in _pd_key_path_a
+      and len(_pd_key_path_a) <= 32)
+
+# mutex name: stable for one serial, distinct per key, never contains raw paths
+_pd_name_serial = n68._device_lock_name_for_key(_pd_key_serial)
+_pd_name_serial_other_path = n68._device_lock_name_for_key(_pd_key_serial_other_path)
+_pd_name_other_serial = n68._device_lock_name_for_key(_pd_key_other_serial)
+_pd_name_path_a = n68._device_lock_name_for_key(_pd_key_path_a)
+check("device lock name stable per serial and unique per key",
+      _pd_name_serial == _pd_name_serial_other_path
+      and len({_pd_name_serial, _pd_name_other_serial, _pd_name_path_a}) == 3
+      and _pd_name_serial.startswith("Global\\LibreLions-NANO68-DeviceLock-v2-")
+      and _pd_path_a.lower() not in _pd_name_serial.lower()
+      and len(_pd_name_serial) < 260)
+
+# N68_DEVICE_LOCK_NAME forces every device key onto one lock name
+_pd_override = "LibreLions-UnitTest-Override-" + _pd_tag
+_prev_override = os.environ.get(n68.DEVICE_LOCK_NAME_ENV)
+os.environ[n68.DEVICE_LOCK_NAME_ENV] = _pd_override
+try:
+    _pd_names = {n68._device_lock_name_for_key(key)
+                 for key in (_pd_key_serial, _pd_key_other_serial, _pd_key_path_a,
+                             "serial:other-device")}
+    _pd_override_ok = (_pd_names == {_pd_override}
+                       and n68._device_lock_default_name() == _pd_override
+                       and n68.device_lock_name() == _pd_override)
+finally:
+    if _prev_override is None:
+        os.environ.pop(n68.DEVICE_LOCK_NAME_ENV, None)
+    else:
+        os.environ[n68.DEVICE_LOCK_NAME_ENV] = _prev_override
+check("device lock env override maps every key to one lock", _pd_override_ok)
+
+# two different keys are held at the same time by two threads
+_pd_pair_name_a = n68._device_lock_name_for_key(_pd_key_serial)
+_pd_pair_name_b = n68._device_lock_name_for_key(_pd_key_other_serial)
+_pd_barrier = _threading.Barrier(2)
+_pd_held = []
+_pd_pair_errors = []
+
+
+def _pd_hold_pair(name):
+    try:
+        with n68.device_lock(timeout=3.0, name=name):
+            _pd_held.append(name)
+            _pd_barrier.wait(timeout=3.0)
+    except Exception as exc:  # noqa: BLE001
+        _pd_pair_errors.append(repr(exc))
+
+
+_pd_pair_threads = [_threading.Thread(target=_pd_hold_pair, args=(name,))
+                    for name in (_pd_pair_name_a, _pd_pair_name_b)]
+for _pd_thread in _pd_pair_threads:
+    _pd_thread.start()
+for _pd_thread in _pd_pair_threads:
+    _pd_thread.join(6.0)
+_pd_pair_ok = (not _pd_pair_errors and len(_pd_held) == 2
+               and all(not _pd_thread.is_alive() for _pd_thread in _pd_pair_threads))
+check("device lock different keys held concurrently by two threads", _pd_pair_ok)
+
+# one key: the second thread times out (DeviceBusyError names the wait) ...
+_pd_excl_name = _pd_name_path_a
+_pd_excl_ready = _threading.Event()
+_pd_excl_release = _threading.Event()
+_pd_excl_seen = []
+
+
+def _pd_hold_exclusive():
+    try:
+        with n68.device_lock(timeout=3.0, name=_pd_excl_name):
+            _pd_excl_seen.append("held")
+            _pd_excl_ready.set()
+            _pd_excl_release.wait(6.0)
+    except Exception as exc:  # noqa: BLE001
+        _pd_excl_seen.append(repr(exc))
+
+
+_pd_excl_thread = _threading.Thread(target=_pd_hold_exclusive)
+_pd_excl_thread.start()
+_pd_busy = None
+try:
+    _pd_excl_ready.wait(3.0)
+    try:
+        with n68.device_lock(timeout=0.2, name=_pd_excl_name):
+            pass
+    except n68.DeviceBusyError as exc:
+        _pd_busy = exc
+    _pd_busy_ok = (_pd_excl_seen == ["held"]
+                   and isinstance(_pd_busy, n68.DeviceBusyError)
+                   and "0.2" in str(_pd_busy))
+    check("device lock same key blocks other thread until timeout", _pd_busy_ok)
+finally:
+    _pd_excl_release.set()
+    _pd_excl_thread.join(6.0)
+_pd_reacquired = False
+try:
+    with n68.device_lock(timeout=2.0, name=_pd_excl_name):
+        _pd_reacquired = True
+except Exception:  # noqa: BLE001
+    _pd_reacquired = False
+check("device lock same key free after owner releases", _pd_reacquired)
+
+# same-thread recursion is counted per key and fully unwinds on close
+_pd_depth_ok = False
+try:
+    with n68.device_lock(timeout=2.0, name=_pd_excl_name):
+        _pd_d1 = n68._device_lock_depth(_pd_excl_name)
+        with n68.device_lock(timeout=2.0, name=_pd_excl_name):
+            _pd_d2 = n68._device_lock_depth(_pd_excl_name)
+        _pd_d3 = n68._device_lock_depth(_pd_excl_name)
+    _pd_d4 = n68._device_lock_depth(_pd_excl_name)
+    _pd_depth_ok = (_pd_d1, _pd_d2, _pd_d3, _pd_d4) == (1, 2, 1, 0)
+except Exception:  # noqa: BLE001
+    _pd_depth_ok = False
+check("device lock same-thread reentrant depth", _pd_depth_ok)
+
+# the default (no device context) lock name is unchanged for compatibility
+_pd_default_before = n68.device_lock_name()
+_pd_default_ok = False
+try:
+    with n68.device_lock(timeout=1.0):
+        _pd_default_active = n68.device_lock_name()
+        _pd_default_ok = (
+            _pd_default_before == n68.DEVICE_LOCK_DEFAULT_NAME
+            and _pd_default_active in (
+                n68.DEVICE_LOCK_DEFAULT_NAME,
+                n68._device_lock_local_fallback(n68.DEVICE_LOCK_DEFAULT_NAME)))
+except Exception:  # noqa: BLE001
+    _pd_default_ok = False
+check("device lock default product lock name preserved", _pd_default_ok)
+
+# fake Hid/Nano68 lifecycle: HID handle is a real event handle, serial is faked
+_pd_orig_open_hid = n68._open_hid_handle
+_pd_orig_hid_serial = n68._hid_serial
+_pd_handle_serial = {}
+_pd_path_serial = {
+    r"\\?\hid#fake-a": "FAKE-SER-" + _pd_tag,
+    r"\\?\hid#fake-b": "FAKE-SER-" + _pd_tag,
+    r"\\?\hid#fake-c": "FAKE-OTHER-" + _pd_tag,
+}
+
+
+def _pd_fake_open_hid(path):
+    handle = n68._k32.CreateEventW(None, True, False, None)
+    _pd_handle_serial[handle] = _pd_path_serial.get(path, "")
+    return handle
+
+
+def _pd_fake_hid_serial(handle):
+    return _pd_handle_serial.get(handle, "")
+
+
+_pd_hid_a = _pd_hid_b = _pd_hid_c = _pd_kb = None
+try:
+    n68._open_hid_handle = _pd_fake_open_hid
+    n68._hid_serial = _pd_fake_hid_serial
+    _pd_hid_a = n68.Hid(r"\\?\hid#fake-a")
+    _pd_hid_b = n68.Hid(r"\\?\hid#fake-b")
+    _pd_hid_c = n68.Hid(r"\\?\hid#fake-c")
+    check("fake Hid same serial shares one device lock",
+          _pd_hid_a.lock_key == _pd_hid_b.lock_key
+          and _pd_hid_a.lock_name == _pd_hid_b.lock_name
+          and _pd_hid_a.serial == _pd_hid_b.serial == "FAKE-SER-" + _pd_tag
+          and n68._device_lock_depth(_pd_hid_a.lock_name) == 2)
+    check("fake Hid different serial uses a different lock",
+          _pd_hid_a.lock_key != _pd_hid_c.lock_key
+          and _pd_hid_a.lock_name != _pd_hid_c.lock_name
+          and n68._device_lock_depth(_pd_hid_c.lock_name) == 1)
+    _pd_hid_busy = []
+
+    def _pd_probe_hid_lock():
+        try:
+            n68._device_lock_acquire_for_key(_pd_hid_a.lock_key, timeout=0.2)
+        except Exception as exc:  # noqa: BLE001
+            _pd_hid_busy.append(exc)
+
+    _pd_probe_thread = _threading.Thread(target=_pd_probe_hid_lock)
+    _pd_probe_thread.start()
+    _pd_probe_thread.join(6.0)
+    _pd_probe_exc = _pd_hid_busy[0] if _pd_hid_busy else None
+    check("fake Hid lock blocks another thread and names the device",
+          isinstance(_pd_probe_exc, n68.DeviceBusyError)
+          and "serial" in str(_pd_probe_exc)
+          and "0.2" in str(_pd_probe_exc))
+    _pd_hid_a.close()
+    _pd_hid_b.close()
+    check("fake Hid close releases the device lock",
+          n68._device_lock_depth(_pd_hid_a.lock_name) == 0)
+    _pd_hid_a.close()          # idempotent close must not corrupt the ledger
+    # free the fake-c Hid lock first: the Nano68 below uses the same serial/key
+    # and its expected depth (1 from Hid + 1 from __enter__) must start clean.
+    _pd_hid_c.close()
+    _pd_hid_c = None
+    _pd_kb = n68.Nano68(path=r"\\?\hid#fake-c")
+    _pd_kb_depth_in = 0
+    with _pd_kb:
+        _pd_kb_depth_in = n68._device_lock_depth(_pd_kb.lock_name)
+        _pd_kb_same = _pd_kb.lock_name == _pd_kb.hid.lock_name
+    _pd_kb_depth_after = n68._device_lock_depth(_pd_kb.lock_name)
+    check("fake Nano68 reenters the Hid per-device lock",
+          _pd_kb_same and _pd_kb_depth_in == 2)
+    check("fake Nano68 exit releases both lock levels", _pd_kb_depth_after == 0)
+finally:
+    for _pd_session in (_pd_kb, _pd_hid_c, _pd_hid_b, _pd_hid_a):
+        if _pd_session is not None:
+            try:
+                _pd_session.close()
+            except Exception:  # noqa: BLE001
+                pass
+    n68._open_hid_handle = _pd_orig_open_hid
+    n68._hid_serial = _pd_orig_hid_serial
+
+# cross-process: another key stays usable while one key is held elsewhere
+_pd_cp_serial = "CROSS-SER-" + _pd_tag
+_pd_cp_key = n68._device_lock_key("cross-path", _pd_cp_serial)
+_pd_cp_name = n68._device_lock_name_for_key(_pd_cp_key)
+_pd_cp_other_name = n68._device_lock_name_for_key(
+    n68._device_lock_key("cross-path-other", _pd_cp_serial + "-OTHER"))
+_pd_child_code = ("import n68, time; "
+                  "name = n68._device_lock_name_for_key("
+                  "n68._device_lock_key(%r, %r)); "
+                  "ctx = n68.device_lock(timeout=3.0, name=name); "
+                  "ctx.__enter__(); print('ready', flush=True); "
+                  "time.sleep(1.2)" % ("cross-path", _pd_cp_serial))
+_pd_child = _subprocess.Popen(
+    [sys.executable, "-c", _pd_child_code], cwd=ROOT, env=os.environ.copy(),
+    stdout=_subprocess.PIPE, stderr=_subprocess.PIPE, text=True)
+try:
+    _pd_child_ready = _pd_child.stdout.readline().strip() == "ready"
+    _pd_cp_parallel = False
+    if _pd_child_ready:
+        try:
+            with n68.device_lock(timeout=1.5, name=_pd_cp_other_name):
+                _pd_cp_parallel = True
+        except Exception:  # noqa: BLE001
+            _pd_cp_parallel = False
+    _pd_cp_blocked = None
+    if _pd_child_ready:
+        try:
+            with n68.device_lock(timeout=0.2, name=_pd_cp_name):
+                pass
+        except n68.DeviceBusyError as exc:
+            _pd_cp_blocked = exc
+    check("device lock per-key allows another process to use another device",
+          _pd_child_ready and _pd_cp_parallel)
+    check("device lock same key still blocks across processes",
+          _pd_child_ready and isinstance(_pd_cp_blocked, n68.DeviceBusyError))
+finally:
+    try:
+        _pd_child.communicate(timeout=8)
+    except Exception:  # noqa: BLE001
+        _pd_child.kill()
+        _pd_child.communicate()
+_pd_cp_after = False
+try:
+    with n68.device_lock(timeout=2.0, name=_pd_cp_name):
+        _pd_cp_after = True
+except Exception:  # noqa: BLE001
+    _pd_cp_after = False
+check("device lock per-key lock free after process exit", _pd_cp_after)
+
 # ======================================================================
 # HAL / multi-device offline tests (fake adapters; no real device I/O)
 # ======================================================================

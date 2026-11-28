@@ -237,13 +237,21 @@ def _notify_io(active: bool) -> None:
 # A GUI calibration-monitor session opens Hid() directly (not Nano68), therefore
 # Hid() takes the same lock as Nano68 so that raw sessions are covered too.
 #
-# Multi-device limitation (accepted for this iteration): the mutex is
-# product-wide, not one-per-HID-path.  Two NANO68 keyboards therefore operate
-# one at a time instead of in parallel; per-path locks are a follow-up once
-# multi-device hardware is available for verification.
+# Multi-device: every keyboard gets its own named mutex.  The lock key is the
+# HID serial when the device reports one, otherwise a hash of its HID path, so
+# two keyboards can be driven in parallel while every session of the same
+# keyboard still serialises across processes/threads.  A re-enumerated USB path
+# with an unchanged serial maps back onto the same lock.
+#
+# N68_DEVICE_LOCK_NAME is a forced single-lock override (tests / compatibility):
+# when set, every device session uses that name instead of the per-device one.
+#
+# Only a hash of the key enters the kernel object name: raw HID paths are long,
+# privacy-sensitive and contain characters that are awkward in object names.
 DEVICE_LOCK_NAME_ENV = "N68_DEVICE_LOCK_NAME"
 DEVICE_LOCK_TIMEOUT_ENV = "N68_DEVICE_LOCK_TIMEOUT"
 DEVICE_LOCK_DEFAULT_NAME = "Global\\LibreLions-NANO68-DeviceLock-v1"
+DEVICE_LOCK_DEVICE_PREFIX = "Global\\LibreLions-NANO68-DeviceLock-v2-"
 DEVICE_LOCK_DEFAULT_TIMEOUT = 4.0      # seconds (3-5 s recommended)
 DEVICE_LOCK_MAX_TIMEOUT = 60.0
 
@@ -272,20 +280,94 @@ _k32.WaitForSingleObject.restype = wt.DWORD
 _k32.ReleaseMutex.argtypes = [ctypes.c_void_p]
 _k32.ReleaseMutex.restype = wt.BOOL
 
-_device_lock_guard = threading.RLock()   # protects the bookkeeping below only
-_device_lock_handle = None               # named-mutex handle (kept for the process)
-_device_lock_resolved = None             # actual name (may be the Local fallback)
-_device_lock_depth = 0                   # recursive acquisition count
-_device_lock_owner = None                # thread that most recently acquired
+_device_lock_guard = threading.RLock()   # protects the per-name ledger below
+_device_lock_entries = {}                # resolved mutex name -> _DeviceLockEntry
+_device_lock_names = {}                  # requested name -> resolved name (Local fallback)
+_device_lock_atexit = False              # atexit hook registered once
+
+
+class _DeviceLockEntry:
+    """One process-wide named mutex plus its per-thread recursion state."""
+
+    __slots__ = ("name", "handle", "depth", "owner")
+
+    def __init__(self, name, handle):
+        self.name = name
+        self.handle = handle
+        self.depth = 0
+        self.owner = None
+
+
+def _device_lock_override() -> str:
+    """Forced single-lock name from N68_DEVICE_LOCK_NAME ("" when unset)."""
+    return (os.environ.get(DEVICE_LOCK_NAME_ENV) or "").strip()
+
+
+def _device_lock_local_fallback(name: str) -> str:
+    """Local twin of a Global name ("" when *name* is not Global)."""
+    return "Local\\" + name[7:] if name[:7].lower() == "global\\" else ""
 
 
 def device_lock_name() -> str:
-    """Cross-process mutex name; N68_DEVICE_LOCK_NAME overrides the default."""
+    """Mutex name of the product-wide default lock (compatibility helper).
+
+    Device sessions use a per-device name instead unless N68_DEVICE_LOCK_NAME
+    forces one shared name; this helper only reports the default lock.
+    """
+    override = _device_lock_override()
+    if override:
+        return override
     with _device_lock_guard:
-        if _device_lock_resolved:
-            return _device_lock_resolved
-    override = (os.environ.get(DEVICE_LOCK_NAME_ENV) or "").strip()
-    return override or DEVICE_LOCK_DEFAULT_NAME
+        fallback = _device_lock_local_fallback(DEVICE_LOCK_DEFAULT_NAME)
+        for candidate in (DEVICE_LOCK_DEFAULT_NAME, fallback):
+            if candidate and candidate in _device_lock_entries:
+                return candidate
+    return DEVICE_LOCK_DEFAULT_NAME
+
+
+def _device_lock_default_name() -> str:
+    """Requested mutex name for device_lock() (env override respected)."""
+    return _device_lock_override() or DEVICE_LOCK_DEFAULT_NAME
+
+
+def _device_lock_key(path, serial=None) -> str:
+    """Lock key of one physical keyboard: HID serial first, path hash fallback.
+
+    The same serial on a re-enumerated/re-plugged path keeps the same key; a
+    device without a serial string is locked per HID interface path hash.
+    """
+    serial = str(serial or "").strip()
+    if serial:
+        return "serial:" + serial
+    digest = hashlib.sha1(
+        ("nano68-hid-path:" + str(path or "").strip().lower()).encode("utf-8")
+    ).hexdigest()[:16]
+    return "path:" + digest
+
+
+def _device_lock_label(key) -> str:
+    """Human-readable device token for timeout messages."""
+    key = str(key or "")
+    if key.startswith("serial:"):
+        return "serial %s" % key[len("serial:"):]
+    if key.startswith("path:"):
+        return "HID path #%s" % key[len("path:"):]
+    return key
+
+
+def _device_lock_name_for_key(key) -> str:
+    """Named-mutex name for a device lock key.
+
+    N68_DEVICE_LOCK_NAME forces every key onto that single name.  Otherwise a
+    hash of the key is used, so raw paths/serials never enter the object name
+    and every name stays inside the Windows 260-character object-name limit.
+    """
+    override = _device_lock_override()
+    if override:
+        return override
+    token = hashlib.sha1(
+        ("nano68-lock:" + str(key or "")).encode("utf-8")).hexdigest()[:20]
+    return DEVICE_LOCK_DEVICE_PREFIX + token
 
 
 def device_lock_timeout() -> float:
@@ -301,11 +383,12 @@ def device_lock_timeout() -> float:
     return DEVICE_LOCK_DEFAULT_TIMEOUT
 
 
-def _device_busy_message(timeout: float) -> str:
-    return ("设备正被另一个 LibreLions 进程占用（可能是另一个 GUI/CLI），"
+def _device_busy_message(timeout: float, device=None) -> str:
+    owner = ("设备（%s）" % device) if device else "设备"
+    return ("%s正被另一个 LibreLions 进程占用（可能是另一个 GUI/CLI），"
             "请关闭后重试；若确认没有本工具在运行，也可能是官方网页驱动/其它 "
             "HID 工具占用（官方网页驱动不经过本锁，无法自动检测）。"
-            "已等待 %.1f 秒仍未获取设备锁。" % timeout)
+            "已等待 %.1f 秒仍未获取设备锁。" % (owner, timeout))
 
 
 def _create_mutex(name: str):
@@ -331,132 +414,193 @@ def _create_mutex(name: str):
     return handle, ctypes.get_last_error()
 
 
-def _device_lock_close_handle() -> None:
-    global _device_lock_handle
-    handle = _device_lock_handle
-    _device_lock_handle = None
-    if handle:
-        try:
-            _k32.CloseHandle(handle)
-        except Exception:
-            pass
-
-
-def _device_lock_open():
-    """Return the process-wide mutex handle, creating it on first use."""
-    global _device_lock_handle, _device_lock_resolved
+def _device_lock_close_handles() -> None:
+    """atexit hook: close every named-mutex handle kept for this process."""
     with _device_lock_guard:
-        if _device_lock_handle:
-            return _device_lock_handle
-        name = device_lock_name()
+        entries = list(_device_lock_entries.values())
+        _device_lock_entries.clear()
+        _device_lock_names.clear()
+        for entry in entries:
+            entry.depth = 0
+            entry.owner = None
+    for entry in entries:
+        handle = entry.handle
+        entry.handle = None
+        if handle:
+            try:
+                _k32.CloseHandle(handle)
+            except Exception:
+                pass
+
+
+def _device_lock_open(name: str):
+    """Return the process-wide ledger entry for mutex *name* (create on first use).
+
+    One handle per named mutex is kept for the process lifetime; recursion
+    depth/owner live in the entry, so a re-entrant session of one keyboard and
+    parallel sessions of two different keyboards never share bookkeeping.
+    """
+    global _device_lock_atexit
+    with _device_lock_guard:
+        resolved = _device_lock_names.get(name)
+        if resolved:
+            entry = _device_lock_entries.get(resolved)
+            if entry is not None:
+                return entry
         handle, err = _create_mutex(name)
-        if not handle and name[:7].lower() == "global\\":
-            # Restricted Windows setups can refuse the global namespace; use
-            # the per-session namespace with the same suffix instead.
-            fallback = "Local\\" + name[7:]
-            handle, err = _create_mutex(fallback)
-            if handle:
-                name = fallback
+        resolved = name
+        if not handle:
+            fallback = _device_lock_local_fallback(name)
+            if fallback:
+                # Restricted Windows setups can refuse the global namespace;
+                # use the per-session namespace with the same suffix instead.
+                handle, err = _create_mutex(fallback)
+                if handle:
+                    resolved = fallback
         if not handle:
             raise RuntimeError(
                 "无法创建 NANO68 设备互斥锁 %r（WinError %d）；可用环境变量 %s 指定另一个锁名"
                 % (name, err, DEVICE_LOCK_NAME_ENV))
-        _device_lock_handle = handle
-        _device_lock_resolved = name
-        atexit.register(_device_lock_close_handle)
-        return handle
+        entry = _DeviceLockEntry(resolved, handle)
+        _device_lock_entries[resolved] = entry
+        _device_lock_names[name] = resolved
+        if resolved != name:
+            _device_lock_names.setdefault(resolved, resolved)
+        if not _device_lock_atexit:
+            _device_lock_atexit = True
+            atexit.register(_device_lock_close_handles)
+        return entry
 
 
-def _device_lock_acquire(timeout=None) -> float:
-    """Acquire the device mutex (recursive on the owning thread).
+def _device_lock_acquire(timeout=None, name=None, label=None) -> float:
+    """Acquire one device mutex (recursive on the owning thread).
 
-    Raises DeviceBusyError, a RuntimeError, when the lock cannot be taken.
+    *name* defaults to the product-wide lock.  Raises DeviceBusyError, a
+    RuntimeError, when the lock cannot be taken.
     """
-    global _device_lock_depth, _device_lock_owner
-    handle = _device_lock_open()
+    requested = name or _device_lock_default_name()
+    entry = _device_lock_open(requested)
     wait_s = device_lock_timeout() if timeout is None else float(timeout)
     wait_s = max(0.0, min(wait_s, DEVICE_LOCK_MAX_TIMEOUT))
     ctypes.set_last_error(0)
-    rc = _k32.WaitForSingleObject(handle, int(round(wait_s * 1000)))
+    rc = _k32.WaitForSingleObject(entry.handle, int(round(wait_s * 1000)))
     if rc not in (_WAIT_OBJECT_0, _WAIT_ABANDONED):
         if rc == _WAIT_TIMEOUT:
-            raise DeviceBusyError(_device_busy_message(wait_s))
+            raise DeviceBusyError(_device_busy_message(wait_s, label))
         raise RuntimeError(
-            "NANO68 设备互斥锁等待失败（WaitForSingleObject=%#x, WinError=%d）"
-            % (rc, ctypes.get_last_error()))
+            "NANO68 设备互斥锁等待失败（%s, WaitForSingleObject=%#x, WinError=%d）"
+            % (entry.name, rc, ctypes.get_last_error()))
     # WAIT_ABANDONED means a previous owner died without releasing: ownership is
     # transferred to us, so the session may proceed.
     with _device_lock_guard:
-        _device_lock_depth += 1
-        _device_lock_owner = threading.get_ident()
+        entry.depth += 1
+        entry.owner = threading.get_ident()
     return wait_s
 
 
-def _device_lock_release() -> bool:
-    """Release one recursion level of the device mutex (no-op if not held)."""
-    global _device_lock_depth, _device_lock_owner
+def _device_lock_release(name=None) -> bool:
+    """Release one recursion level of a device mutex (no-op if not held)."""
+    requested = name or _device_lock_default_name()
     with _device_lock_guard:
-        if _device_lock_depth <= 0:
+        resolved = _device_lock_names.get(requested, requested)
+        entry = _device_lock_entries.get(resolved)
+        if entry is None or entry.depth <= 0:
             return False
-        _device_lock_depth -= 1
-        if _device_lock_depth == 0:
-            _device_lock_owner = None
-    handle = _device_lock_handle
+        entry.depth -= 1
+        if entry.depth == 0:
+            entry.owner = None
+        handle = entry.handle
     if not handle:
         return False
     return bool(_k32.ReleaseMutex(handle))
 
 
+def _device_lock_depth(name=None) -> int:
+    """Current recursion depth of a lock (test/diagnostic helper)."""
+    requested = name or _device_lock_default_name()
+    with _device_lock_guard:
+        resolved = _device_lock_names.get(requested, requested)
+        entry = _device_lock_entries.get(resolved)
+        return entry.depth if entry is not None else 0
+
+
+def _device_lock_acquire_for_key(key, timeout=None) -> str:
+    """Acquire the per-device mutex derived from *key*; returns requested name."""
+    name = _device_lock_name_for_key(key)
+    _device_lock_acquire(timeout=timeout, name=name, label=_device_lock_label(key))
+    return name
+
+
 class _DeviceLockSession:
     """Re-entrant device-lock session; use :func:'device_lock' to create it."""
 
-    __slots__ = ("timeout", "_held")
+    __slots__ = ("timeout", "name", "_name", "_held")
 
-    def __init__(self, timeout=None):
+    def __init__(self, timeout=None, name=None):
         self.timeout = timeout
+        self.name = name
+        self._name = None
         self._held = False
 
     def __enter__(self):
-        _device_lock_acquire(self.timeout)
+        self._name = self.name or _device_lock_default_name()
+        _device_lock_acquire(self.timeout, name=self._name)
         self._held = True
         return self
 
     def __exit__(self, *exc):
         if self._held:
             self._held = False
-            _device_lock_release()
+            _device_lock_release(self._name)
         return False
 
 
-def device_lock(timeout=None):
+def device_lock(timeout=None, name=None):
     """Context manager: cross-process exclusive NANO68 device session.
 
     Re-entrant on the same thread (nested sessions are fine, the Windows mutex
     tracks recursion); a different thread/process waits up to *timeout* seconds
     (default 4 s, or N68_DEVICE_LOCK_TIMEOUT) and then raises DeviceBusyError.
+
+    Without *name* the product-wide default lock is used (historical behaviour
+    for callers without a device context).  Device sessions pass a per-device
+    name; *name* here is an explicit mutex name for tests/diagnostics.
     """
-    return _DeviceLockSession(timeout)
+    return _DeviceLockSession(timeout, name)
+
+
+def _open_hid_handle(path):
+    """Open one HID interface handle (separate seam so tests can fake it)."""
+    handle = _k32.CreateFileW(str(path), 0xC0000000, 3, None, 3,
+                              FILE_FLAG_OVERLAPPED, None)
+    if handle is None or handle == INVALID_HANDLE:
+        raise RuntimeError("CreateFileW failed, err=%d" % ctypes.get_last_error())
+    return handle
 
 
 class Hid:
     def __init__(self, path=None):
         self.path = path or find_device_path()
-        self.h = _k32.CreateFileW(self.path, 0xC0000000, 3, None, 3, FILE_FLAG_OVERLAPPED, None)
-        if self.h == INVALID_HANDLE or self.h is None:
-            raise RuntimeError("CreateFileW failed, err=%d" % ctypes.get_last_error())
+        self.h = None
         self._evr = _k32.CreateEventW(None, True, False, None)
         self._evw = _k32.CreateEventW(None, True, False, None)
         self._lock_held = False
+        self.serial = ""
+        self.lock_key = ""
+        self.lock_name = ""
         # A raw Hid handle is a device session as well (the GUI calibration
-        # monitor uses Hid directly), so it takes the same cross-process mutex
-        # as Nano68.  On failure close what was opened and propagate the error.
+        # monitor uses Hid directly), so it takes the same per-device mutex as
+        # Nano68.  The serial is read with HidD before the mutex is taken: it is
+        # zero-protocol and must not itself require the lock.
         try:
-            _device_lock_acquire()
+            self.h = _open_hid_handle(self.path)
+            self.serial = _hid_serial(self.h)
+            self.lock_key = _device_lock_key(self.path, self.serial)
+            self.lock_name = _device_lock_acquire_for_key(self.lock_key)
+            self._lock_held = True
         except Exception:
-            self.close()
+            self.close()        # closes handle/events and any held lock
             raise
-        self._lock_held = True
-        self.serial = _hid_serial(self.h)
 
     def close(self):
         try:
@@ -470,7 +614,7 @@ class Hid:
         finally:
             if self._lock_held:
                 self._lock_held = False
-                _device_lock_release()
+                _device_lock_release(self.lock_name)
 
     def write(self, data: bytes):
         buf = ctypes.create_string_buffer(data, len(data))
@@ -592,6 +736,16 @@ class Nano68:
         self._lock_held = False
         self.device_serial = getattr(self.hid, "serial", "")
         self.device_uid = _device_uid(self.hid.path, self.device_serial)
+        self.lock_name = self._lock_name_from_hid()
+
+    def _lock_name_from_hid(self) -> str:
+        """Mutex name of the Hid session (per-device unless env override)."""
+        name = getattr(self.hid, "lock_name", "")
+        if name:
+            return name
+        key = getattr(self.hid, "lock_key", "") or _device_lock_key(
+            getattr(self.hid, "path", ""), getattr(self.hid, "serial", ""))
+        return _device_lock_name_for_key(key)
 
     def close(self):
         try:
@@ -599,17 +753,20 @@ class Nano68:
         finally:
             if self._lock_held:
                 self._lock_held = False
-                _device_lock_release()
+                _device_lock_release(self.lock_name)
 
     def __enter__(self):
         if self._lock_held:
             return self
+        name = self.lock_name or self._lock_name_from_hid()
+        label = _device_lock_label(getattr(self.hid, "lock_key", ""))
         try:
-            # Hid() already holds the device mutex for this session; this is the
-            # re-entrant acquisition that makes Nano68 a first-class lock owner.
-            # Same-thread re-entry is immediate: Windows mutex recursion counts
-            # the extra level and ReleaseMutex unwinds it in close().
-            _device_lock_acquire()
+            # Hid() already holds this device's mutex; re-enter the exact same
+            # per-device lock (never the global default), so Nano68 is a
+            # first-class lock owner and close() unwinds both levels.  Same-thread
+            # re-entry is immediate: Windows mutex recursion counts the extra
+            # level and ReleaseMutex unwinds it in close().
+            _device_lock_acquire(name=name, label=label or None)
         except Exception:
             try:
                 self.hid.close()        # releases the Hid-level lock as well

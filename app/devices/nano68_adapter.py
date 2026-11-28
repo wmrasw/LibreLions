@@ -7,11 +7,13 @@ presence/device-list polling stays cheap and never touches the device mutex.
 ``open()`` yields a normal :class:`n68.Nano68` session bound to the given
 HID path; leaving the context closes the handle and releases the lock.
 
-Known limitation (accepted in this iteration): the cross-process device lock
-in ``n68.py`` is a single product-wide named mutex
-("LibreLions-NANO68-DeviceLock-v1"), not one lock per HID path.  Two NANO68
-keyboards therefore serialize behind the same mutex; per-path locks are the
-follow-up step once multi-device hardware is available for verification.
+Cross-process locking is per physical device: ``n68`` derives a named mutex
+from the HID serial (stable across USB re-enumeration), falling back to a hash
+of the HID path when the device has no serial.  Two different keyboards can
+therefore be opened by different processes/threads in parallel; two sessions
+on the same keyboard still serialise.  ``N68_DEVICE_LOCK_NAME`` can force a
+single shared lock for tests/diagnostics.  The GUI backend itself remains a
+single-active-device facade for now.
 """
 from __future__ import annotations
 

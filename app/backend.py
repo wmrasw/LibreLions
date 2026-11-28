@@ -519,9 +519,10 @@ def _open_hal_session(path=""):
     :class:`n68.Nano68` directly.  An empty path keeps the historical
     first-device fallback (NANO68-only, used by CLI/startup compatibility).
 
-    Multi-device limitation (accepted for this iteration): ``n68`` still
-    serialises every model behind one product-wide cross-process mutex, so two
-    keyboards are operated one at a time rather than in parallel.
+    Cross-process locking is per physical device: n68 derives the named mutex
+    from the HID serial (path hash when no serial), so different keyboards can
+    be opened concurrently while two sessions on the same keyboard still
+    serialise. The GUI itself remains a single-active-device facade.
     """
     target = str(path or "")
     if not target:
@@ -1425,8 +1426,10 @@ class Backend(QObject):
         (``adapter.open(path)``); an empty path keeps the legacy first-device
         fallback while discovery is still unresolved (CLI compatibility).
 
-        Sessions of all models still serialise on n68's single product-wide
-        cross-process mutex (accepted multi-device limitation).
+        Cross-process locking is per physical device (serial-first, path-hash
+        fallback), so another keyboard does not block this one; two sessions
+        on the same physical device still serialise. The GUI remains a
+        single-active-device facade.
         """
         target = self._device_path if path is None else str(path or "")
         with _open_hal_session(target) as session:
@@ -1436,9 +1439,9 @@ class Backend(QObject):
         """Raw HID handle (calibration live monitor) bound to the active device.
 
         Deliberately NANO68-only: calibration's 0xA0 debug report is a NANO68
-        feature and is not part of the HAL adapter boundary yet.  Multi-device
-        calibration therefore serialises with other models on the product-wide
-        device lock instead of using a model-specific raw-session facade.
+        feature and is not part of the HAL adapter boundary yet.  It takes the
+        same per-device lock as a normal session on that physical keyboard, so
+        it serialises only with sessions on the same device.
         """
         target = self._device_path if path is None else str(path or "")
         return n68.Hid(path=target) if target else n68.Hid()
