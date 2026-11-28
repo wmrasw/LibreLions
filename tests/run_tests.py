@@ -2497,6 +2497,9 @@ check("NANO68 family whitelists base/Pro/Plus",
       n68.is_family_pid("vid_373b&pid_1064&mi_01")
       and n68.is_family_pid("vid_373b&pid_106b&mi_01")
       and n68.is_family_pid("vid_373b&pid_1101&mi_01")
+      and _fam_base["default_name"] == "MADLIONS Nano 68"
+      and _fam_pro["default_name"] == "MADLIONS Nano 68 Pro"
+      and _fam_plus["default_name"] == "MADLIONS Nano 68 Plus"
       and not _fam_base["experimental"]
       and _fam_pro["experimental"] and _fam_pro["experimental_key"] == "NANO68 Pro"
       and _fam_plus["experimental"] and _fam_plus["experimental_key"] == "NANO68 Plus")
@@ -3023,8 +3026,10 @@ else:
             check("experimental card metadata for Pro/Plus only",
                   _pro_card.get("experimental") is True
                   and _pro_card.get("experimentalKey") == "NANO68 Pro"
+                  and _pro_card.get("name") == "MADLIONS Nano 68 Pro"
                   and _plus_card.get("experimental") is True
                   and _plus_card.get("experimentalKey") == "NANO68 Plus"
+                  and _plus_card.get("name") == "MADLIONS Nano 68 Plus"
                   and _ultra_card.get("experimental") is False)
             check("experimental acknowledgement defaults off",
                   _hal_backend.experimentalAcknowledged("NANO68 Pro") is False)

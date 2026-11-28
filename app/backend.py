@@ -91,6 +91,11 @@ DEFAULT_DEVICE_NAME = "MADLIONS Nano 68"
 DEFAULT_DEVICE_MODEL = "NANO68"
 
 
+def _default_device_name(path: str = "") -> str:
+    """Model-aware default display name (Pro/Plus differ from base NANO68)."""
+    return str(n68.family_info(path).get("default_name") or DEFAULT_DEVICE_NAME)
+
+
 def _effective_device_uid(path: str, serial: str = "", ambiguous: bool = False) -> str:
     """Local identity of one physical keyboard (profiles / custom name / cards).
 
@@ -995,7 +1000,7 @@ class Backend(QObject):
         if uid:
             name = str(self._device_names.get(uid) or "")
         if not name:
-            name = DEFAULT_DEVICE_NAME
+            name = _default_device_name(path)
         return {
             "id": path,
             "uid": uid,
@@ -1137,10 +1142,11 @@ class Backend(QObject):
         self._device_lost_notified = False
         self._notify_capabilities()
         changed_id = bool(self._device_uid)
-        changed_name = self._device_name != DEFAULT_DEVICE_NAME
+        new_default_name = _default_device_name(target)
+        changed_name = self._device_name != new_default_name
         self._device_uid = ""
         self._device_serial = ""
-        self._device_name = DEFAULT_DEVICE_NAME
+        self._device_name = new_default_name
         self._rebuild_cards()
         if changed_id:
             self.deviceIdChanged.emit()
@@ -1404,7 +1410,8 @@ class Backend(QObject):
         self._cal_key_state = dict(snapshot.get("cal_key_state") or {})
         self._device_uid = str(snapshot.get("uid") or "")
         self._device_serial = str(snapshot.get("serial") or "")
-        self._device_name = str(snapshot.get("name") or DEFAULT_DEVICE_NAME)
+        self._device_name = (str(snapshot.get("name") or "")
+                             or _default_device_name(self._device_path))
         self._missing_polls = 0
         self._device_lost_notified = False
         if self._device_uid != old_uid:
@@ -1664,7 +1671,7 @@ class Backend(QObject):
         changed_id = uid != self._device_uid
         self._device_uid = uid
         self._device_serial = serial or ""
-        name = self._device_names.get(uid, DEFAULT_DEVICE_NAME)
+        name = self._device_names.get(uid) or _default_device_name(self._device_path)
         changed_name = name != self._device_name
         self._device_name = name
         if changed_id:
@@ -1767,11 +1774,12 @@ class Backend(QObject):
             _save_device_names(self._device_names)
         except OSError as exc:
             return {"ok": False, "message": T("保存名称失败：%s") % exc}
-        self._device_name = DEFAULT_DEVICE_NAME
+        default_name = _default_device_name(self._device_path)
+        self._device_name = default_name
         self.deviceNameChanged.emit()
         self._rebuild_cards()
         self._say(T("设备名称已恢复默认"))
-        return {"ok": True, "name": DEFAULT_DEVICE_NAME}
+        return {"ok": True, "name": default_name}
 
     @staticmethod
     def _busy_label_for(action: str) -> str:
