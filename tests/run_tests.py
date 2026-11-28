@@ -2881,6 +2881,15 @@ except ModuleNotFoundError:
     print("SKIP  HAL backend tests (PySide6 not installed)")
 else:
     _qt_app = QCoreApplication.instance() or QCoreApplication([])
+    check("busy label classifies selectDevice as device read",
+          _backend_mod.Backend._busy_label_for("selectDevice")
+          == _backend_mod.T("正在读取设备配置…"))
+    check("busy label classifies feature writes as modifications",
+          _backend_mod.Backend._busy_label_for("applyLight")
+          == _backend_mod.T("正在应用修改…"))
+    check("busy label classifies backup separately",
+          _backend_mod.Backend._busy_label_for("backup")
+          == _backend_mod.T("正在备份配置…"))
     _orig_nano68_cls = _backend_mod.n68.Nano68
     _orig_hid_cls = _backend_mod.n68.Hid
     _orig_localappdata = os.environ.get("LOCALAPPDATA")

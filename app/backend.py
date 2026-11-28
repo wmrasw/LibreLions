@@ -1722,27 +1722,54 @@ class Backend(QObject):
         self._say(T("设备名称已恢复默认"))
         return {"ok": True, "name": DEFAULT_DEVICE_NAME}
 
+    @staticmethod
+    def _busy_label_for(action: str) -> str:
+        """Human label for the public operation that opened the busy mask.
+
+        Kept as a separate pure helper so the stack walker (and its framing
+        bug around _apply_io) can be regression-tested without a device.
+        """
+        action = str(action or '').lstrip('_')
+        if action in ('backup',):
+            return T('正在备份配置…')
+        if action in ('restore',):
+            return T('正在还原配置…')
+        if action in ('refresh', 'selectDevice') or action.startswith('read'):
+            return T('正在读取设备配置…')
+        if action.startswith('cal') or 'Monitor' in action:
+            return T('正在校准 / 实时上报…')
+        if action.startswith(('set', 'apply', 'bind', 'reset', 'fill', 'write', 'clear')):
+            return T('正在应用修改…')
+        return T('正在与设备通信…')
+
     def _action_label(self) -> str:
         frame = inspect.currentframe()
-        skip = {"_on_io", "_action_label"}
+        # _apply_io is the busy-mask plumbing frame, not the user operation.
+        # Without skipping it every stack walker matched apply_io and said
+        # 正在应用修改… even for a pure device read.
+        skip = {'_on_io', '_action_label', '_apply_io'}
         while frame is not None:
             if os.path.abspath(frame.f_code.co_filename) == os.path.abspath(__file__):
                 name = frame.f_code.co_name
                 if name not in skip:
-                    action = name.lstrip("_")
-                    if action in ("backup",):
-                        return T("正在备份配置…")
-                    if action in ("restore",):
-                        return T("正在还原配置…")
-                    if action == "refresh" or action.startswith("read"):
-                        return T("正在读取设备配置…")
-                    if action.startswith("cal") or "Monitor" in action:
-                        return T("正在校准 / 实时上报…")
-                    if action.startswith(("set", "apply", "bind", "reset", "fill", "write", "clear")):
-                        return T("正在应用修改…")
-                    break
+                    return self._busy_label_for(name)
             frame = frame.f_back
-        return T("正在与设备通信…")
+        return T('正在与设备通信…')
+
+    def _read_state_quietly(self, path=None) -> dict:
+        """Read a state snapshot without the full-screen busy mask.
+
+        Used by selectDevice: the clicked card already shows its own
+        switching spinner, so a full-screen mask only flashes for a read
+        that writes nothing.  The read itself is still required to verify
+        the device and populate the config page.
+        """
+        previous = self._quiet_io
+        self._quiet_io = True
+        try:
+            return self._read_state(path)
+        finally:
+            self._quiet_io = previous
 
     def _quick_read(self) -> bool:
         """Targeted key reads should not flash the full-screen busy mask."""
@@ -2580,7 +2607,7 @@ class Backend(QObject):
             previous = self._snapshot_active_binding()
             try:
                 self._refresh_active_path()
-                self._info = self._read_state()
+                self._info = self._read_state_quietly()
                 self._mark_device_seen()
                 self.updated.emit()
                 self.profilesChanged.emit()
@@ -2601,7 +2628,7 @@ class Backend(QObject):
         previous = self._snapshot_active_binding()
         self._set_active_path(target)
         try:
-            self._info = self._read_state()
+            self._info = self._read_state_quietly()
             self._mark_device_seen()
         except Exception as exc:  # noqa: BLE001
             logger.warning("切换设备失败（{}）：{}", target, exc)
