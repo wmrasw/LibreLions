@@ -1,10 +1,10 @@
-# 美加狮 MADLIONS NANO68 — 离线驱动调研报告
+# 美加狮 MADLIONS NANO68 — 离线驱动逆向报告（历史记录）
 
-> 初版：2026-11-22 · 修订：2026-11-24（对应驱动 v0.25 / GUI v0.2，项目 LibreLions）
-> 对象：接在本机上的实体键盘（USB 373B:1064）
-> 方法：官方 WebHID 驱动 bundle 反混淆（archive/webdriver/webdriver/）+ 实机读写抓包 + 官方界面逐项对照。后续写入测试均先整盘备份、结束后回滚并校验；校准流程已在 v0.18 后真机验证（校准数据固件不可读），恢复出厂与固件刷写始终未触碰。
-> 后续更新（2026-11-23/24）：1K/High 实测、DKS 自定义掩码、多配置档、SOCD 模式、校准、PySide6 GUI 等结论已在 README 版本记录中补充；本报告主体保留逆向过程与早期结论，文末附后续更新摘要。
-> 勘误说明：早期版本中的地址端序结论、校验和范围、宏对齐规则均已被推翻，正文为最终结论；第 4.5 节保留历史勘误记录。
+> **历史逆向记录**：初版 2026-11-22；最后修订 2026-11-29（对应当前项目 LibreLions v1.115.0，HEAD 79113ac）。本文保留逆向过程、协议与历史结论；**当前实现状态、页面/命令入口与版本事实以 PROJECT.md、README.md 为准**，本报告不再维护逐版本更新摘要。
+> 对象：接在本机上的实体键盘（USB 373B:1064，固件 1.10，build "Apr  7 2025,18:22:58"）
+> 方法：官方 WebHID 驱动 bundle 反混淆（archive/webdriver/webdriver/）+ 实机读写抓包 + 官方界面逐项对照。后续写入测试均先整盘备份、结束后回滚并校验；校准流程曾在真机验证（校准数据固件不可读）。
+> **设备安全**：2026-11-27 经用户授权执行过一次恢复出厂，当前设备为出厂默认；校准状态未验证；完整备份/基线见 HANDOFF §3，**未经用户同意不要 restore 旧备份**。
+> 勘误说明：早期版本中的地址端序结论、校验和范围、宏对齐规则均已被推翻，正文为最终修正结论；第 4.5 节保留历史勘误记录。
 
 ## 1. 设备识别（实测）
 
@@ -40,7 +40,8 @@ HID 集合（实测枚举）：
 - 反混淆 bundle 后确认，官方设备注册表确有：
   {vendorId:0x373b, productId:0x1064, usage:0x0, usagePage:0x1, custom:{name:"Nano 68", firmwareMark:"Nano68"}}
 - 配置类为 _Nano68Profile extends Digital，存档名 arbiter-nano68-profile；属于新的 "Arbiter" 控制器代系，与旧款 MAD60/MAD68 的 "DuckBread" 代系并列。
-- 同系列还有 Nano 68 Ultra / Pro / Plus 等 SKU（PID 0x106B / 0x1100 / 0x110C / 0x10FF 等），协议同族。
+- 同系列还有 Nano 68 Ultra / Pro / Plus 等 SKU（bundle 中见 0x106B / 0x1100 / 0x110C / 0x10FF 等），协议同族。
+- 当前白名单：base 0x1064 为已验证量产型号；Pro（0x106B/0x106D/0x10FF/0x1100/0x110C/0x113A/0x1143）与 Plus（0x1101）仅为**实验性白名单**，无真机验证、写入前必须备份；Ultra / LL 不在白名单（详见 README / PROJECT）。
 - bundle 中每个配置块都有明确的按档偏移常量（见第 8.1 节），官方网页端侧边栏的"配置文件"是 Web 侧管理后把整份配置写入设备。
 
 ## 3. 现有开源项目对比
@@ -130,9 +131,9 @@ sum(payload[4:64]) & 0xFF = 0x84，等于 [3]；若按早期错误范围 [3:63] 
 | GetDskInfo / SetDskInfo | 0xA2 / 0xA3 | 动态键程（DKS） |
 | GetMtKeyInfo / SetMtKeyInfo | 0xA4 / 0xA5 | Mod-Tap（MT） |
 | GetTglKeyInfo / SetTglKeyInfo | 0xA6 / 0xA7 | Toggle（TGL） |
-| StartCalibration / EndCalibration | 0xA8 / 0xA9 | 校准开始/结束（驱动 cal start/finish 已实现并真机验证） |
+| StartCalibration / EndCalibration | 0xA8 / 0xA9 | 校准开始/结束（流程曾真机验证；校准数据固件不可读） |
 | GetCalibration | 0xAA | 读校准状态（固件未实现，返回未知） |
-| FactoryDataReset | 0xEE | 恢复出厂（本驱动不调用） |
+| FactoryDataReset | 0xEE | 恢复出厂（危险命令；当前工具提供显式入口） |
 | GetAppDefine / SetAppDefine | 0xF1 / 0xF2 | 应用层配置块 |
 
 ### 4.4 实测帧样本
@@ -168,14 +169,12 @@ GetKeyTriggerTravel（addr=0、len=8，键 0）：
 1. 地址端序：官方代码对偏移 5 调用 setUint16(addr, true)，bundle 中 true 即 little-endian；实机按 addr=0x0400 写入后请求帧为 55 a0 00 0c 08 00 04 00，[5]=0x00、[6]=0x04。早期按高字节在前写入导致读地址整体错乱，是当时大部分异常现象的来源。
 2. 校验和范围：正确范围是 [4:64]（含长度、地址和 payload，共 60 字节），不是 [3:63]。真实 GetInfo 应答 [3]=0x84，按 [4:64] 计算正好 0x84。
 
-## 5. 可行性结论（已兑现）
+## 5. 可行性结论（历史判断）
 
-协议已完全打通：读方向、写方向、块寻址、字段编码均已验证；"自己做一个离线驱动"已经从可行性判断变成了实现结果：
+协议已完全打通：读方向、写方向、块寻址、字段编码均已验证；"自己做一个离线驱动"这一可行性判断后来已成为实现结果。
 
-- n68.py：30+ CLI 子命令，覆盖读、写、备份还原、改键、高级键、宏、灯效、性能、轴体、校准。
-- app/（PySide6 + QML，LibreLions）：图形界面，覆盖设备/灯效/键灯/按键键盘图/性能/高级键/宏/校准/备份。
-- 安全机制：所有写命令默认 dry-run；写入后回读校验；restore-all 有确认、自动 pre-restore 备份和逐块校验。
-- 未涉及：恢复出厂（0xEE）、固件刷写（bootloader PID 0x202B）；校准已实现（0xA8/0xA9）。
+- 当前实现由 `n68.py`（CLI/协议核心）与 `app/`（PySide6 + QML 图形界面）组成；功能范围、页面与命令以 README.md / PROJECT.md 为准。
+- 安全设计沿用：写命令默认 dry-run、写后回读校验、restore-all 自动 pre-restore 备份与逐块校验；恢复出厂有显式入口（执行前备份，危险且不可撤销）；固件刷写（bootloader PID 0x202B）不提供。
 
 ## 6. 备选方案
 
@@ -184,15 +183,13 @@ GetKeyTriggerTravel（addr=0、len=8，键 0）：
 - C. 分叉现有项目：把 Arbiter 传输层塞进 OpenMAD / FCC，界面现成但集成量大于 A。
 - D. 只交协议文档，不做工具。
 
-## 7. 本次产生的文件
+## 7. 逆向阶段产生的分析材料
 
-- archive/webdriver/webdriver/index.js、archive/webdriver/webdriver/chunks/*.js：官方 WebHID bundle 原始文件（分析用）。
-- archive/webdriver/webdriver/deobf.js、archive/webdriver/webdriver/strtable.json、archive/webdriver/webdriver/decoder_src.js：反混淆与字符串表。
-- n68.py：CLI 驱动（Windows 原生 HID，纯标准库）。
-- app/：PySide6 + QML 图形界面（backend.py + qml/），旧 tkinter 版已归档。
-- probe*.py、sniff*.py、an*.py、test_*.py、restore_*.py：逆向阶段的一次性探测/抓包/验证脚本。
-- backups/ 下的 FULL-BACKUP*.json、FINAL*.json、baseline*.json：各阶段设备状态备份（驱动本身不需要这些文件，仅作还原与对照）。
-- README.md、REPORT.md：本项目的使用文档与逆向记录。
+- `archive/webdriver/webdriver/`：官方 WebHID bundle 原始文件、反混淆脚本与字符串表。
+- `archive/tools/`：逆向阶段的探针、抓包/解码与验证脚本（一次性工具，不参与当前运行）。
+- `archive/legacy/`：旧 tkinter GUI 与历史截图。
+- `backups/`、`captures/`：各阶段设备状态备份与抓包（本地材料，不入库）。
+- 当前代码入口是 `n68.py` 与 `app/`；使用文档见 README，架构/现状见 PROJECT。
 
 ## 8. 数据块、每键条目与多配置档
 
@@ -339,7 +336,7 @@ travel 块 0x400 字节 = 128 × 8 字节，小端：
 
 - bind-dks 新建槽位时使用上述官方标准掩码和默认深度，生成的 DKS 与官方手动拖好红条后等效。
 - 修改已有 DKS 槽位时，驱动保留原槽位的掩码和其余字节，只替换深度和 4 个动作；因此不会破坏 App 里设置过的自定义红条。
-- --depths 可自定义 4 个深度（单位 mm，严格校验 0-25.5mm，超范围报错）；--masks 可自定义 4 个 10 位区间掩码（v0.20 增加）。
+- --depths 可自定义 4 个深度（单位 mm，严格校验 0-25.5mm，超范围报错）；--masks 可自定义 4 个 10 位区间掩码。
 - 官方 App 页面显示高级键上限 32（已用/上限如 4/32）。
 
 ## 11. 轴体（开关型号）
@@ -468,47 +465,26 @@ keymap 条目（3 字节）与数据块：
 - unbind 会释放该键占用的 DKS/MT/TGL 槽位，并清理搭档键的交叉状态与 SOCD 优先级。
 - 每个类型最多 32 个槽位；官方 App 页面也显示高级键上限 32。
 
-## 16. 驱动实现状态与安全设计
+## 16. 实现状态与安全边界（摘要）
 
-### 16.1 命令状态
+### 16.1 实现状态入口
 
-| 命令 | 状态 |
-|---|---|
-| info | 实测 |
-| dump | 实测（func/app/travel/keymap×4/dsk/mt/tgl/light/macro） |
-| keys | 实测，与官方界面逐项一致 |
-| set / restore | 实测，写入后读回校验 |
-| restore-all | 实测，含 pre-restore 自动备份、确认、逐块校验、func 最后写 |
-| perkey | 实测（自定义灯效模式） |
-| flags | 实测（断触优化、全彩） |
-| set-shaft | 实测（轴体类型切换） |
-| light | 实测（模式/亮度/速度/颜色/箱灯） |
-| perf | 8K/4K/2K/1K 全部已实测（v0.17） |
-| map / remap / unbind | 实测 |
-| bind-fn / bind-media / bind-mouse | 已实现，写入后读回 |
-| bind-mt / bind-tgl / bind-socd / bind-rs / bind-oks | 已实现，写入后读回 |
-| bind-dks | 已实现，标准掩码/默认深度 + --masks 自定义 10 位掩码，写入后回读校验 |
-| macro / bind-macro | 实测，写入后读回 |
-| adv | 实测（读 DKS/MT/TGL 并解码） |
+本报告不再维护命令/页面逐项状态表（旧表已过时）。当前 CLI 子命令、GUI 页面、CanonicalState/QML 架构与测试事实以 **README.md / PROJECT.md** 为准：GUI 为 PySide6 + QML（24 个 QML 文件；10 个配置页面 + Main + DeviceLanding canonical-only）；离线测试 435 项、i18n 17 项、visual 44 图 / 14 组亮暗对均通过（自定义 check，非 pytest）。
 
-### 16.2 安全设计
+### 16.2 安全设计（当前仍有效）
 
-- 所有写命令默认 dry-run，只有 --apply 才写设备；restore 和 restore-all 同样如此。
-- 所有写命令在写入后自动读回校验并打印 RESULT。
-- restore 只写 travel 块，且要求备份中的 travel 块正好 0x400 字节。
-- restore-all：交互输入 yes（--yes 跳过）；写入前自动把当前状态保存为 pre-restore-<时间戳>.json；写入后重连并逐块回读；func 最后写，因为改轮询率会触发 USB 重枚举。
-- dump 是只读操作，不写设备；GUI 的完整还原会做确认、自动生成 pre-restore 快照并逐块校验。
-- HID 读是独占的，驱动要求同一时间只运行一个进程；官方网页驱动与其它 HID 工具必须先关闭。
+- 所有写命令默认 dry-run，只有 --apply 才写设备；restore / restore-all / factory-reset 同样如此。
+- 所有写命令写入后自动读回校验并打印 RESULT；高级键绑定失败自动回滚。
+- restore 只写 travel 块，要求备份中的 travel 块正好 0x400 字节。
+- restore-all：交互输入 yes（--yes 跳过）；写入前自动把当前状态保存为 pre-restore-<时间戳>.json；写入后重连并逐块回读；func 最后写（改轮询率会触发 USB 重枚举）。
+- dump 是只读操作；backup/restore 在 GUI 暂无入口，仍为同步 CLI/测试路径。
+- 恢复出厂：CLI/GUI 均有显式入口（默认 dry-run / 两步确认），执行前自动完整备份；会清空全部配置并可能清除校准数据，不可撤销。
+- 固件刷写（bootloader PID 0x202B）不提供，也不进入 bootloader。
+- HID 读是独占的：同一时间只允许一个持有该键盘的进程；官方网页驱动/其它 HID 工具不经过 LibreLions 的按设备锁，无法自动检测。
 
-### 16.3 GUI
+### 16.3 当前设备状态（安全）
 
-app/ 为 PySide6 + QML 图形界面（LibreLions，依赖见 requirements.txt），页面：
-
-- 设备：固件/轮询率/防抖/当前灯效，刷新与快捷跳转。
-- 灯效：主灯模式、亮度、速度、全彩、自定义颜色、箱灯；读取/应用并做全字段校验。
-- 按键：68 键键盘图（4 层切换、点击选键）、改键（普通键/媒体/鼠标/FN）、恢复出厂、行程/RT/死区编辑。
-- 性能 / 校准 / 备份：轮询率与防抖、校准开始/结束、整份备份还原（还原前自动 pre-restore 快照）。
-- 高级键、宏：已实现图形化编辑（CLI 亦完整支持）；校准页按官方流程支持实时行程显示。
+2026-11-27 经用户授权执行过一次恢复出厂，设备为出厂默认；校准状态未验证（校准数据固件不可读/不可备份）。完整备份与基线见 HANDOFF §3；**未经用户同意不要 restore 旧备份**。GUI 页面清单与实现细节见 PROJECT/README，本报告不再复述。
 
 ## 17. 已验证事实与未解项
 
@@ -522,7 +498,7 @@ app/ 为 PySide6 + QML 图形界面（LibreLions，依赖见 requirements.txt）
 - DKS 使用官方标准掩码 + 默认深度时，实测行为与官方手动配置一致：按下动作1、到底动作2、抬起动作3、完全松开动作4。
 - 宏写入后读回与官方步骤语义一致。
 - 8K / 4K / 2K / 1K 轮询率已实测；Low / Middle / High 防抖均已实测。
-- 校准（0xA8/0xA9）已在 v0.18 后真机验证；全程未触碰 bootloader（PID 0x202B）、固件刷写、恢复出厂（0xEE）。
+- 校准（0xA8/0xA9）在复位前真机验证通过；固件刷写（bootloader PID 0x202B）全程未触碰。2026-11-27 经用户授权执行过一次恢复出厂（0xEE），当前设备为出厂默认、校准状态未验证；完整备份/基线见 HANDOFF §3，未经用户同意不要 restore。
 
 ### 17.2 未解 / 不确定
 
@@ -531,7 +507,7 @@ app/ 为 PySide6 + QML 图形界面（LibreLions，依赖见 requirements.txt）
 - 校准数据格式：固件不实现 GetCalibration（0xAA 返回未知），无法导出/备份。
 - func[4] 高 4 位 tickRate 的物理含义尚未完全确认。
 
-以下早期未解项已在 v0.17–v0.20 收尾：1K/High 已实测；DKS 自定义红条掩码已解出并支持 --masks；direction / monochromaticIndex 在本机型无效果；设备侧多配置档已确认不支持；SOCD 四种模式已解出并真机验证。
+以下早期未解项已收尾：1K/High 已实测；DKS 自定义红条掩码已解出并支持 --masks；direction / monochromaticIndex 在本机型无效果；设备侧多配置档已确认不支持；SOCD 四种模式已解出并真机验证。
 
 ## 18. 校准（轴体校准）逆向记录
 
@@ -565,7 +541,7 @@ app/ 为 PySide6 + QML 图形界面（LibreLions，依赖见 requirements.txt）
 - 实测：任意 addr/len 请求返回 ASCII `"unknw"`（len=4 直接不应答）→ 固件 1.10 不支持读取校准数据。
 - 结论：**校准数据不可导出/备份**；写入只能由设备在 `0xA9` 时内部完成，协议层无写校准命令。
 
-### 18.5 真机校准过程（本机实测）
+### 18.5 真机校准过程（复位前本机实测）
 
 1. `cal start --apply`：存 `pre-cal-*.json` → debugMode=1、亮度0 → 0xA8
 2. 逐键按到底并保持约1秒，重复2~3轮；LED 反馈：红=未到位、黄=到位一次、熄灭=完成；期间输入屏蔽
@@ -578,14 +554,6 @@ app/ 为 PySide6 + QML 图形界面（LibreLions，依赖见 requirements.txt）
 - 0xA8 是否有应答（抓包未见）
 - 校准数据在固件内的存储布局（0xAA 不可用，无法只读验证）
 
-## 19. 后续更新摘要（v0.17–v0.25）
+## 19. 当前版本与实现状态
 
-- v0.17：1K 轮询率、High 防抖、修饰键 remap、TGL、RS/OKS 真机验证。
-- v0.18：确认本机固件不支持设备侧多配置档；direction / monochromaticIndex 无效果；DKS 自定义红条 10 位掩码语义实测。
-- v0.19：多配置档/预设色号最终定性；官方“配置文件”为浏览器端存储。
-- v0.20：RS/OKS 结构修正；bind-dks --masks。
-- v0.21：unbind 自动读取出厂默认键位。
-- v0.22：SOCD 四种模式（last/key1/key2/neutral）彻底解出并真机验证。
-- v0.23：项目更名 LibreLions；GUI 迁移 PySide6 + QML + PyHuskarUI。
-- v0.24：Apache-2.0 / CC BY 4.0 许可证与 LGPL 合规声明。
-- v0.25：68 键键盘图 + 4 层改键 + 恢复出厂；GUI/CLI 校准快照恢复修复；DKS/宏回读判定修复；离线协议测试。
+历史逐版本更新摘要已删除；当前版本、提交与实现状态以 `git log`、README.md、PROJECT.md 为准（本文是历史逆向记录，不再维护 changelog）。
