@@ -5713,6 +5713,73 @@ else:
                 _close_backend(_e2e_backend)
                 _device_registry.set_adapters(None)
 
+            # ---- Async write plumbing: pending, one completion, busy release,
+            # failure path, and async full backup/restore. ----
+            _async_events = []
+            _async_backend = _make_backend(_e2e_adapter)
+            _async_json = tempfile.mkdtemp(prefix="librelions-async-")
+            try:
+                _async_backend.refreshDevices()
+                _async_backend.selectDevice(_e2e_path)
+                _async_backend.operationFinished.connect(
+                    lambda op, result: _async_events.append((op, dict(result or {}))))
+
+                def _wait_async(timeout=8.0):
+                    deadline = time.monotonic() + timeout
+                    while (not _async_events or _async_backend.busy) \
+                            and time.monotonic() < deadline:
+                        QCoreApplication.processEvents()
+                        time.sleep(0.01)
+                    return _async_events[-1] if _async_events else None
+
+                _light_pending = _async_backend.applyLightAsync(
+                    4, 37, 3, 10, 20, 30, False, 2, 44, 1, 40, 50, 60, True)
+                _light_done = _wait_async()
+                check("async applyLight pending then one completion",
+                      _light_pending.get("ok") is True
+                      and _light_pending.get("pending") is True
+                      and _light_done is not None
+                      and _light_done[0] == "applyLight"
+                      and _light_done[1].get("ok") is True
+                      and len(_async_events) == 1
+                      and _async_backend.busy is False)
+                _async_events[:] = []
+                _bad_pending = _async_backend.applyLightAsync(
+                    4, 101, 3, 10, 20, 30, False, 2, 44, 1, 40, 50, 60, True)
+                _bad_done = _wait_async()
+                check("async applyLight failure releases busy and reports error",
+                      _bad_pending.get("ok") is True
+                      and _bad_done is not None
+                      and _bad_done[0] == "applyLight"
+                      and _bad_done[1].get("ok") is False
+                      and bool(_bad_done[1].get("message"))
+                      and len(_async_events) == 1
+                      and _async_backend.busy is False)
+                _async_events[:] = []
+                _backup_async_path = os.path.join(_async_json, "async-backup.json")
+                _backup_pending = _async_backend.backupAsync(_backup_async_path)
+                _backup_done = _wait_async()
+                check("async full backup writes file and completes",
+                      _backup_pending.get("ok") is True
+                      and _backup_done is not None
+                      and _backup_done[0] == "backup"
+                      and _backup_done[1].get("ok") is True
+                      and os.path.exists(_backup_async_path)
+                      and _async_backend.busy is False)
+                _async_events[:] = []
+                _restore_pending = _async_backend.restoreAsync(_backup_async_path)
+                _restore_done = _wait_async()
+                check("async full restore completes and verifies",
+                      _restore_pending.get("ok") is True
+                      and _restore_done is not None
+                      and _restore_done[0] == "restore"
+                      and _restore_done[1].get("ok") is True
+                      and _async_backend.busy is False)
+            finally:
+                _close_backend(_async_backend)
+                _shutil.rmtree(_async_json, ignore_errors=True)
+                _device_registry.set_adapters(None)
+
             # ---- Phase 1 routing: the backend slots call the providers ----
             _routed = []
 
@@ -5928,9 +5995,9 @@ for _doc_name in _doc_files:
         _doc_errors.append("missing " + _doc_name)
         continue
     _doc_text = _doc_path.read_text(encoding="utf-8")
-    if "v1.115.0" not in _doc_text:
+    if "v1.116.0" not in _doc_text:
         _doc_errors.append("version " + _doc_name)
-    if _doc_name != "REPORT.md" and "444" not in _doc_text:
+    if _doc_name != "REPORT.md" and "448" not in _doc_text:
         _doc_errors.append("test-count " + _doc_name)
     for _stale in ("REVIEW.md", "工作树可能", "尚未提交", "HANDOFF §5"):
         if _stale in _doc_text:

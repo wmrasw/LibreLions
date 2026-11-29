@@ -65,7 +65,7 @@ def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -
     app.setApplicationName("LibreLions")
     app.setApplicationDisplayName("LibreLions")
     app.setOrganizationName("LibreLions")
-    app.setApplicationVersion("1.115.0")
+    app.setApplicationVersion("1.116.0")
     # A confirmed "clear local data" in the previous process is executed here,
     # before logging opens any file under %LOCALAPPDATA%/LibreLions.
     reset_done = consume_reset_request()
