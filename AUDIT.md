@@ -38,7 +38,7 @@
 | i18n | zh_CN/en_US；[app/i18n.py](app/i18n.py) 431 行；TS 4558 行/814 条 0 unfinished；QM 99244 字节 |
 | GUI/设备 | PySide6 6.11+（本机 6.12）+ PyHuskarUI 0.7；仅 Windows；基础 NANO68 `373B:1064`/固件 1.10 单真机，Pro/Plus 无真机 |
 
-本次动态验证结果：448 项离线 check 全 PASS（0 FAIL/0 SKIP；本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished））；17 项 i18n 全 PASS；visual 44 图/14 组亮暗对全 PASS；单真机 selftest 与浅/暗截图均 0 QML warning。**2026-11-29 单真机 async 矩阵**：基础 NANO68 上完成同值 async 矩阵与 10 项真实写+回滚矩阵（非空宏保存/读回、改键/读回、MT 绑定/读回、行程改键/读回、fillPerkey/读回、bottomOptimize 翻转、backupAsync、restoreAsync、非法亮度失败、坏备份失败）；每项后恢复基线并校验，最终指纹 8091c5c8…b7c，设备确认回到原状态；不含 Pro/Plus、双设备、校准。**注意**：测试是自定义 check 脚本而不是 pytest，无覆盖率统计；visual 是结构 smoke 而非像素 golden（见 §6）。
+本次动态验证结果：448 项离线 check 全 PASS（0 FAIL/0 SKIP；本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished））；17 项 i18n 全 PASS；visual 44 图/14 组亮暗对全 PASS；单真机 selftest 与浅/暗截图均 0 QML warning。**2026-11-29 单真机 async 矩阵**：基础 NANO68 上完成同值 async 矩阵与 10 项真实写+回滚矩阵（非空宏保存/读回、改键/读回、MT 绑定/读回、行程改键/读回、fillPerkey/读回、bottomOptimize 翻转、backupAsync、restoreAsync、非法亮度失败、坏备份失败）；每项后恢复基线并校验，最终指纹 8091c5c8…b7c，设备确认回到原状态；不含 Pro/Plus、双设备、完整校准。另做校准只读/监控生命周期：cal status 无按键无 reports；startCalMonitor 两次 + stop 后 monitor 关闭、指纹不变；未执行 calBegin/calSave，完整校准仍需用户明确同意与实体按键。**注意**：测试是自定义 check 脚本而不是 pytest，无覆盖率统计；visual 是结构 smoke 而非像素 golden（见 §6）。
 
 ## 3. 验证通过的事实
 
