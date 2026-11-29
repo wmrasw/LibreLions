@@ -15,7 +15,7 @@
 - **GUI**：PySide6（Qt for Python）6.11+，本机实测 6.12；PyHuskarUI 0.7（Ant Design for QML）+ HuskarUI；QML 自绘 68 键键盘图。
 - **驱动核心**：[n68.py](n68.py) 3156 行，仅 Python 标准库（ctypes 调用 Win32 HID）；CLI 29 个子命令、CMD 表 27 项；按物理设备的跨进程命名互斥锁；NANO68 家族白名单。
 - **i18n**：Qt 标准 qsTr/QTranslator/lupdate/lrelease；[app/i18n.py](app/i18n.py)（431 行）提供 `T()` 与 QML i18n 桥；当前仅 zh_CN / en_US。
-- **测试**：[tests/run_tests.py](tests/run_tests.py) 5977 行 444 项离线 check（自定义 checks，不是 pytest）；[tests/i18n_check.py](tests/i18n_check.py) 157 行 17 项；[tests/visual_check.py](tests/visual_check.py) 186 行做 44 图/14 组亮暗对结构检查。
+- **测试**：[tests/run_tests.py](tests/run_tests.py) 5978 行 444 项离线 check（自定义 checks，不是 pytest）；[tests/i18n_check.py](tests/i18n_check.py) 157 行 17 项；[tests/visual_check.py](tests/visual_check.py) 186 行做 44 图/14 组亮暗对结构检查。
 
 ## 目录与关键文件
 
@@ -23,9 +23,9 @@
 nano68/
 ├─ app/                    PySide6 + QML GUI
 │  ├─ main.py              入口/版本/单实例锁/QTranslator/主题/--selftest/--shots（329 行）
-│  ├─ backend.py           QML ↔ 驱动桥（5154 行；97 @Slot / 30 Signal / 13 @Property，含 _HidOpWorker 2/2）
+│  ├─ backend.py           QML ↔ 驱动桥（5184 行；99 @Slot / 31 Signal / 13 @Property，含 _HidOpWorker 2/2）
 │  ├─ devices/             HAL + NANO68 features/providers（4554 行）
-│  ├─ qml/                 24 个 QML（Main 994 + 11 页 7951 + 12 组件 2809 + 2 qmldir 20 = 11774 行）
+│  ├─ qml/                 24 个 QML（Main 994 + 11 页 7987 + 12 组件 2809 + 2 qmldir 20 = 11810 行）
 │  ├─ layout.json          68 键物理布局（16×5 单位，底行 SPACE 7u 等）
 │  ├─ theme_bridge.py      强调色桥接与持久化（88 行）
 │  ├─ ui_settings.py       ui-settings.json 读写（121 行）
@@ -56,7 +56,7 @@ Backend(QObject)  app/backend.py
         ├─ HAL session：registry.adapter_for(path).open(path) → Nano68Adapter → n68.Nano68
         ├─ features：Nano68Adapter.features(path) → Nano68Features（9 域 provider + catalogs）
         ├─ 本地 profile / pre-restore / 备份文件路径与策略
-        └─ 长操作 + async read + lighting/remap apply：QThread + _HidOpWorker（applyPerfAsync / factoryResetAsync / selectDeviceAsync / refreshAsync / applyLightAsync / setKeyAsync / resetKeyAsync）
+        └─ 长操作 + async read + lighting/remap/macro apply：QThread + _HidOpWorker（applyPerfAsync / factoryResetAsync / selectDeviceAsync / refreshAsync / applyLightAsync / setKeyAsync / resetKeyAsync / writeMacroAsync）
         │
 n68.py（Hid / Nano68 / 协议读写 / 按物理设备跨进程锁）
         │  USB HID 65 字节报告（0x55 写 / 0xAA 应答）
@@ -67,7 +67,7 @@ NANO68 键盘
 - **backend 边界**：state provider 先构建 [CanonicalState](app/devices/features/api.py)（`to_dict()` 为 nested 视图，`to_qml()` 生成兼容旧 `info_map` 的扁平投影供 backend 内部/测试使用）；`_apply_read_state` 把最新 nested canonical 写入 `@Property("QVariantMap", notify=updated) canonicalState`，无 active/无状态时为空。`backend.current()` 扁平接口仍在，只供 backend 测试/CLI，不再是 QML 契约。
 - **backend 的 n68 边界（已部分收尾）**：直接引用由 **31 行→14 行（实际调用 27→8）**；身份/卡片元数据/本地 dump/pre-restore 已改走 [Nano68Adapter](app/devices/nano68_adapter.py)（`default_name`/`family_metadata`/`family_pids`/`device_uid`/`legacy_device_uid`）与 [local_store.py](app/devices/features/nano68/local_store.py)（`load_dump`/`config_fingerprint`/`save_pre_restore`/`migrate`/`prune`/`is_family_dump`）。**仍保留的 seam（不是 0）**：无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 的安全回退；这些是下一步/测试兼容 seam。
 - **写入安全**：所有写操作先读当前值 → 写入 → 回读校验，失败用消息提示；高级键绑定（MT/DKS/TGL/PAIR）失败自动回滚旧 keymap、槽位与 travel，回滚失败清理无引用孤儿槽位；restore 做 VID/PID 校验并自动回滚，写前保存 pre-restore 快照（保留最近 10 份）。
-- **线程 / async read 切片**：applyPerf / factoryReset 走单 QThread + worker（`operationFinished` 收尾）；新增 `selectDeviceAsync(str)`/`refreshAsync()` 复用同一 `_HidOpWorker` 单 QThread——worker 仅调用 QObject-free `_read_state_data(path)`，主线程执行 `_apply_read_state`/`_set_active_path` 并 emit `deviceSwitchFinished`/`refreshFinished`；DeviceLanding 卡片点击优先 async（旧后端同步 fallback，ok 才进入），Main/Lighting/Performance 刷新按钮优先 `refreshAsync`（旧后端 fallback）；**lighting + remap 异步写切片**：`applyLightAsync`/`applyLightRequested` 与 `setKeyAsync`/`resetKeyAsync`/`remapRequested` 复用 worker；`_apply_light_work`（校验/apply/回读/snapshot）与 `_remap_work`（校验/写键或恢复默认/回读/snapshot）在主线程 `_finish_long_op` apply + 完成信号（remap 额外 `updated`）；LightingPage 应用按钮、RemapPage 应用改键/危险确认/恢复默认键值优先异步（旧后端 fallback 同步），savePending 未保存离开仍同步 `applyLight`。同步 `selectDevice()`/`refresh()`/`applyLight()`/`setKey()`/`resetKey()` 保留；**其他普通写（高级键/宏/逐键 RGB/行程批量等）仍 GUI 主线程同步**（约 0.3–1s），启动 initial refresh 仍同步，backup/restore 仍同步且 GUI 暂无入口；n68 observer 经队列信号回主线程。
+- **线程 / async read 切片**：applyPerf / factoryReset 走单 QThread + worker（`operationFinished` 收尾）；新增 `selectDeviceAsync(str)`/`refreshAsync()` 复用同一 `_HidOpWorker` 单 QThread——worker 仅调用 QObject-free `_read_state_data(path)`，主线程执行 `_apply_read_state`/`_set_active_path` 并 emit `deviceSwitchFinished`/`refreshFinished`；DeviceLanding 卡片点击优先 async（旧后端同步 fallback，ok 才进入），Main/Lighting/Performance 刷新按钮优先 `refreshAsync`（旧后端 fallback）；**lighting + remap 异步写切片**：`applyLightAsync`/`applyLightRequested` 与 `setKeyAsync`/`resetKeyAsync`/`remapRequested` 复用 worker；`_apply_light_work`（校验/apply/回读/snapshot）与 `_remap_work`（校验/写键或恢复默认/回读/snapshot）在主线程 `_finish_long_op` apply + 完成信号（remap 额外 `updated`）；LightingPage 应用按钮、RemapPage 应用改键/危险确认/恢复默认键值优先异步（旧后端 fallback 同步），savePending 未保存离开仍同步 `applyLight`；**macro 异步写切片**：`writeMacroAsync` + `macroWriteRequested`，worker `_write_macro_work`（读宏区→合并→写→回读校验→canonical macros），主线程 `_finish_long_op` 更新 canonical macros + `operationFinished`；MacroPage「保存宏」优先异步，成功后以 canonical.macros 更新步骤基线（未保存离开 savePending 仍同步）。同步 `selectDevice()`/`refresh()`/`applyLight()`/`setKey()`/`resetKey()`/`writeMacro()` 保留；**其他普通写（高级键/逐键 RGB/行程批量等）仍 GUI 主线程同步**（约 0.3–1s），启动 initial refresh 仍同步，backup/restore 仍同步且 GUI 暂无入口；n68 observer 经队列信号回主线程。
 - **设备锁**：n68 按物理设备生成 Windows named mutex（serial 优先；无 serial 用 path 的 sha1），不同键盘可并行、同一把串行；默认 4s 超时，GUI 进程设 `N68_DEVICE_LOCK_TIMEOUT=1.0`。官方网页驱动/其它 HID 工具不经过该锁，无法自动检测。
 
 ## HAL 与多设备（实验性）
@@ -98,8 +98,8 @@ python -m app --shots-dark         :: 暗色 14 页截图（*-dark.png）；需�
 python tools/build_i18n.py         :: 重建 .ts/.qm（--extract / --compile 可分开）
 ```
 
-- 当前结果：run_tests **444 PASS**（本轮 async bridge contract 扩展 setKeyAsync/resetKeyAsync，测试数不变）；i18n_check **17 PASS**；visual_check **44 图/14 对 PASS**；单真机 selftest **0 QML warning**；`--shots` / `--shots-dark` 各 14 页 **0 warning**。
-- 测试性质：自定义 check（不是 pytest）；覆盖离线协议/后端逻辑、HAL/多设备/锁/UID/选择、CanonicalState golden（含 lazy macros 投影）、QML 静态守卫与 fake harness（含 Remap/Advanced 重进 reset）、async bridge contract（select/refresh/applyLightAsync/setKeyAsync/resetKeyAsync）、7 文档版本/链接守卫；QML 行为覆盖仍有限。visual 是结构 smoke（尺寸/非空白/亮暗差异），不是像素级 golden。
+- 当前结果：run_tests **444 PASS**（本轮 async bridge contract 扩展 setKeyAsync/resetKeyAsync/writeMacroAsync，测试数不变）；i18n_check **17 PASS**；visual_check **44 图/14 对 PASS**；单真机 selftest **0 QML warning**；`--shots` / `--shots-dark` 各 14 页 **0 warning**。
+- 测试性质：自定义 check（不是 pytest）；覆盖离线协议/后端逻辑、HAL/多设备/锁/UID/选择、CanonicalState golden（含 lazy macros 投影）、QML 静态守卫与 fake harness（含 Remap/Advanced 重进 reset）、async bridge contract（select/refresh/applyLightAsync/setKeyAsync/resetKeyAsync/writeMacroAsync）、7 文档版本/链接守卫；QML 行为覆盖仍有限。visual 是结构 smoke（尺寸/非空白/亮暗差异），不是像素级 golden。
 - 设备锁有同线程重入、跨进程争用超时、子进程退出后可获取 3 项离线回归；async 自动化覆盖限于 fake harness，真机端到端未验证。多设备仅单真机 + fake/patched 验证，双设备时序未验证。
 
 ## 已知限制
