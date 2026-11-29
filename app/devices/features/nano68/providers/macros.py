@@ -12,10 +12,15 @@ the raw protocol steps for that flow plus a single-session write_macro() used
 by tests/other callers.  Recording state (steps/key_state/last_t) is created
 by start_recording(), mutated by record_frame() and consumed by
 stop_recording(): the provider stays stateless, the backend owns the dict.
+
+canonical_macros() is the pure projection helper the backend uses to publish
+the lazy canonical.macros section after an explicit macro read (no device I/O,
+so a normal state read never pays the macro-area cost).
 """
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 
 import n68
 
@@ -23,7 +28,7 @@ from ...api import FeatureResult, FeatureUnavailable, MacroFeature
 from .....i18n import T
 from .monitor import Nano68LiveInputMonitor
 
-__all__ = ["Nano68MacroProvider"]
+__all__ = ["Nano68MacroProvider", "canonical_macros"]
 
 _MACRO_BYTES = 0x400
 _MACRO_WRITE_CHUNK = 56
@@ -35,6 +40,43 @@ _PLAIN_TYPES = (0x10, 0xFF, 0x00)
 _RECORD_PRESS_MM = 1.0
 _RECORD_RELEASE_MM = 0.2
 _MAX_STEP_DELAY_MS = 60000
+
+
+def canonical_macros(macros) -> list:
+    """Project a read_macros() list into the canonical macros section.
+
+    Pure projection, no device I/O: the canonical view keeps exactly the
+    QML-facing macro/step fields (number/steps/down/key/keyName/token/delay)
+    as plain list/dict values.  Defensive on non-mapping entries so a partial
+    read can never poison the canonical state.
+    """
+    out = []
+    for index, macro in enumerate(macros or ()):
+        if not isinstance(macro, Mapping):
+            continue
+        number = macro.get("number", index + 1)
+        if not isinstance(number, int) or isinstance(number, bool):
+            number = index + 1
+        steps = []
+        for step in macro.get("steps") or ():
+            if not isinstance(step, Mapping):
+                continue
+            key = step.get("key", 0)
+            if not isinstance(key, int) or isinstance(key, bool):
+                key = 0
+            delay = step.get("delay", 0)
+            if not isinstance(delay, int) or isinstance(delay, bool):
+                delay = 0
+            name = str(step.get("keyName") or step.get("token") or "")
+            steps.append({
+                "down": bool(step.get("down")),
+                "key": key,
+                "keyName": name,
+                "token": str(step.get("token") or name),
+                "delay": delay,
+            })
+        out.append({"number": number, "steps": steps})
+    return out
 
 
 class Nano68MacroProvider(MacroFeature):
@@ -54,9 +96,9 @@ class Nano68MacroProvider(MacroFeature):
         macros, _offs, _end = n68.parse_macro_area(bytes(area))
         return macros
 
-    def read_macros(self, session) -> list:
-        """Read + project all macros into the QML list shape (readMacros half)."""
-        macros = self.parse_area(self.read_area(session))
+    @staticmethod
+    def project_macros(macros) -> list:
+        """Parsed macro step lists -> the QML list shape of read_macros()."""
         out = []
         for i, steps in enumerate(macros):
             items = []
@@ -67,6 +109,10 @@ class Nano68MacroProvider(MacroFeature):
                               "delay": step["delay"]})
             out.append({"number": i + 1, "steps": items})
         return out
+
+    def read_macros(self, session) -> list:
+        """Read + project all macros into the QML list shape (readMacros half)."""
+        return self.project_macros(self.parse_area(self.read_area(session)))
 
     # -- pure assembly ----------------------------------------------------
     @staticmethod

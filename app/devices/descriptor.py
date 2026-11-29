@@ -178,6 +178,12 @@ class DeviceDescriptor:
     connected: bool = True
     active: bool = False
     capabilities: DeviceCapabilities = field(default_factory=DeviceCapabilities)
+    #: Provenance of :attr:`capabilities` ("" = undeclared).  An adapter that
+    #: declares a model-specific set fills a short stable tag such as
+    #: "verified-base" or "bundle-evidence-experimental".  This is a static
+    #: declaration derived from verification/vendor-bundle evidence, never a
+    #: value reported by the keyboard (the protocol has no capability read).
+    capability_source: str = ""
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -186,13 +192,20 @@ class DeviceDescriptor:
             self.path = self.id
         if not isinstance(self.capabilities, DeviceCapabilities):
             self.capabilities = DeviceCapabilities.from_mapping(self.capabilities)
+        self.capability_source = str(self.capability_source or "")
 
     def copy_with(self, **changes: Any) -> "DeviceDescriptor":
         """Clone with selected fields replaced (e.g. probed uid/serial)."""
         return replace(self, **changes)
 
     def to_dict(self) -> dict:
-        """Plain dict (JSON/QVariant friendly) snapshot."""
+        """Plain dict (JSON/QVariant friendly) snapshot.
+
+        The key set is a frozen card/API compatibility contract, so
+        ``capability_source`` deliberately is *not* added here: adapters
+        expose it as an attribute and the backend adds its additive
+        ``capabilitiesSource`` field to the card/device maps instead.
+        """
         return {
             "id": self.id,
             "path": self.path,

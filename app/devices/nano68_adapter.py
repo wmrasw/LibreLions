@@ -23,12 +23,49 @@ from contextlib import contextmanager
 import n68
 
 from .base import KeyboardAdapter
-from .descriptor import DeviceDescriptor, NANO68_CAPABILITIES
+from .descriptor import (
+    DeviceCapabilities,
+    DeviceDescriptor,
+    NANO68_CAPABILITIES,
+)
 from .features.nano68 import Nano68Features
 
 NANO68_ADAPTER_ID = "nano68"
 NANO68_MODEL = "NANO68"
 NANO68_PRODUCT = "MADLIONS Nano 68"
+
+#: Provenance labels of the *static* capability declarations below.  They are
+#: derived from hardware verification / evidence in the official web-driver
+#: bundle - NOT from the device: the NANO68 protocol has no capability read,
+#: so these strings must never be presented as a device report.
+NANO68_CAPABILITY_SOURCE_BASE = "verified-base"
+NANO68_CAPABILITY_SOURCE_BUNDLE = "bundle-evidence-experimental"
+
+#: Independent capability sets per family model.  Base 0x1064 is the hardware
+#: verified model; Pro (seven PIDs) and Plus (0x1101) are whitelisted from the
+#: official bundle but not hardware-verified yet.  All three currently declare
+#: the full feature set, but they are separate objects so a future per-model
+#: narrowing stays a data-only change (no backend/QML change needed).
+NANO68_BASE_CAPABILITIES = DeviceCapabilities.all_enabled()
+NANO68_PRO_CAPABILITIES = DeviceCapabilities.all_enabled()
+NANO68_PLUS_CAPABILITIES = DeviceCapabilities.all_enabled()
+
+#: Family model (n68.NANO68_FAMILY[*]["model"]) -> (capabilities, source).
+NANO68_MODEL_CAPABILITY_PROFILES = {
+    "NANO68": (NANO68_BASE_CAPABILITIES, NANO68_CAPABILITY_SOURCE_BASE),
+    "NANO68 Pro": (NANO68_PRO_CAPABILITIES, NANO68_CAPABILITY_SOURCE_BUNDLE),
+    "NANO68 Plus": (NANO68_PLUS_CAPABILITIES, NANO68_CAPABILITY_SOURCE_BUNDLE),
+}
+
+#: Explicit PID -> capability profile table for every whitelisted family
+#: member: base 0x1064, the seven Pro PIDs and Plus 0x1101.  Built from the
+#: vendor family table so the PID list cannot drift from n68.NANO68_FAMILY;
+#: a family entry without a profile is left out and falls back safely below.
+NANO68_CAPABILITY_PROFILES = {
+    int(pid): NANO68_MODEL_CAPABILITY_PROFILES[str(info.get("model") or "")]
+    for pid, info in n68.NANO68_FAMILY.items()
+    if str(info.get("model") or "") in NANO68_MODEL_CAPABILITY_PROFILES
+}
 
 
 class Nano68Adapter(KeyboardAdapter):
@@ -39,7 +76,45 @@ class Nano68Adapter(KeyboardAdapter):
     product = NANO68_PRODUCT
     vendor_id = n68.VID
     product_id = n68.PID
+    #: Family-default (base) capability set.  HAL/backend fallbacks that only
+    #: know an adapter (not a concrete path) keep using this; descriptors from
+    #: enumerate()/probe() carry the per-model set from capabilities_for().
     capabilities = NANO68_CAPABILITIES
+
+    # -- model-aware capability profiles (static declaration, no device I/O) -
+    def capability_profile(self, path: str = "") -> tuple[DeviceCapabilities, str]:
+        """(DeviceCapabilities, source) declared for the model behind *path*.
+
+        Resolution is by the family PID embedded in the HID path - the same
+        metadata fact used for the display model, so it needs no enumeration
+        and no device session.  Unknown/not-yet-profiled paths fall back to
+        the family default caps with an empty source (no guessed provenance).
+        """
+        target = str(path or "")
+        # Parse the PID explicitly instead of relying on n68's "unknown path
+        # means base PID" fallback: provenance must never be guessed from a
+        # non-family path.
+        match = re.search(r"pid_([0-9a-f]{4})", target.lower())
+        if match is None:
+            # No usable family PID: family-default caps, no provenance claim.
+            return NANO68_CAPABILITIES, ""
+        profile = NANO68_CAPABILITY_PROFILES.get(int(match.group(1), 16))
+        if profile is None:
+            return NANO68_CAPABILITIES, ""
+        return profile
+
+    def capabilities_for(self, path: str = "") -> DeviceCapabilities:
+        """Capability set declared for one path/model (static, no device read)."""
+        return self.capability_profile(path)[0]
+
+    def capability_source(self, path: str = "") -> str:
+        """Provenance label of the declared capability set for one path/model.
+
+        Empty when the model has no declared profile.  The label is a static
+        declaration (verified-base / bundle-evidence-experimental), never a
+        value reported by the keyboard.
+        """
+        return self.capability_profile(path)[1]
 
     def matches(self, vid: int, pid: int, product: str | None = None) -> bool:
         try:
@@ -123,11 +198,13 @@ class Nano68Adapter(KeyboardAdapter):
 
     def _descriptor(self, path: str) -> DeviceDescriptor:
         info = n68.family_info(path)
+        capabilities, source = self.capability_profile(path)
         return DeviceDescriptor(
             id=str(path),
             path=str(path),
             adapter_id=self.adapter_id,
             model=str(info.get("model") or self.model),
             product=str(info.get("product") or self.product),
-            capabilities=self.capabilities,
+            capabilities=capabilities,
+            capability_source=source,
         )

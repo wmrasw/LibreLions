@@ -78,6 +78,9 @@ from .devices.features import (  # noqa: E402
     FeatureUnavailable,
 )
 from .devices.features import nano68 as nano68_features  # noqa: E402
+from .devices.features.nano68.providers.macros import (  # noqa: E402
+    canonical_macros,
+)
 
 #: NANO68 model catalogs/pure helpers (Phase 1 of the feature abstraction).
 nano68_catalogs = nano68_features.catalogs
@@ -663,9 +666,9 @@ class Backend(QObject):
         self._device_names = _load_device_names()
         self._device_seen = False
         self._device_path = ""
-        # 当前 active 设备的 capability 快照（只有实际变化才 emit
-        # capabilitiesChanged；初始化时与“无设备”的全 false 视图一致）。
-        self._capabilities_snapshot: dict = DeviceCapabilities().to_qml_dict()
+        # 当前 active 设备的 capability 快照（能力集 + 静态来源；只有实际
+        # 变化才 emit capabilitiesChanged；初始化时与“无设备”的全 false 视图一致）。
+        self._capabilities_snapshot = (DeviceCapabilities().to_qml_dict(), "")
         # 本地数据迁移 (旧 UID, 新 UID)：失败组合本进程不再重试（旧数据保留，
         # 重启/下次保存可再迁移）；成功迁移后旧目录已不存在，再检查是 no-op。
         # 迁移来源包括旧 path-hash UID、serial-first UID 与重复 serial 的
@@ -777,6 +780,18 @@ class Backend(QObject):
         """
         return self._active_capabilities().to_qml_dict()
 
+    @Property(str, notify=capabilitiesChanged)
+    def capabilitiesSource(self) -> str:
+        """Provenance of the active device capability declaration.
+
+        Additive companion of capabilities(): a short static tag such as
+        "verified-base" or "bundle-evidence-experimental", or "" when the
+        device/model has no declared source.  It comes from the HAL descriptor
+        or the adapter capability profile - never from a device read, so QML
+        must not present it as a hardware-reported fact.
+        """
+        return self._capability_source_for_path(self._device_path)
+
     def _mark_device_seen(self) -> None:
         if self._device_seen:
             return
@@ -825,12 +840,35 @@ class Backend(QObject):
         return _effective_device_uid(target, serial, ambiguous)
 
     # ---------------- capabilities: active device feature gates ----------------
+    def _adapter_capabilities_for(self, adapter, path: str = ""):
+        """Model-aware capability set declared by one adapter (None if none).
+
+        Prefers the adapter's per-path profile (Nano68Adapter.capabilities_for
+        resolves the family model from the HID path) and falls back to the
+        adapter-level family flags for adapters that declare a single set.
+        Never touches the device.
+        """
+        if adapter is None:
+            return None
+        getter = getattr(adapter, "capabilities_for", None)
+        if callable(getter):
+            try:
+                caps = getter(str(path or ""))
+            except Exception:  # noqa: BLE001 - capability lookup is best effort
+                caps = None
+            if isinstance(caps, DeviceCapabilities):
+                return caps
+        if isinstance(getattr(adapter, "capabilities", None), DeviceCapabilities):
+            return adapter.capabilities
+        return None
+
     def _capabilities_for_path(self, path: str = "") -> DeviceCapabilities:
         """Capability set of one enumerated/active HID path.
 
         Prefers the descriptor cache (a probe may have reported per-device
-        capabilities), then falls back to the owning adapter's family flags, and
-        finally to the neutral all-false set.  Never touches the device.
+        capabilities), then falls back to the owning adapter's model-aware
+        per-path profile, and finally to the neutral all-false set.  Never
+        touches the device.
         """
         target = str(path or "")
         if target:
@@ -844,18 +882,53 @@ class Backend(QObject):
                 adapter = device_registry.adapter_for(target)
             except Exception:  # noqa: BLE001 - capability lookup is best effort
                 adapter = None
-            if adapter is not None and isinstance(
-                    adapter.capabilities, DeviceCapabilities):
-                return adapter.capabilities
+            caps = self._adapter_capabilities_for(adapter, target)
+            if caps is not None:
+                return caps
         return DeviceCapabilities()
+
+    def _capability_source_for_path(self, path: str = "") -> str:
+        """Provenance tag of the capability declaration for one HID path.
+
+        Prefers the descriptor cache (enumerate()/probe() store the adapter's
+        per-model source on the descriptor), then asks the owning adapter for
+        its model profile, and finally returns "" when nothing is declared.
+        Best effort and side-effect free: it never opens a session or reads
+        the device, and a missing tag is not an error.
+        """
+        target = str(path or "")
+        if not target:
+            return ""
+        descriptor = self._descriptor_cache.get(target)
+        if descriptor is not None:
+            source = str(getattr(descriptor, "capability_source", "") or "")
+            if source:
+                return source
+        try:
+            adapter = device_registry.adapter_for(target)
+        except Exception:  # noqa: BLE001 - provenance lookup is best effort
+            adapter = None
+        getter = getattr(adapter, "capability_source", None)
+        if callable(getter):
+            try:
+                return str(getter(target) or "")
+            except Exception:  # noqa: BLE001 - never break metadata callers
+                return ""
+        return ""
 
     def _active_capabilities(self) -> DeviceCapabilities:
         """Capability set of the active device (neutral all-false without one)."""
         return self._capabilities_for_path(self._device_path)
 
     def _notify_capabilities(self) -> bool:
-        """Emit capabilitiesChanged when the active capability map changed."""
-        snapshot = self._active_capabilities().to_qml_dict()
+        """Emit capabilitiesChanged when the active capability map/source changed.
+
+        The static declaration source is part of the snapshot so that switching
+        between two models with identical flags (base/Pro today) still refreshes
+        the QML capabilitiesSource binding.
+        """
+        snapshot = (self._active_capabilities().to_qml_dict(),
+                    self._capability_source_for_path(self._device_path))
         if snapshot == self._capabilities_snapshot:
             return False
         self._capabilities_snapshot = snapshot
@@ -1026,8 +1099,20 @@ class Backend(QObject):
         if not model:
             model = adapter.model if adapter is not None else DEFAULT_DEVICE_MODEL
         if capabilities is None:
-            capabilities = (adapter.capabilities if adapter is not None
-                            else DeviceCapabilities())
+            # Model-aware fallback: ask the adapter for this path's profile,
+            # not just its family-level flags (same set for NANO68 today).
+            capabilities = self._adapter_capabilities_for(adapter, path)
+        if capabilities is None:
+            capabilities = DeviceCapabilities()
+        # Additive provenance of the capability declaration (static tag from
+        # the descriptor/adapter, "" when undeclared).  The capabilities map
+        # contract itself stays the eight coarse flags below.
+        capability_source = ""
+        if descriptor is not None:
+            capability_source = str(
+                getattr(descriptor, "capability_source", "") or "")
+        if not capability_source:
+            capability_source = self._capability_source_for_path(path)
         connected = path in self._present_paths
         is_active = path == self._device_path
         if is_active and self._info.get("ok"):
@@ -1053,6 +1138,10 @@ class Backend(QObject):
             "active": bool(is_active),
             "firmware": firmware,
             "capabilities": capabilities.to_dict(),
+            # Additive capability provenance (descriptor/adapter declaration;
+            # not a device report).  Kept separate so capabilities stays the
+            # eight-coarse-flag contract existing QML/tests consume.
+            "capabilitiesSource": capability_source,
             # Duplicate-serial diagnostics for a future UI: the backend knows
             # these cards cannot be told apart by serial alone.
             "identity_ambiguous": bool(meta.get("identity_ambiguous")),
@@ -2289,6 +2378,19 @@ class Backend(QObject):
                 if descriptor is None or not any(
                         descriptor.capabilities.to_dict().values()):
                     changes["capabilities"] = adapter.capabilities
+                # Same for the static capability provenance: fill it when the
+                # descriptor does not carry one yet (probe/enumerate normally
+                # already wrote it).  Declaration metadata only, no device read.
+                if descriptor is None or not str(
+                        getattr(descriptor, "capability_source", "") or ""):
+                    getter = getattr(adapter, "capability_source", None)
+                    if callable(getter):
+                        try:
+                            source = str(getter(meta_path) or "")
+                        except Exception:  # noqa: BLE001 - metadata is best effort
+                            source = ""
+                        if source:
+                            changes["capability_source"] = source
             elif descriptor is None:
                 # No adapter resolved (custom/legacy session): keep neutral
                 # defaults instead of claiming NANO68 capabilities.
@@ -2309,11 +2411,26 @@ class Backend(QObject):
         self._current_config_fp = snapshot.get("config_fp") or ""
         info = snapshot.get("info")
         if info:
+            # Additive capability provenance in the device info map (the flat
+            # capability-map contract is unchanged).  Mutating the snapshot
+            # info in place keeps _read_state()'s return value in sync.
+            if isinstance(info, dict):
+                info["capabilitiesSource"] = self._capability_source_for_path(
+                    meta_path or self._device_path)
             self._info = info
         # Additive nested projection for the QML pilot.  No flat dev key is
         # changed; every not-yet-migrated page keeps reading _info.
         canonical = snapshot.get("canonical")
-        self._canonical_state = dict(canonical) if isinstance(canonical, dict) else {}
+        new_canonical = dict(canonical) if isinstance(canonical, dict) else {}
+        previous = self._canonical_state if isinstance(self._canonical_state, dict) else {}
+        # Macro data is a lazy canonical-only section: _read_state never reads
+        # the macro area, so a state refresh must not forget a projection that
+        # readMacros() already published.  Preserve it only for the same device
+        # (identity equality) so switching keyboards can never leak macros.
+        if (isinstance(previous.get("macros"), list) and previous.get("macros")
+                and previous.get("identity") == new_canonical.get("identity")):
+            new_canonical["macros"] = previous["macros"]
+        self._canonical_state = new_canonical
         self._mark_device_seen()
         self._rebuild_cards()
 
@@ -2321,6 +2438,39 @@ class Backend(QObject):
         snapshot = self._read_state_data(path)
         self._apply_read_state(snapshot)
         return snapshot["info"]
+
+    def _set_canonical_macros(self, macros) -> None:
+        """Publish the lazily read macro projection into the canonical QML view.
+
+        The state read deliberately never reads the macro area, so this is the
+        only writer of the canonical macros section (an explicit readMacros /
+        readMacrosQuiet or a macro write that already read the area back).  A
+        fresh dict is assigned so the QML canonicalState binding re-evaluates
+        on the updated notification; the successful-read contract includes
+        that update signal, so it is emitted even when the projection equals
+        the previous one.
+        """
+        previous = self._canonical_state if isinstance(self._canonical_state, dict) else {}
+        state = dict(previous)
+        state["macros"] = list(macros or [])
+        self._canonical_state = state
+        self.updated.emit()
+
+    def _clear_canonical_macros(self) -> None:
+        """Forget the canonical macro projection after a failed macro read/write.
+
+        A previous projection must never survive as if it had just been read;
+        the rest of the canonical view (identity/status) stays intact so QML
+        does not mistake a macro failure for a disconnected device.
+        """
+        if not isinstance(self._canonical_state, dict) or not self._canonical_state:
+            return
+        if not self._canonical_state.get("macros"):
+            return
+        state = dict(self._canonical_state)
+        state["macros"] = []
+        self._canonical_state = state
+        self.updated.emit()
 
     # ---------------- public slots ----------------
     @Slot(result="QVariantMap")
@@ -3284,9 +3434,17 @@ class Backend(QObject):
 
     @Slot(result="QVariantList")
     def readMacros(self):
-        """Read all macros. Phase 1: 0x0C read + projection in Nano68MacroProvider."""
+        """Read all macros. Phase 1: 0x0C read + projection in Nano68MacroProvider.
+
+        Also the lazy canonical-macros refresh: the projection is published to
+        canonical.macros for QML after a successful read (the state read never
+        touches the macro area), and a failed/unsupported read clears it so a
+        stale projection can never be mistaken for freshly read data.  The
+        returned list keeps the existing readMacros() contract unchanged.
+        """
         guard = self._feature_guard("macros")
         if guard:
+            self._clear_canonical_macros()
             self._say(guard.get('message', ''))
             return []
         try:
@@ -3295,8 +3453,10 @@ class Backend(QObject):
                 kb.start()
                 result = provider.read_macros(kb)
                 kb.stop()
+            self._set_canonical_macros(canonical_macros(result))
             return result
         except Exception as exc:  # noqa: BLE001
+            self._clear_canonical_macros()
             self._say(T("读取宏失败：%s") % exc)
             return []
 
@@ -3340,6 +3500,9 @@ class Backend(QObject):
             macros = provider.parse_area(area)
             if not steps and not macros[number - 1]:
                 # 已经是空宏：不写设备，避免无意义地重排整个宏区头部
+                # 这次读取已经拿到设备宏区，顺便刷新 canonical.macros。
+                self._set_canonical_macros(canonical_macros(
+                    provider.project_macros(macros)))
                 self._say(T("宏 M%d 本来就是空的，未写入设备") % number)
                 return {"ok": True, "skipped": True}
             macros[number - 1] = steps
@@ -3354,9 +3517,14 @@ class Backend(QObject):
                 back_area = provider.read_area(kb)
                 kb.stop()
             provider.verify_area(back_area, number, steps)
+            # 用刚校验过的回读宏区刷新 canonical.macros（零额外设备 I/O）。
+            self._set_canonical_macros(canonical_macros(
+                provider.project_macros(provider.parse_area(back_area))))
             self._say(T("宏 M%d 已保存（%d 步）") % (number, len(steps)))
             return {"ok": True}
         except Exception as exc:  # noqa: BLE001
+            # 写宏的最终设备状态未知：清掉旧投影，避免把旧宏当成新宏展示。
+            self._clear_canonical_macros()
             self._say(T("保存宏失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 

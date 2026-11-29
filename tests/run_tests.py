@@ -484,6 +484,40 @@ def _qml_capability_harness() -> int:
               and config.property("profilesEnabled") is True
               and config.property("factoryResetEnabled") is True)
 
+        # Re-entering Remap/Advanced must reset the editing context: Remap back
+        # to layer 0 + the keyboard-key tab; Advanced back to layer 0.
+        remap_page = page("remapPage")
+        advanced_page = page("advancedPage")
+        check("QML remap/advanced pages exposed", 
+              remap_page is not None and advanced_page is not None)
+        if remap_page is not None and advanced_page is not None:
+            win.setProperty("visible", True)
+            win.setProperty("viewMode", "config")
+            pump(50)
+            win.setProperty("currentKey", "remap")
+            pump(30)
+            remap_page.setProperty("currentLayer", 2)
+            remap_page.setProperty("tabIndex", 3)
+            win.setProperty("currentKey", "lighting")
+            pump(30)
+            win.setProperty("currentKey", "remap")
+            pump(30)
+            win.setProperty("currentKey", "advanced")
+            pump(30)
+            advanced_page.setProperty("currentLayer", 2)
+            win.setProperty("currentKey", "lighting")
+            pump(30)
+            win.setProperty("currentKey", "advanced")
+            pump(30)
+            check("QML remap re-entry resets layer and keyboard tab",
+                  int(remap_page.property("currentLayer")) == 0
+                  and int(remap_page.property("tabIndex")) == 0)
+            check("QML advanced re-entry resets layer",
+                  int(advanced_page.property("currentLayer")) == 0)
+        else:
+            check("QML remap re-entry resets layer and keyboard tab", False)
+            check("QML advanced re-entry resets layer", False)
+
         # Old backend: no capabilities map -> everything visible.
         fake.clearCaps()
         pump(150)
@@ -2652,6 +2686,19 @@ _fam_desc = _fam_adapter._descriptor("x\\vid_373b&pid_106b&mi_01")
 check("NANO68 adapter family descriptor model",
       _fam_desc.model == "NANO68 Pro"
       and _fam_desc.product == "MADLIONS NANO68 Pro")
+check("NANO68 adapter model-aware capability source",
+      _fam_adapter.capability_source("x\\vid_373b&pid_1064&mi_01")
+          == _nano68_adapter.NANO68_CAPABILITY_SOURCE_BASE
+      and _fam_adapter.capability_source("x\\vid_373b&pid_106b&mi_01")
+          == _nano68_adapter.NANO68_CAPABILITY_SOURCE_BUNDLE
+      and _fam_adapter.capability_source("x\\vid_373b&pid_1101&mi_01")
+          == _nano68_adapter.NANO68_CAPABILITY_SOURCE_BUNDLE
+      and _fam_adapter.capability_source("x\\vid_other")
+          == ""
+      and _fam_adapter.capabilities_for("x\\vid_373b&pid_106b&mi_01")
+          == _device_descriptor.DeviceCapabilities.all_enabled()
+      and _fam_desc.capability_source
+          == _nano68_adapter.NANO68_CAPABILITY_SOURCE_BUNDLE)
 _fam_feats = _fam_adapter.features("x\\vid_373b&pid_106b&mi_01")
 check("experimental Pro exposes full writable feature facade",
       len(_fam_feats) == 9
@@ -3329,7 +3376,7 @@ _canonical_dict = _features.CanonicalState(
     board={"boardW": 16, "boardH": 5}, limits={"layers": 4}).to_dict()
 check("HAL CanonicalState canonical dict is the nested section view",
       set(_canonical_dict) == {"schema", "identity", "status", "performance",
-                               "lighting", "travel", "perkey", "layout",
+                               "lighting", "travel", "macros", "perkey", "layout",
                                "board", "catalogs", "slots", "limits",
                                "capabilities", "extra"}
       and _canonical_dict["schema"]["canonical"]
@@ -3338,6 +3385,20 @@ check("HAL CanonicalState canonical dict is the nested section view",
       and _canonical_dict["board"] == {"boardW": 16, "boardH": 5}
       and _canonical_dict["limits"] == {"layers": 4}
       and _canonical_dict["layout"] == [])
+_macro_canon = _nano68_features.providers.macros.canonical_macros([
+    {"number": 1, "steps": [
+        {"down": True, "key": 4, "keyName": "A", "token": "A", "delay": 0},
+        {"down": False, "key": 4, "keyName": "A", "token": "A", "delay": 12},
+    ]},
+])
+_canonical_macros = _features.CanonicalState(macros=_macro_canon)
+check("HAL CanonicalState macros are canonical-only and lazy",
+      _macro_canon == [{"number": 1, "steps": [
+          {"down": True, "key": 4, "keyName": "A", "token": "A", "delay": 0},
+          {"down": False, "key": 4, "keyName": "A", "token": "A", "delay": 12},
+      ]}]
+      and _canonical_macros.to_dict()["macros"] == _macro_canon
+      and "macros" not in _canonical_macros.to_qml())
 check("HAL KeyboardSession protocol documented",
       all(callable(getattr(_features.KeyboardSession, name, None))
           for name in ("start", "stop", "xfer", "read_chunks", "get_info",
@@ -5831,6 +5892,36 @@ for _qml_path in (_QmlPath(ROOT) / "app" / "qml").rglob("*.qml"):
             or _QmlRe.search(r"\bwindow\.dev\b", _qml_text):
         _qml_flat_hits.append(str(_qml_path.relative_to(ROOT)))
 check("QML bridge has no flat dev consumer", not _qml_flat_hits)
+
+# Documentation credibility guard: current version, expected test count, no
+# resurrected REVIEW.md, and all relative links must resolve.  This is a cheap
+# static check so stale docs fail the offline suite instead of silently lying.
+_doc_errors = []
+_doc_files = [
+    "README.md", "PROJECT.md", "HANDOFF.md", "AUDIT.md", "ROADMAP.md",
+    "REPORT.md", "docs/MULTIDEVICE.md",
+]
+_doc_root = _QmlPath(ROOT)
+for _doc_name in _doc_files:
+    _doc_path = _doc_root / _doc_name
+    if not _doc_path.exists():
+        _doc_errors.append("missing " + _doc_name)
+        continue
+    _doc_text = _doc_path.read_text(encoding="utf-8")
+    if "v1.115.0" not in _doc_text:
+        _doc_errors.append("version " + _doc_name)
+    if _doc_name != "REPORT.md" and "441" not in _doc_text:
+        _doc_errors.append("test-count " + _doc_name)
+    for _stale in ("REVIEW.md", "工作树可能", "尚未提交", "HANDOFF §5"):
+        if _stale in _doc_text:
+            _doc_errors.append("stale:%s:%s" % (_doc_name, _stale))
+    for _match in _QmlRe.finditer(r"\[[^\]]*\]\(([^)]+)\)", _doc_text):
+        _target = _match.group(1).strip().split("#")[0]
+        if not _target or _target.startswith(("http://", "https://", "mailto:")):
+            continue
+        if not (_doc_path.parent / _target).exists():
+            _doc_errors.append("link:%s:%s" % (_doc_name, _target))
+check("documentation current/version/link guard", not _doc_errors)
 
 print()
 if FAILS:

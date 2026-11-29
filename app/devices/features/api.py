@@ -540,6 +540,8 @@ class CanonicalState:
       sideMode, sideName, sideBrightness, sideSpeed, sideColor, sideFullColor
     * travel -> keys (per-key travel projection; other keys stay
       canonical-only extras)
+    * macros -> canonical-only lazy macro projection: the backend fills it
+      from an explicit macro read (readMacros) and to_qml() never exposes it
     * perkey -> perkey ([[r, g, b], ...])
     * layout -> layout
     * board -> boardW, boardH
@@ -568,6 +570,11 @@ class CanonicalState:
     lighting: Mapping[str, Any] = field(default_factory=dict)
     #: Travel domain: keys is the per-key magnetic-travel projection.
     travel: Mapping[str, Any] = field(default_factory=dict)
+    #: Canonical-only lazy macro projection ([{number, steps: [...]}, ...]).
+    #: Never part of the flat QML contract: to_qml() does not expose it and the
+    #: backend fills it only after an explicit macro read, so a normal state
+    #: read pays no macro-area cost.
+    macros: list = field(default_factory=list)
     #: Per-key RGB rows: [[r, g, b], ...].
     perkey: list = field(default_factory=list)
     #: Physical board layout rows (match/display/x/y/w/idx/labels/adv).
@@ -603,8 +610,9 @@ class CanonicalState:
         """Flat, QVariantMap-friendly dev projection for the QML bridge.
 
         The legacy key names/values are preserved exactly and the canonical
-        sections never leak into the map.  Keys from extra are appended
-        additively (a canonical-only key cannot overwrite a contract key).
+        sections never leak into the map (macros is canonical-only and is
+        deliberately absent here).  Keys from extra are appended additively
+        (a canonical-only key cannot overwrite a contract key).
         """
         out: dict = {}
         _update_plain(out, self.status)
@@ -650,6 +658,7 @@ class CanonicalState:
             "performance": _plain(self.performance),
             "lighting": _plain(self.lighting),
             "travel": _plain(self.travel),
+            "macros": _plain(self.macros),
             "perkey": _plain(self.perkey),
             "layout": _plain(self.layout),
             "board": _plain(self.board),

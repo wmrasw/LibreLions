@@ -7,8 +7,10 @@ import "../components"
 Item {
     id: root
     // Canonical-only page: device readiness / limits come from the nested
-    // CanonicalState view; the flat dev map is no longer read.  Macro data
-    // itself still comes from the backend macro API (readMacros/writeMacro).
+    // CanonicalState view; the flat dev map is no longer read.  Macro data is
+    // the lazy canonical.macros section (filled by backend.readMacros/
+    // readMacrosQuiet, never by a plain state read); loadMacros() still asks
+    // the backend to re-read the device and then prefers that canonical data.
     property var canonical: ({})
     function canonicalSection(name) {
         var value = root.canonical ? root.canonical[name] : null;
@@ -46,6 +48,9 @@ Item {
     property real dragMouseY: 0
     property string dragGhostText: ""
     property bool macroLoaded: false
+    // loadMacros() 触发 backend 读取并 emit updated，canonical 变化会再次进入
+    // onCanonicalChanged；用该标志防止同一次读取重入。
+    property bool macrosLoading: false
 
     onStepsChanged: root.refreshDirty()
 
@@ -102,13 +107,52 @@ Item {
         return (typeof value === "number" && value > 0) ? Math.floor(value) : 10;
     }
 
+    // 懒加载的 canonical 宏段：后端读宏成功后写入 canonical.macros（并 emit
+    // updated）；缺失或数量不符（尚未读取 / 读取失败已被清空）时返回 null。
+    function canonicalMacros() {
+        var list = root.canonical ? root.canonical.macros : null;
+        if (!list || typeof list.length !== "number"
+                || list.length !== root.macroSlotCount)
+            return null;
+        return list;
+    }
+
+    // 用一份设备宏列表重建槽位摘要并重置步骤编辑基线。
+    function applyMacros(list) {
+        if (!list || list.length !== root.macroSlotCount)
+            return false;
+        macros = list;
+        var items = [];
+        for (var n = 1; n <= root.macroSlotCount; n++) {
+            var count = 0;
+            for (var i = 0; i < macros.length; i++)
+                if (macros[i].number === n) count = macros[i].steps.length;
+            items.push({ "number": n, "count": count });
+        }
+        macroList = items;
+        syncSteps();
+        macroLoaded = true;
+        return true;
+    }
+
     function loadMacros(quiet) {
-        if (!root.deviceReady())
+        if (!root.deviceReady() || root.macrosLoading)
             return false;
         // quiet=true 用于进入页面时自动重置：真实读取设备但不闪全屏遮罩。
-        var read = quiet ? backend.readMacrosQuiet() : backend.readMacros();
+        // 读取设备会同时刷新 canonical.macros；成功后以 canonical 数据为准，
+        // canonical 尚未更新（旧后端 / 信号延迟）时用本次返回列表兜底一次。
+        root.macrosLoading = true;
+        var read = [];
+        try {
+            read = quiet ? backend.readMacrosQuiet() : backend.readMacros();
+        } finally {
+            root.macrosLoading = false;
+        }
+        var source = root.canonicalMacros();
+        if (!source && read && read.length === root.macroSlotCount)
+            source = read;
         // 读取失败不能当成“全部宏为空”，否则会清掉用户正在编辑的步骤。
-        if (!read || read.length !== root.macroSlotCount) {
+        if (!source) {
             if (!backend.message || backend.message.length === 0) {
                 var win = root.Window.window;
                 if (win && win.showToast)
@@ -116,18 +160,7 @@ Item {
             }
             return false;
         }
-        macros = read;
-        var list = [];
-        for (var n = 1; n <= root.macroSlotCount; n++) {
-            var count = 0;
-            for (var i = 0; i < macros.length; i++)
-                if (macros[i].number === n) count = macros[i].steps.length;
-            list.push({ "number": n, "count": count });
-        }
-        macroList = list;
-        syncSteps();
-        macroLoaded = true;
-        return true;
+        return root.applyMacros(source);
     }
 
     function syncSteps() {
@@ -407,7 +440,8 @@ Item {
         }
         // 只加载当前可见页面；隐藏页面在进入时由 onVisibleChanged 再读，
         // 避免首次进入配置页时为不可见的宏页额外开一次设备会话。
-        if (root.visible && !macroLoaded) loadMacros();
+        // loadMacros 自己读设备会 emit updated（canonical 刷新），防止重入。
+        if (root.visible && !macroLoaded && !root.macrosLoading) loadMacros();
     }
 
 

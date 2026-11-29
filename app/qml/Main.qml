@@ -798,6 +798,7 @@ HusWindow {
                         canonical: backend.canonicalState
                     }
                     RemapPage {
+                        objectName: "remapPage"
                         canonical: backend.canonicalState
                     }
                     KeysPage {
@@ -809,6 +810,7 @@ HusWindow {
                         canonical: backend.canonicalState
                     }
                     AdvancedPage {
+                        objectName: "advancedPage"
                         canonical: backend.canonicalState
                     }
                     MacroPage {
