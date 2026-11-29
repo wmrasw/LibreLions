@@ -28,7 +28,7 @@
 - **日志**：loguru 写到 `%LOCALAPPDATA%\LibreLions\logs\librelions.log`（1MB 轮转、保留 3 份；只保存在本机，不上传）。
 - **界面语言**：简体中文（默认）/ English。设置页切换语言会保存 `uiLanguage` 并**立即自动重启到主页**（不保留当前页；自动拉起失败时保留当前进程并提示手动重启）。CLI 仍为中文；backend 日志、非主 UI 兜底文案与动态数量文案仍为中文/简化形式。
 - **自测与截图**（当前全部通过；均为自定义 check，不是 pytest）：
-  - `python tests/run_tests.py`：**443** 项离线检查（无需设备；覆盖多设备/HAL/锁/UID/选择、功能抽象、CanonicalState/QML canonical-only、静态守卫、CanonicalState lazy macros、model-aware 能力来源、QML Remap/Advanced 重进 reset、7 文档版本/链接守卫；QML 行为覆盖仍有限）。
+  - `python tests/run_tests.py`：**444** 项离线检查（无需设备；覆盖多设备/HAL/锁/UID/选择、功能抽象、CanonicalState/QML canonical-only、静态守卫、CanonicalState lazy macros、model-aware 能力来源、QML Remap/Advanced 重进 reset、7 文档版本/链接守卫；QML 行为覆盖仍有限）。
   - `python tests/i18n_check.py`：**17** 项 i18n 检查（语言隔离、翻译完整性、qsTr 覆盖、同语言 no-op、切换保留配色）。
   - `python tests/visual_check.py`：**44** 张截图 / **14** 组亮暗对的结构 smoke（尺寸、非空白、亮暗差异；不是像素级 golden）。
   - `python -m app --selftest`：单真机自检（重生成 `docs/ui-main.png`；0 QML warning）。
@@ -380,7 +380,7 @@ python n68.py bind-macro 9 1 --apply
 
 ### 8.6 通用交互
 
-- 所有设备读写显示全窗忙碌遮罩（覆盖标题栏并拦截点击）；长操作（应用性能、恢复出厂）在后台线程执行，遮罩与阶段文案持续更新，期间界面不冻结；普通短读写仍在主线程同步执行（单次约 0.3-1s）。
+- 所有设备读写显示全窗忙碌遮罩（覆盖标题栏并拦截点击）；长操作（应用性能、恢复出厂）在后台线程执行，遮罩与阶段文案持续更新，期间界面不冻结；**async read 切片**：设备切换 `selectDeviceAsync`、手动刷新 `refreshAsync` 复用单 QThread worker 做只读状态读取，完成后由主线程 apply 并发 `deviceSwitchFinished`/`refreshFinished`（旧后端回退同步接口）；**普通短写仍在主线程同步执行**（单次约 0.3-1s），启动 initial refresh 仍同步。
 - 灯效页与宏页有未保存保护：离开页面、切换子页或切换宏槽前弹「配置未保存」对话框（留在此页 / 放弃并离开 / 保存并离开），保存失败会留在原页并保留未保存状态。
 - 弹窗统一风格（info / warning / danger 语义图标与统一按钮顺序）；危险操作（恢复出厂、删除配置、恢复默认键值、绑定长按恢复出厂等）均需确认。
 - 亮/暗主题两套配色；强调色支持默认紫、跟随系统或自定义。
@@ -429,7 +429,7 @@ python n68.py bind-macro 9 1 --apply
 ## 11. 已知限制
 
 - 仅 Windows；固件以 1.10 验证，其它固件版本的字段可能有差异。
-- 普通 HID 短读写仍在 GUI 主线程同步执行（单次约 0.3-1s）；只有长操作（应用性能、恢复出厂）后台线程化；配置保存/应用/还原仍同步（带遮罩）。
+- 普通 HID 短**写**仍在 GUI 主线程同步执行（单次约 0.3-1s）；长操作（应用性能、恢复出厂）与 **select/refresh 异步读切片**已后台线程化；配置保存/应用/还原仍同步（带遮罩）；启动 initial refresh 仍同步。
 - CLI 的整机备份/还原（dump / restore-all）在 GUI 暂无直接入口，GUI 用配置页本地配置完成等价操作（见 §9）；backup/restore 仍为主线程同步，未单独异步化。
 - 跨进程设备锁只覆盖 LibreLions CLI/GUI；官方网页驱动与其它 HID 工具不参与，仍可能抢占设备。
 - 多设备/HAL 为实验性：无第二把真机；GUI 单 active、不自动选/不 failover；重复 serial 身份会随冲突出现/消失而变化；无 serial 设备换 USB 口会换 uid/锁；断连卡按扫描次数 TTL 清理（不是墙钟）；设备丢失检测约 2 次轮询（≤5s，只清空不自动切）。
@@ -459,8 +459,8 @@ python n68.py bind-macro 9 1 --apply
 ## 13. 当前状态（v1.115.0）
 
 - 版本 **v1.115.0**（2026-11-29）；本轮只重写文档，代码未改动。
-- 架构收尾：CanonicalState 已完整投影 + **lazy `macros` 段**（canonical-only，`to_dict` 输出、`to_qml` 不输出：`[{number, steps:[{down,key,keyName,token,delay}]}]`；backend readMacros/readMacrosQuiet 成功后写入 canonical 并 emit updated，失败清空；writeMacro/clearMacro 用已校验回读刷新，bindMacro 不额外读；MacroPage 优先 canonical.macros，读取时仍触发真实设备读，返回列表仅作旧/延迟兜底；state provider 不读宏）；**10 个配置页 + Main + DeviceLanding 全部 canonical-only**，不再消费旧扁平 dev；`backend.current()` 只保留给 backend 测试/CLI，不是 QML 契约。backend 边界部分收尾：直接 n68 引用 **31 行→14 行（实际调用 27→8）**；身份/卡片元数据/本地 dump/pre-restore 已迁 [Nano68Adapter](app/devices/nano68_adapter.py)/[local_store.py](app/devices/features/nano68/local_store.py)；仍保留无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退等 seam。能力来源为 **model-aware 静态 profile/source**（base=`verified-base`，Pro/Plus=`bundle-evidence-experimental`），按 HID path PID 解析，`capabilitiesSource` Property + cards/current additive；仍是静态声明，不是设备上报。
-- 验证：443 项离线检查 / 17 项 i18n / 44 图 14 亮暗对全部 PASS（测试基线由 441 增至 443：新增 adapter platform metadata、local_store family guard）；单真机 `--selftest` 与 `--shots` / `--shots-dark`（14 页）均 0 QML warning。
+- 架构收尾：CanonicalState 已完整投影 + **lazy `macros` 段**（canonical-only，`to_dict` 输出、`to_qml` 不输出：`[{number, steps:[{down,key,keyName,token,delay}]}]`；backend readMacros/readMacrosQuiet 成功后写入 canonical 并 emit updated，失败清空；writeMacro/clearMacro 用已校验回读刷新，bindMacro 不额外读；MacroPage 优先 canonical.macros，读取时仍触发真实设备读，返回列表仅作旧/延迟兜底；state provider 不读宏）；**10 个配置页 + Main + DeviceLanding 全部 canonical-only**，不再消费旧扁平 dev；`backend.current()` 只保留给 backend 测试/CLI，不是 QML 契约。backend 边界部分收尾：直接 n68 引用 **31 行→14 行（实际调用 27→8）**；身份/卡片元数据/本地 dump/pre-restore 已迁 [Nano68Adapter](app/devices/nano68_adapter.py)/[local_store.py](app/devices/features/nano68/local_store.py)；仍保留无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退等 seam。**async read 切片**：backend 新增 `deviceSwitchFinished`/`refreshFinished` 信号与 `selectDeviceAsync(str)`/`refreshAsync()`，复用 `_HidOpWorker` 单 QThread（worker 只调用 QObject-free `_read_state_data(path)`，主线程 `_apply_read_state`/`_set_active_path`/信号）；DeviceLanding 卡片点击优先 `selectDeviceAsync`（旧后端同步 fallback，完成信号 ok 才进入），Main/Lighting/Performance 刷新按钮优先 `refreshAsync`（旧后端 fallback）；同步 `selectDevice()`/`refresh()` 签名/行为保留，普通短写仍主线程同步，启动 initial refresh 仍同步。能力来源为 **model-aware 静态 profile/source**（base=`verified-base`，Pro/Plus=`bundle-evidence-experimental`），按 HID path PID 解析，`capabilitiesSource` Property + cards/current additive；仍是静态声明，不是设备上报。
+- 验证：444 项离线检查 / 17 项 i18n / 44 图 14 亮暗对全部 PASS（本轮新增 async bridge contract）；单真机 `--selftest` 与 `--shots` / `--shots-dark`（14 页）均 0 QML warning。
 - 产品化：打包、CI、签名、自动更新暂缓；无设备侧配置档；无固件升级。
 - 逆向过程与逐版本细节不在 README 维护；需要时见 [REPORT.md](REPORT.md)、[AUDIT.md](AUDIT.md)、[ROADMAP.md](ROADMAP.md)、[HANDOFF.md](HANDOFF.md)。
 

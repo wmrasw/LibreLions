@@ -67,6 +67,7 @@ HAL 当前统一的是 **discovery / identity / session** 边界：适配器负�
 - CanonicalState 完整投影：identity / status / performance / lighting / travel / perkey / layout / board / catalogs / slots / limits / capabilities / extra + **lazy `macros` 段**（canonical-only，`to_dict` 输出、`to_qml` 不输出：`[{number, steps:[{down,key,keyName,token,delay}]}]`；readMacros/readMacrosQuiet 成功后刷新、失败清空；MacroPage 优先 canonical.macros，读取仍触发真实设备读）。
 - limits：keys=68、matrixKeys=128（校准索引空间，勿与 keys 混用）、macroSlots=10、macroBytes=0x400、层数 4；lighting 语义数组 mainForcedFullColor [1,5] / mainNoSpeed [2,3] / sideSpectrum [1] / sideUsesSpeed [0,1,3] / sideUsesColor [0,2,3]。
 - shell：Main 绑定 canonical（导航 capabilities、home polling/deviceReady 用 status.ok、侧栏固件用 status.version）；DeviceLanding 用 canonical.status.version 兜底 active 固件，卡片仍来自 `backend.devices`。
+- async read 切片：backend `selectDeviceAsync(str)`/`refreshAsync()` 复用 `_HidOpWorker` 单 QThread（worker 只做 QObject-free `_read_state_data(path)`，主线程 apply 并 emit `deviceSwitchFinished`/`refreshFinished`）；DeviceLanding 卡片点击优先 async（旧后端同步 fallback，ok 才进入），Main/Lighting/Performance 刷新按钮优先 `refreshAsync`（旧后端 fallback）；同步 `selectDevice()/refresh()` 保留，普通短写仍主线程同步。
 - backend 直接 n68 引用已由 **31 行→14 行（实际调用 27→8）**：身份/卡片元数据走 Nano68Adapter（default_name/family_metadata/family_pids/device_uid/legacy_device_uid），本地 dump/pre-restore 走 features/nano68/local_store.py（load_dump/config_fingerprint/save_pre_restore/migrate/prune/is_family_dump）。**仍保留 seam（不是 0）**：无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退。`backend.current()` 仅 backend 测试/CLI，**不是 QML 契约**。
 
 ## 7. 多设备首页与选择
@@ -104,7 +105,7 @@ HAL 当前统一的是 **discovery / identity / session** 边界：适配器负�
 
 ## 11. 测试与验证
 
-- `python tests/run_tests.py`：**443** 项离线 check（测试基线由 441 增至 443；自定义 checks，非 pytest），含 HAL、fake 多设备、选择/回滚/回主页、重复 serial 身份、per-device 锁、UID/迁移、CanonicalState/QML canonical-only、静态守卫 `QML bridge has no flat dev consumer`、CanonicalState lazy macros、model-aware 能力来源、Remap/Advanced 重进 reset、7 文档版本/链接守卫、path 重枚举、同路径换机、断连卡 dismiss 等；全部 PASS。
+- `python tests/run_tests.py`：**444** 项离线 check（本轮新增 async bridge contract；自定义 checks，非 pytest），含 HAL、fake 多设备、选择/回滚/回主页、重复 serial 身份、per-device 锁、UID/迁移、CanonicalState/QML canonical-only、静态守卫 `QML bridge has no flat dev consumer`、CanonicalState lazy macros、model-aware 能力来源、Remap/Advanced 重进 reset、async bridge contract、7 文档版本/链接守卫、path 重枚举、同路径换机、断连卡 dismiss 等；全部 PASS。
 - `python tests/i18n_check.py`：17 项 PASS。
 - `python tests/visual_check.py`：44 图 / 14 组亮暗对 PASS；这是结构 smoke（尺寸/非空白/差异），不是像素 golden。
 - 单真机 `python -m app --selftest`：0 QML warning；`--shots` / `--shots-dark`：14 页 0 warning。
