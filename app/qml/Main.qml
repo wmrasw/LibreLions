@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import HuskarUI.Basic
+import HuskarUI.Impl
 import "pages"
 import "components"
 
@@ -139,6 +140,71 @@ HusWindow {
         }
     }
 
+    // Move the three caption buttons slightly inward: the stock delegate puts
+    // the close button flush against the right edge.
+    captionBar.winButtonsDelegate: Component {
+        Row {
+            id: captionButtonsRow
+            height: parent.height
+            layoutDirection: captionBar.mirrored ? Qt.RightToLeft : Qt.LeftToRight
+
+            function registerSystemButtons() {
+                if (!captionBar.windowAgent)
+                    return;
+                captionBar.windowAgent.setSystemButton(HusWindowAgent.Minimize, captionMinButton);
+                captionBar.windowAgent.setSystemButton(HusWindowAgent.Maximize, captionMaxButton);
+                captionBar.windowAgent.setSystemButton(HusWindowAgent.Close, captionCloseButton);
+            }
+
+            Component.onCompleted: registerSystemButtons()
+            Connections {
+                target: captionBar
+                function onWindowAgentChanged() { captionButtonsRow.registerSystemButtons(); }
+            }
+
+            HusCaptionButton {
+                id: captionMinButton
+                height: parent.height
+                visible: captionBar.showMinimizeButton
+                noDisabledState: true
+                iconSource: HusIcon.LineOutlined
+                iconSize: 14
+                contentDescription: qsTr("最小化")
+                onClicked: captionBar.minimizeCallback()
+            }
+
+            HusCaptionButton {
+                id: captionMaxButton
+                height: parent.height
+                visible: captionBar.showMaximizeButton
+                noDisabledState: true
+                iconSize: 14
+                contentDescription: qsTr("最大化")
+                onClicked: captionBar.maximizeCallback()
+                contentItem: HusIconText {
+                    iconSource: HusIcon.SwitcherTwotonePath3
+                    iconSize: 14
+                    colorIcon: captionMaxButton.colorIcon
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
+
+            HusCaptionButton {
+                id: captionCloseButton
+                height: parent.height
+                visible: captionBar.showCloseButton
+                noDisabledState: true
+                iconSource: HusIcon.CloseOutlined
+                iconSize: 14
+                isError: true
+                contentDescription: qsTr("关闭")
+                onClicked: captionBar.closeCallback()
+            }
+
+            // Keep the window buttons away from the physical edge.
+            Item { width: 8; height: 1 }
+        }
+    }
     property string currentKey: "remap"
     property int lightingTab: 0
     property int keysTab: 0
