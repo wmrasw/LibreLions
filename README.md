@@ -55,8 +55,8 @@
 
 ### 当前设备状态（2026-11-27 起，重要）
 
-- 2026-11-27 经用户明确授权执行过一次恢复出厂设置；**设备当前配置为出厂默认**（键位、灯效、宏、性能、高级键均已重置）。2026-11-29 经用户明确同意并辅助完成一次完整校准：UI 所有键变绿、保存成功，保存后背光/实时上报恢复正常；校准后 `cal status --seconds 30` 采样 14 个键（A/D/F/S/Q/W/Z/I/L/O/U/1/ENTER/SCOLON）全部 calibrated(cnt=0xFF)，最大行程约 3.76mm；随后关闭 GUI 跑 `--selftest` 成功、0 QML warning。整机配置指纹仍为 8091c5c8…b50b7c（校准数据不在 dump，指纹不变是预期）；当前亮度 60、实时上报关闭、不在校准中。校准数据仍不可读取/备份/枚举；14 键采样不等于逐键证明所有键，但用户确认所有键完成且保存成功；完整校准只在本机 base NANO68 完成，不代表 Pro/Plus 或双设备。
-- 复位前完整备份 `backups/FACTORY-TEST-before-20261127-202317.json`、复位后基准 `backups/BASELINE-FACTORY.json`、配置指纹与校准验证方法等完整清单见 **[HANDOFF.md](HANDOFF.md) 的「当前设备状态与安全警告（重要）」一节（§3）**。这些是本机安全材料，已被 `.gitignore` 排除、不入库。
+- 2026-11-27 经用户明确授权执行过一次恢复出厂设置；**设备当前配置为出厂默认**（键位、灯效、宏、性能、高级键均已重置）。2026-11-29 经用户明确同意并辅助完成一次完整校准：UI 所有键变绿、保存成功，保存后背光/实时上报恢复正常；校准后 `cal status --seconds 30` 采样 14 个键（A/D/F/S/Q/W/Z/I/L/O/U/1/ENTER/SCOLON）全部 calibrated(cnt=0xFF)，最大行程约 3.76mm；随后关闭 GUI 跑 `--selftest` 成功、0 QML warning。用户随后发现并手动删除了旧基线中残留的 MT A/B 绑定（旧 `nano68-write-rollback-base.json` 的 MT 块本身非零，属更早真机测试残留、非新设置；已核对 `BASELINE-FACTORY`/`FULL-BACKUP7` 及 `FULL-BACKUP6`/`FACTORY before` 的 MT 块均为全 0，故该 MT A/B 是后续真机测试残留，不是用户配置。）；删除后 MT/DKS/TGL used 全 0、orphanReport 空、keymap advanced types 0、无失败，校准状态不受影响；新整机 dump 已保存到本地 `backups/BASELINE-CURRENT-20261129.json`（本地材料、不入库），当前整机指纹为 **5f43e0c7…9db65**；亮度 60、固件 1.10、实时上报关闭。旧 `8091c5c8…b50b7c` 是删除残留 MT 前状态（含残留 MT），仅作历史/对照，不再是当前基线。校准数据不在 dump，指纹变化来自删除残留 MT，不是校准。校准数据仍不可读取/备份/枚举；14 键采样不等于逐键证明所有键，但用户确认所有键完成且保存成功；完整校准只在本机 base NANO68 完成，不代表 Pro/Plus 或双设备。
+- 复位前完整备份 `backups/FACTORY-TEST-before-20261127-202317.json`、复位后历史基准 `backups/BASELINE-FACTORY.json`、当前基准 `backups/BASELINE-CURRENT-20261129.json`（本地、不入库）、配置指纹与校准验证方法等完整清单见 **[HANDOFF.md](HANDOFF.md) 的「当前设备状态与安全警告（重要）」一节（§3）**。这些是本机安全材料，已被 `.gitignore` 排除、不入库。
 - **未经用户明确同意，不要 restore 上述备份，也不要覆盖当前设备配置。** 是否恢复旧配置、是否需要重新校准由用户决定。
 
 ## 3. 快速开始

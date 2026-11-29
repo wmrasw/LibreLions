@@ -17,7 +17,7 @@
 3. QML 设备状态 canonical-only：10 个配置页面 + Main + DeviceLanding；无 `property var dev` / `window.dev` / `backend.current()` 消费；静态守卫 `QML bridge has no flat dev consumer` + Remap/Advanced 重进 reset 行为测试。
 4. HAL：discovery/identity/session + NANO68 9 域 features providers；多设备首页/选择/回滚/重枚举/身份迁移/重复 serial 隔离（实验性，fake/patched 验证）。
 5. 数据安全：写入回读、CLI dry-run、restore pre-restore 快照 + 自动回滚 + VID/PID 校验、高级键事务化 + 孤儿槽位清理、GUI 单实例 + 按物理设备跨进程锁。
-6. 恢复出厂：CLI/GUI 入口、两步确认、执行前自动备份；设备配置为出厂默认，基线备份已建立（见 HANDOFF）；2026-11-29 复位后完成一次完整校准（本机 base NANO68，14 键采样全部 calibrated，selftest 0 QML warning）。
+6. 恢复出厂：CLI/GUI 入口、两步确认、执行前自动备份；设备配置为出厂默认，基线备份已建立（见 HANDOFF）；2026-11-29 复位后完成一次完整校准（本机 base NANO68，14 键采样全部 calibrated，selftest 0 QML warning）；用户随后清理后续真机测试残留 MT A/B（出厂基线 MT 块均全 0，故非用户配置），当前基线 `BASELINE-CURRENT-20261129.json`、指纹 `5f43e0c7…9db65`，MT/DKS/TGL 全 0、无 orphan。
 7. 实验性 Pro/Plus 白名单（Pro 7 个 PID + Plus `0x1101`，保持可写；无真机验证，写入前必须备份；Ultra/LL 不在白名单）。
 8. 验证基线：449 主测试 + 17 i18n + visual 44 图/14 组亮暗对全 PASS（本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished））；单真机 selftest 与浅/暗截图 0 QML warning。
 9. 产品基础：i18n zh_CN/en_US、亮/暗主题、本地配置档、日志只写本地不上传、完全离线；文档已按当前状态重写。
@@ -38,7 +38,7 @@
 |---|---|---|
 | P1-R1 | **Pro/Plus 真机验证**：只读识别 → 逐域对比 → 写入 → 回读，记录型号差异 | 至少一台 Pro/Plus 完成验证；未验证前保持「实验性」角标/警告；更新文档 |
 | P1-R2 | **双设备真机**：选择/切换/拔出/重枚举/重复 serial/profile 隔离/写入串行时序 | 双设备并发与热插拔无错误数据；不自动选/不 failover 语义保持 |
-| P1-R3 | **校准状态验证（已完成：2026-11-29，仅本机 base NANO68）**：复位后经用户同意完成完整校准；`cal status --seconds 30` 采样 14 键全部 calibrated(cnt=0xFF)，最大行程约 3.76mm；关闭 GUI 后 selftest 0 QML warning；指纹仍 8091c5c8…b50b7c | 已记录结论；校准数据仍不可读/备份/枚举，不当作可从备份恢复；Pro/Plus/双设备未验证 |
+| P1-R3 | **校准状态验证（已完成：2026-11-29，仅本机 base NANO68）**：复位后经用户同意完成完整校准；`cal status --seconds 30` 采样 14 键全部 calibrated(cnt=0xFF)，最大行程约 3.76mm；关闭 GUI 后 selftest 0 QML warning；当时指纹 8091c5c8…b50b7c（清理残留 MT 前；用户删除后续真机测试残留 MT A/B 后当前 5f43e0c7…9db65，MT/DKS/TGL 全 0、无 orphan） | 已记录结论；校准数据仍不可读/备份/枚举，不当作可从备份恢复；Pro/Plus/双设备未验证 |
 | P1-R4 | **基线复验（可选）**：授权下重新 dump 并对比 `BASELINE-FACTORY` 指纹 | 逐块一致或差异有解释；优先只读 |
 
 ## P2：之后考虑
