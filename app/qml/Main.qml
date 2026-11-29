@@ -64,7 +64,7 @@ HusWindow {
                 width: 28
                 height: 28
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.verticalCenterOffset: 2
+                anchors.verticalCenterOffset: 6
                 source: Qt.resolvedUrl("../../assets/app-icon.png")
                 sourceSize: Qt.size(56, 56)
                 fillMode: Image.PreserveAspectFit
@@ -74,7 +74,7 @@ HusWindow {
 
             HusText {
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.verticalCenterOffset: 2
+                anchors.verticalCenterOffset: 6
                 text: "LibreLions"
                 font.bold: true
                 font.pixelSize: 14
@@ -89,7 +89,7 @@ HusWindow {
                 height: 30
                 radius: 6
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.verticalCenterOffset: 2
+                anchors.verticalCenterOffset: 6
                 color: captionHomeHover.hovered ? HusTheme.Primary.colorFillSecondary
                                                  : HusTheme.Primary.colorFillTertiary
                 Behavior on color { ColorAnimation { duration: 100 } }
@@ -165,7 +165,7 @@ HusWindow {
                 noDisabledState: true
                 iconSource: HusTheme.isDark ? HusIcon.MoonOutlined : HusIcon.SunOutlined
                 iconSize: 14
-                topPadding: 4
+                topPadding: 10
                 contentDescription: qsTr("明暗主题切换")
                 onClicked: captionBar.themeCallback()
             }
@@ -200,7 +200,7 @@ HusWindow {
                 noDisabledState: true
                 iconSource: HusIcon.LineOutlined
                 iconSize: 14
-                topPadding: 4
+                topPadding: 10
                 contentDescription: qsTr("最小化")
                 onClicked: captionBar.minimizeCallback()
             }
@@ -211,7 +211,7 @@ HusWindow {
                 visible: captionBar.showMaximizeButton
                 noDisabledState: true
                 iconSize: 14
-                topPadding: 4
+                topPadding: 10
                 contentDescription: qsTr("最大化")
                 onClicked: captionBar.maximizeCallback()
                 contentItem: HusIconText {
@@ -229,7 +229,7 @@ HusWindow {
                 noDisabledState: true
                 iconSource: HusIcon.CloseOutlined
                 iconSize: 14
-                topPadding: 4
+                topPadding: 10
                 isError: true
                 contentDescription: qsTr("关闭")
                 onClicked: captionBar.closeCallback()
