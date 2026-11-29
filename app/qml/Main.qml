@@ -62,8 +62,9 @@ HusWindow {
             HusAvatar {
                 size: 22
                 anchors.verticalCenter: parent.verticalCenter
-                iconSource: HusIcon.ThunderboltOutlined
-                colorBg: HusTheme.Primary.colorPrimary
+                imageSource: Qt.resolvedUrl("../../assets/app-icon.png")
+                imageMipmap: true
+                colorBg: "transparent"
             }
 
             HusText {
