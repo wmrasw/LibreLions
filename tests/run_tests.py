@@ -5954,7 +5954,7 @@ else:
     for _name in ("selectDeviceAsync", "refreshAsync", "applyLightAsync",
                   "setKeyAsync", "resetKeyAsync", "writeMacroAsync",
                   "bindMTAsync", "bindDKSAsync", "bindTGLAsync",
-                  "bindPairAsync", "bindMacroAsync"):
+                  "bindPairAsync", "bindMacroAsync", "setPerkeyManyAsync"):
         if not hasattr(_async_backend.Backend, _name):
             _async_bridge_errors.append("missing Backend." + _name)
     for _signal in ("deviceSwitchFinished", "refreshFinished"):
@@ -5969,6 +5969,7 @@ else:
             ("app/qml/pages/AdvancedPage.qml", (
                 "bindMTAsync", "bindDKSAsync", "bindTGLAsync",
                 "bindPairAsync", "bindMacroAsync")),
+            ("app/qml/pages/PerKeyPage.qml", ("setPerkeyManyAsync",)),
             ("app/qml/pages/PerformancePage.qml", ("refreshAsync",))):
         _text = (_QmlPath(ROOT) / _rel).read_text(encoding="utf-8")
         for _token in _tokens:

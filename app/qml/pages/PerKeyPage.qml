@@ -165,10 +165,38 @@ Item {
             backend.setCustomLightMode();
     }
 
+    property bool applyingPerkey: false
+
     function applyKey() {
         if (selectedIndices.length === 0) return;
+        if (typeof backend.setPerkeyManyAsync === "function") {
+            root.applyingPerkey = true;
+            var pending = null;
+            try {
+                pending = backend.setPerkeyManyAsync(selectedIndices, colorR, colorG, colorB);
+            } catch (err) {
+                pending = null;
+            }
+            if (!pending || pending.ok !== true) {
+                root.applyingPerkey = false;
+                if (pending && pending.message)
+                    backend.showToast(pending.message);
+            }
+            return;
+        }
         backend.setPerkeyMany(selectedIndices, colorR, colorG, colorB);
         syncModeAfterWrite();
+    }
+
+    Connections {
+        target: backend
+        function onOperationFinished(op, result) {
+            if (op !== "setPerkeyMany")
+                return;
+            root.applyingPerkey = false;
+            if (result && result.ok === true)
+                root.syncModeAfterWrite();
+        }
     }
 
     property string bulkMode: ""
@@ -351,7 +379,7 @@ Item {
                         focusPolicy: Qt.NoFocus
                         text: root.selectionCount() > 1 ? (qsTr("应用到 ") + root.selectionCount() + qsTr(" 键")) : qsTr("应用该键")
                         type: HusButton.Type_Primary
-                        enabled: root.selectionCount() > 0
+                        enabled: root.selectionCount() > 0 && !root.applyingPerkey && !backend.busy
                         onClicked: root.applyKey()
                     }
                     HusButton {

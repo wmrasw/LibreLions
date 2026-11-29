@@ -778,6 +778,11 @@ class _HidOpWorker(QObject):
             list(args or []), self._report))
 
     @Slot("QVariantList")
+    def runPerkeyMany(self, args) -> None:
+        self._run("setPerkeyMany", lambda: self._backend._perkey_many_work(
+            list(args or []), self._report))
+
+    @Slot("QVariantList")
     def runAdvancedBind(self, args) -> None:
         """Run one advanced-key bind transaction in the background.
 
@@ -841,6 +846,7 @@ class Backend(QObject):
     applyLightRequested = Signal("QVariantList")  # 请求队列（main -> worker）
     remapRequested = Signal("QVariantList")       # 请求队列（main -> worker）
     macroWriteRequested = Signal("QVariantList")  # 请求队列（main -> worker）
+    perkeyManyRequested = Signal("QVariantList")  # 请求队列（main -> worker）
     advancedBindRequested = Signal("QVariantList")  # 高级键绑定（main -> worker）
     readStateRequested = Signal(str)          # 状态读请求（main -> worker, path）
 
@@ -2367,6 +2373,8 @@ class Backend(QObject):
                 worker.runRemap, Qt.ConnectionType.QueuedConnection)
             self.macroWriteRequested.connect(
                 worker.runWriteMacro, Qt.ConnectionType.QueuedConnection)
+            self.perkeyManyRequested.connect(
+                worker.runPerkeyMany, Qt.ConnectionType.QueuedConnection)
             self.advancedBindRequested.connect(
                 worker.runAdvancedBind, Qt.ConnectionType.QueuedConnection)
             self.readStateRequested.connect(
@@ -2415,6 +2423,8 @@ class Backend(QObject):
                 self.macroWriteRequested.emit(list(args))
             elif op == "advancedBind":
                 self.advancedBindRequested.emit(list(args))
+            elif op == "setPerkeyMany":
+                self.perkeyManyRequested.emit(list(args))
             else:
                 raise ValueError(T("未知后台操作：%s") % op)
         except Exception as exc:  # noqa: BLE001
@@ -2616,6 +2626,10 @@ class Backend(QObject):
                 # One shared message table for MT/DKS/TGL/pair/macro; the
                 # action travels with the worker payload (also on failures).
                 text = _advanced_bind_success_text(result)
+            elif op == "setPerkeyMany":
+                text = T("已把 %d 个选中键设为 #%02X%02X%02X") % (
+                    int(result.get("count") or 0), int(result.get("r") or 0),
+                    int(result.get("g") or 0), int(result.get("b") or 0))
             else:
                 text = T("已恢复出厂设置（配置备份：%s）") % result.get("saved")
             self._say(text)
@@ -2636,6 +2650,7 @@ class Backend(QObject):
                       else T("改键失败") if op == "remap" and result.get("action") == "setKey"
                       else T("恢复失败") if op == "remap"
                       else T("保存宏失败") if op == "writeMacro"
+                      else T("多键颜色写入失败") if op == "setPerkeyMany"
                       else T("恢复出厂设置失败"))
             text = "%s：%s" % (prefix, result.get("message") or T("未知错误"))
         logger.warning("{}", text)
@@ -5348,29 +5363,51 @@ class Backend(QObject):
             })
         return catalog
 
+    def _perkey_many_work(self, args, stage=None) -> dict:
+        """Blocking multi-key RGB write + read-back, worker-safe."""
+        if len(args) != 4:
+            raise ValueError("setPerkeyMany expects 4 arguments")
+        indices, r, g, b = args
+        r, g, b = int(r), int(g), int(b)
+        if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
+            raise ValueError(T("RGB 必须在 0..255"))
+        targets = self._normalize_indices(indices)
+        provider = self._feature_provider("lighting")
+        if stage is not None:
+            stage(T("正在写入逐键颜色…"))
+        with self._device_session() as kb:
+            kb.start()
+            result = provider.write_perkey_many(kb, targets, (r, g, b))
+            kb.stop()
+        if not result.ok:
+            raise RuntimeError(result.message)
+        block = bytes((result.data or {}).get("block") or b"")
+        for idx in targets:
+            if bytes(block[idx * 3:idx * 3 + 3]) != bytes([r, g, b]):
+                raise RuntimeError(T("键 %d 回读校验不一致") % idx)
+        if stage is not None:
+            stage(T("正在读取设备状态…"))
+        return {"ok": True, "state": self._read_state_data(),
+                "count": len(targets), "r": r, "g": g, "b": b}
+
     @Slot("QVariantList", int, int, int, result="QVariantMap")
     def setPerkeyMany(self, indices, r, g, b) -> dict:
+        """Synchronous multi-key RGB (internal/CLI compatibility; QML async)."""
         guard = self._feature_guard("lighting.perkey")
         if guard:
             return guard
         try:
-            if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
-                raise ValueError(T("RGB 必须在 0..255"))
-            targets = self._normalize_indices(indices)
-            provider = self._feature_provider("lighting")
-            with self._device_session() as kb:
-                kb.start()
-                result = provider.write_perkey_many(kb, targets, (int(r), int(g), int(b)))
-                kb.stop()
-            if not result.ok:
-                raise RuntimeError(result.message)
-            block = bytes((result.data or {}).get("block") or b"")
-            for idx in targets:
-                if bytes(block[idx * 3:idx * 3 + 3]) != bytes([r, g, b]):
-                    raise RuntimeError(T("键 %d 回读校验不一致") % idx)
-            self._refresh_after_write()
-            self._say(T("已把 %d 个选中键设为 #%02X%02X%02X") % (len(targets), r, g, b))
-            return {"ok": True, "count": len(targets)}
+            result = self._perkey_many_work(
+                [indices, r, g, b], self._set_busy_stage)
+            return self._finish_long_op("setPerkeyMany", result)
         except Exception as exc:  # noqa: BLE001
             self._say(T("多键颜色写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
+
+    @Slot("QVariantList", int, int, int, result="QVariantMap")
+    def setPerkeyManyAsync(self, indices, r, g, b) -> dict:
+        """Start multi-key RGB in the background; returns pending at once."""
+        guard = self._feature_guard("lighting.perkey")
+        if guard:
+            return guard
+        return self._start_async_op("setPerkeyMany", (indices, r, g, b))
