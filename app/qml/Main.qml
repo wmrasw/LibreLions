@@ -21,8 +21,9 @@ HusWindow {
             return pageTitle(currentKey)
         return ""
     }
-    title: window.windowTitleSuffix ? "LibreLions • " + window.windowTitleSuffix
-                                   : "LibreLions"
+    // Windows already appends " - <app name>" in the taskbar for non-home
+    // windows, so keep just the page name here to avoid "LibreLions • 改键 - LibreLions".
+    title: window.windowTitleSuffix ? window.windowTitleSuffix : "LibreLions"
     color: HusTheme.Primary.colorBgBase
     property bool suppressPageTransition: false
     property bool settingsOpen: false

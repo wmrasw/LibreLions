@@ -515,7 +515,7 @@ def _qml_capability_harness() -> int:
                   and int(remap_page.property("tabIndex")) == 0)
             check("QML advanced re-entry resets layer",
                   int(advanced_page.property("currentLayer")) == 0
-                  and str(win.property("title")) == "LibreLions • 高级键")
+                  and str(win.property("title")) == "高级键")
         else:
             check("QML remap re-entry resets layer and keyboard tab", False)
             check("QML advanced re-entry resets layer", False)
