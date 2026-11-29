@@ -52,7 +52,7 @@ python tools/build_i18n.py        :: 重建 .ts/.qm（--extract / --compile 可�
 - `python tests/i18n_check.py`：**17 PASS**（TS 完整性/非中文、QML CJK 全部 qsTr、同语言 no-op、切换保留 accent 等）。
 - `python tests/visual_check.py`：**44 图 / 14 组亮暗对 PASS**（尺寸/非空白/亮暗差异）；这是结构 smoke，不是像素级 golden。
 - `python -m app --selftest`（单真机）：**0 QML warning**；`--shots` / `--shots-dark`：各 **14 页 0 warning**。
-- **2026-11-29 单真机 async 验证**：在现有基础 NANO68（固件 1.10）上实测 refreshAsync、backupAsync、同值 applyLightAsync、同值 setKeyAsync、同值 setPerkeyManyAsync、空宏 writeMacroAsync、同值 applyKeyManyAsync 与 restoreAsync；每次操作前后整机配置指纹一致（8091c5c8…b7c），设备已回读确认回到原状态。该矩阵仅覆盖单台基础设备，不代表 Pro/Plus、双设备或校准已验证。
+- **2026-11-29 单真机 async 验证**：现有基础 NANO68（固件 1.10）上先做同值矩阵（refreshAsync/backupAsync/applyLightAsync/setKeyAsync/setPerkeyManyAsync/空宏 writeMacroAsync/applyKeyManyAsync/restoreAsync，指纹一致）；随后完成 10 项**真实写 + 回滚矩阵**（非空宏保存并读回、改键后读回、MT 绑定后读回、行程改单键后读回、fillPerkey 填充后读回、bottomOptimize 翻转、backupAsync、restoreAsync、非法亮度失败、坏备份失败）；每项成功后恢复基线并校验，最终指纹仍为 8091c5c8…b7c，设备当前已确认回到原状态。该矩阵仅覆盖单台基础设备，不代表 Pro/Plus、双设备或校准已验证。
 - 已知未验证：无第二把真机、无 Pro/Plus 真机，双设备真机时序未验证；async 自动化覆盖仍以 fake harness 为主，真机只做了上述受控矩阵；设备锁只有 3 项离线回归（同线程重入/跨进程争用超时/子进程退出后可获取）；像素级 UI 回归未做。
 
 ## 5. 已知风险
