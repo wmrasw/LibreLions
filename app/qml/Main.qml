@@ -12,7 +12,17 @@ HusWindow {
     minimumWidth: 1120
     minimumHeight: 720
     visible: true
-    title: "LibreLions · NANO68"
+    readonly property string windowTitleSuffix: {
+        if (settingsOpen)
+            return qsTr("软件设置")
+        if (testOpen)
+            return qsTr("键盘测试")
+        if (viewMode === "config")
+            return pageTitle(currentKey)
+        return ""
+    }
+    title: window.windowTitleSuffix ? "LibreLions • " + window.windowTitleSuffix
+                                   : "LibreLions"
     color: HusTheme.Primary.colorBgBase
     property bool suppressPageTransition: false
     property bool settingsOpen: false
