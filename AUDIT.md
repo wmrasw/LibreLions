@@ -1,6 +1,6 @@
-# LibreLions / NANO68 项目审计（v1.116.3）
+# LibreLions / NANO68 项目审计（v1.116.4）
 
-- 审计日期：2026-11-29；审计基线：**v1.116.3**。本轮修复 Nuitka 打包版切换语言自动重启失败（v1.116.2 加 `_is_frozen_runtime()`；v1.116.3 打包分支由 QProcess.startDetached 改为 subprocess.Popen([sys.executable], DETACHED_PROCESS|CREATE_NEW_PROCESS_GROUP, DEVNULL) 并记录 pid/program/cwd，源码仍走 QProcess）；第二实例保持原生 MessageBoxW 提示；450 + 17 + visual 44/14 全 PASS。已重新构建 Nuitka standalone + portable zip；Inno/CI/签名/自动更新仍未做。
+- 审计日期：2026-11-29；审计基线：**v1.116.4**。本轮修复 Nuitka 打包版切换语言自动重启失败（v1.116.2 `_is_frozen_runtime()`；v1.116.3 Popen；v1.116.4 `_restart_executable()` 用 GetModuleFileNameW/applicationFilePath/argv0 解析真实 exe，Popen 用真实 exe + workdir=其目录，启动日志记录 restart executable/target program/cwd，源码仍走 QProcess）；第二实例保持原生 MessageBoxW 提示；450 + 17 + visual 44/14 全 PASS。已重新构建 Nuitka standalone + portable zip；Inno/CI/签名/自动更新仍未做。
 - 审计对象：MADLIONS NANO68，VID:PID `373B:1064`，固件 1.10（build `Apr  7 2025,18:22:58`，真机验证）。
 - 设备与安全基线：2026-11-27 经用户明确授权执行恢复出厂（0xEE）后，设备为**出厂默认状态**；新基准 `backups/BASELINE-FACTORY.json`（时间戳副本 `BASELINE-FACTORY-20261127.json` / `FULL-BACKUP7-20261127-202903.json`；本地材料、不入库），配置指纹 `e548b78f…1eb08f`，两次独立 dump 逐块一致，MT/TGL/DKS 孤儿槽位 0；2026-11-29 用户发现并手动删除后续真机测试残留的 MT A/B（已核对 `BASELINE-FACTORY`/`FULL-BACKUP7` 及 `FULL-BACKUP6`/`FACTORY before` 的 MT 块均为全 0，故非用户配置）；删除后 MT/DKS/TGL used 全 0、orphanReport 空、keymap advanced types 0，当前基准 `backups/BASELINE-CURRENT-20261129.json`、指纹 `5f43e0c7…9db65`；旧 8091 基线含该残留 MT，仅作历史/对照。只读真机状态守卫 `python tools/real_device_guard.py` 已 PASS：当前基线 `5f43e0c7…9db65`、MT/DKS/TGL used 0、orphan 0、monitor off；默认要求高级槽位全 0、不写设备。此前已由用户完成重启/拔插持久性验证（通过），配置在断电/重连后保持。校准数据固件不可读/不可备份；2026-11-29 经用户同意完成一次完整校准（本机 base NANO68，采样 14 键全部 calibrated，随后 selftest 0 QML warning）；**未经用户明确同意不要 restore 旧备份**。完整备份/基线/风险见 [HANDOFF.md](HANDOFF.md)「当前设备状态与安全警告」§3。
 - 文档定位：本文只描述**当前状态**，不是逐版本 changelog；已修复问题不再保留历史段落，也不引用已下线的历史文档。架构见 [PROJECT.md](PROJECT.md)，使用/协议见 [README.md](README.md)，多设备/HAL 见 [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)。
@@ -33,7 +33,7 @@
 | [app/backend.py](app/backend.py) | 5843 行；Backend 119 @Slot / 35 Signal / 13 @Property + 内部 `_HidOpWorker` 2 @Slot / 2 Signal；canonicalState/capabilitiesSource Property；直接 n68 引用 31 行→14 行（实际调用 27→8） |
 | [app/devices/](app/devices/) | HAL + features 4554 行（features/nano68 2687：api 717、catalogs 483、providers 1942、local_store 97）；adapter 暴露 family_metadata/device_uid 等平台边界 |
 | [app/qml/](app/qml/) | 24 个 `.qml`，11999 行（Main 994 + 11 页 8176 + 12 组件 2809；另有 2 个 qmldir 20 行）；10 个配置页面 + Main + DeviceLanding canonical-only |
-| [app/main.py](app/main.py) | 376 行：单实例锁、QTranslator/语言切换自动重启（Nuitka 分支 QProcess→Popen）、`--selftest`/`--shots`/`--shots-dark`、teardown_qml |
+| [app/main.py](app/main.py) | 404 行：单实例锁、QTranslator/语言切换自动重启（Nuitka 分支 QProcess→Popen）、`--selftest`/`--shots`/`--shots-dark`、teardown_qml |
 | 测试 | [tests/run_tests.py](tests/run_tests.py) 6100 行/450 项；[tests/i18n_check.py](tests/i18n_check.py) 157 行/17 项；[tests/visual_check.py](tests/visual_check.py) 186 行/44 图/14 对 |
 | i18n | zh_CN/en_US；[app/i18n.py](app/i18n.py) 431 行；TS 4558 行/814 条 0 unfinished；QM 99244 字节 |
 | GUI/设备 | PySide6 6.11+（本机 6.12）+ PyHuskarUI 0.7；仅 Windows；基础 NANO68 `373B:1064`/固件 1.10 单真机，Pro/Plus 无真机 |
@@ -99,7 +99,7 @@
 
 - **多设备**：GUI 单 active、不自动选/不 failover；重复 serial 用路径限定身份，但冲突出现/消失时身份会变，历史共用数据无法拆分；无 serial 设备换口会换 uid/锁。
 - **锁边界**：按设备锁只覆盖 LibreLions CLI/GUI；官方网页驱动/其它 HID 工具不参与，同一键盘并发仍可能被抢占。
-- **平台/i18n**：仅 Windows；仅 zh_CN/en_US，切换语言保存后自动重启到主页；Nuitka 打包版切换语言自动重启已修：`_is_frozen_runtime()` 识别 sys.frozen / globals().__compiled__；v1.116.3 打包分支由 QProcess.startDetached 改为 subprocess.Popen([sys.executable], DETACHED_PROCESS|CREATE_NEW_PROCESS_GROUP, DEVNULL)，源码仍走 QProcess。CLI/后端日志/许可兜底等非主 UI 文案仍中文；英文截图未入 docs。
+- **平台/i18n**：仅 Windows；仅 zh_CN/en_US，切换语言保存后自动重启到主页；Nuitka 打包版切换语言自动重启已修：`_is_frozen_runtime()` 识别 sys.frozen / globals().__compiled__；v1.116.3 打包分支由 QProcess.startDetached 改为 subprocess.Popen；v1.116.3 的 `subprocess.Popen([sys.executable])` 在 Nuitka 下仍可能 FileNotFoundError WinError 2（sys.executable 不一定是用户双击的 LibreLions.exe）；v1.116.4 新增 `_restart_executable()`：Windows 优先 `GetModuleFileNameW(None)` 取当前真实 exe，回退 `QCoreApplication.applicationFilePath()` → `sys.argv[0]` → `sys.executable`；Popen 使用真实 exe，workdir=其目录，启动日志记录 restart executable 与 restart target program/cwd。源码仍走 QProcess。CLI/后端日志/许可兜底等非主 UI 文案仍中文；英文截图未入 docs。
 - **固件能力**：无固件升级/bootloader 刷写；无设备侧多配置档（固件不支持）；校准数据不可读/不可备份，恢复出厂可能再次清除校准；2026-11-29 本机 base NANO68 已完成一次完整校准（采样 14 键全部 calibrated；Pro/Plus/双设备未验证）。
 - **产品化/诊断**：已用 Nuitka 4.4 + Python 3.14 + PySide6 6.12 构建 standalone + portable zip（本机验证）；Inno 安装包/CI/代码签名/自动更新仍未做，正式发布流程仍暂缓。无 clean-machine 安装验证；日志只能打开文件夹，无诊断导出。
 
@@ -141,7 +141,7 @@
 
 ## 9. 发布就绪度
 
-- **已具备**：版本统一 v1.116.3；450 + 17 + visual 44/14 全 PASS；单真机 selftest 0 QML warning；离线运行、日志本地不上传；LICENSE/NOTICE/THIRD_PARTY_NOTICES 与 9 份许可证文本齐全，关于页有 LGPL 声明/许可窗口；i18n zh/en；文档按当前状态重写；只读真机守卫 PASS（当前基线 5f43e0c7…9db65、MT/DKS/TGL 0、orphan 0、monitor off）；持久性用户已验证（重启/拔插通过）；Nuitka 打包语言重启/单实例原生提示已修（已用 Nuitka 4.4 + Python 3.14 + PySide6 6.12 构建 standalone + portable zip（本机验证）；Inno 安装包/CI/代码签名/自动更新仍未做，正式发布流程仍暂缓。）；首次配置页加载遮罩已修复（两处来源：async read 完成前 immediate 清 busy 回归覆盖；高级键首开 orphanReport 只读检查 `_quiet_io` 静默）。
+- **已具备**：版本统一 v1.116.4；450 + 17 + visual 44/14 全 PASS；单真机 selftest 0 QML warning；离线运行、日志本地不上传；LICENSE/NOTICE/THIRD_PARTY_NOTICES 与 9 份许可证文本齐全，关于页有 LGPL 声明/许可窗口；i18n zh/en；文档按当前状态重写；只读真机守卫 PASS（当前基线 5f43e0c7…9db65、MT/DKS/TGL 0、orphan 0、monitor off）；持久性用户已验证（重启/拔插通过）；Nuitka 打包语言重启/单实例原生提示已修（已用 Nuitka 4.4 + Python 3.14 + PySide6 6.12 构建 standalone + portable zip（本机验证）；Inno 安装包/CI/代码签名/自动更新仍未做，正式发布流程仍暂缓。）；首次配置页加载遮罩已修复（两处来源：async read 完成前 immediate 清 busy 回归覆盖；高级键首开 orphanReport 只读检查 `_quiet_io` 静默）。
 - **未具备**：无 Inno 安装包、无 CI、无代码签名、无自动更新（本机已有 Nuitka standalone/portable 构建）；无 clean-machine 安装验证；仅 Windows；无固件升级；无诊断导出；[SettingsPage.qml](app/qml/pages/SettingsPage.qml) 的 GitHub URL 待确认；Pro/Plus 仍实验性。
 - **若将来发布，最小阻塞项**：Inno 安装包/CI 与签名、干净 Windows 安装验证、自动更新、LGPL 合规（保持可替换 Qt/PySide6 库、携带许可文本）；不要宣称固件升级或多型号全功能。
 

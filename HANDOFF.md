@@ -1,10 +1,10 @@
 # LibreLions 交接说明（HANDOFF）
 
-> 当前版本 **v1.116.3**（2026-11-29）：修复 Nuitka 打包版切换语言自动重启失败（v1.116.2 加 `_is_frozen_runtime()`；v1.116.3 打包分支改 `subprocess.Popen([sys.executable], DETACHED_PROCESS|CREATE_NEW_PROCESS_GROUP, DEVNULL)`，源码仍走 QProcess）；第二实例保持原生 MessageBoxW 提示；测试 450 + i18n 17 + visual 44/14 全 PASS。已重新构建 Nuitka standalone + portable zip，Inno/CI/签名/自动更新仍未做。不要 reset/clean 用户材料。先读本文件 + [README.md](README.md)；架构见 [PROJECT.md](PROJECT.md)，审计/路线见 [AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)，多设备/HAL 设计见 [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)。
+> 当前版本 **v1.116.4**（2026-11-29）：修复 Nuitka 打包版切换语言自动重启失败（v1.116.2 `_is_frozen_runtime()`；v1.116.3 Popen；v1.116.4 `_restart_executable()` 用 GetModuleFileNameW/applicationFilePath/argv0 解析真实 exe，Popen 用真实 exe + workdir）；第二实例保持原生 MessageBoxW 提示；测试 450 + i18n 17 + visual 44/14 全 PASS。已重新构建 Nuitka standalone + portable zip，Inno/CI/签名/自动更新仍未做。不要 reset/clean 用户材料。先读本文件 + [README.md](README.md)；架构见 [PROJECT.md](PROJECT.md)，审计/路线见 [AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)，多设备/HAL 设计见 [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)。
 
 ## 1. 当前版本与当前结论
 
-- 版本入口：[app/main.py](app/main.py) 的 `setApplicationVersion("1.116.3")`（376 行）；项目名 LibreLions，代码 Apache-2.0、文档 CC BY 4.0。
+- 版本入口：[app/main.py](app/main.py) 的 `setApplicationVersion("1.116.4")`（404 行）；项目名 LibreLions，代码 Apache-2.0、文档 CC BY 4.0。
 - 架构现状：NANO68 状态读取先构建 [CanonicalState](app/devices/features/api.py)（完整投影 + **lazy `macros` 段**），`to_qml()` 生成旧扁平 compat 投影供 backend 内部/测试使用，`to_dict()` 经 `canonicalState` Property 给 QML；QML 设备状态全部 canonical-only：10 个页面（Lighting/PerKey/Remap/Keys/Performance/Advanced/Macro/Calibration/Config/Test）+ [Main.qml](app/qml/Main.qml) + [DeviceLanding.qml](app/qml/components/DeviceLanding.qml)，无 `property var dev` / `window.dev` / `backend.current()` 消费；[tests/run_tests.py](tests/run_tests.py) 有静态守卫 `QML bridge has no flat dev consumer`、Remap/Advanced 重进 reset 与 7 文档版本/链接守卫；能力来源为 model-aware 静态 profile/source（base=verified-base、Pro/Plus=bundle-evidence-experimental），仍非设备上报；canonical 缺失时只回退 NANO68 常量。
 - 交付边界：backend 直接 n68 引用已由 **31 行→14 行（实际调用 27→8）**；身份/卡片元数据已走 [Nano68Adapter](app/devices/nano68_adapter.py)（default_name/family_metadata/family_pids/device_uid/legacy_device_uid），本地 dump/pre-restore 已走 [local_store.py](app/devices/features/nano68/local_store.py)。**仍保留 seam（不是 0）**：无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退；`backend.current()` 仅 backend 测试/CLI，不是 QML 契约。
 - 当前设备：2026-11-27 经用户授权恢复出厂，现为出厂默认配置；2026-11-29 经用户同意完成完整校准（采样 14 键全部 calibrated）；**不要 restore 旧备份**。详见 §3。
@@ -65,7 +65,7 @@ python tools/real_device_guard.py :: 只读真机状态守卫（默认高级槽�
 - **多设备**：GUI 仍单 active，不自动选设备、不自动 failover；active 拔出约 2 次 poll（≤5s）后清空并回首页，用户自己重选；无 serial 设备重枚举会换锁/换 uid；重复 serial 用路径限定 effective uid 隔离 profile/名称，但冲突出现/消失时身份会变化，历史共用数据无法拆分时保留（仅 warning）。
 - **实验性型号**：Pro（7 个 PID）+ Plus 0x1101 仅实验性白名单且**保持可写**，共用官方 bundle 的 Fire controller 证据、无真机验证；**写入前必须备份**；Ultra/LL 不在白名单；第二型号全功能未做（新 adapter + provider 都需补）。
 - **能力声明**：capabilities 是 **model-aware 静态声明**（base=`verified-base`、Pro/Plus=`bundle-evidence-experimental`，按 HID path PID 从独立 profile 解析；`capabilitiesSource` additive），**不是设备上报**，只用于 QML 显隐/守卫，不代表设备实际能力；缺失细分键时回退粗根。
-- **i18n**：仅 zh_CN / en_US；切换语言保存后立即自动重启（回主页、不现场 retranslate、不保留当前页；拉起失败保留手动重启提示）；Nuitka 打包版切换语言自动重启修复分两步：v1.116.2 加 `_is_frozen_runtime()` 识别 sys.frozen / `__compiled__`；v1.116.3 修复 Nuitka 打包分支 `QProcess.startDetached` 返回 False，改用 `subprocess.Popen([sys.executable], cwd=exe 目录, creationflags=DETACHED_PROCESS|CREATE_NEW_PROCESS_GROUP, stdin/stdout/stderr=DEVNULL)` 并记录 pid/program/cwd；源码运行仍走 QProcess。第二实例原生 MessageBoxW 提示保留。n68 CLI/后端日志/许可兜底文案仍中文；英文截图未入 docs。
+- **i18n**：仅 zh_CN / en_US；切换语言保存后立即自动重启（回主页、不现场 retranslate、不保留当前页；拉起失败保留手动重启提示）；Nuitka 打包版切换语言自动重启修复分两步：v1.116.2 加 `_is_frozen_runtime()` 识别 sys.frozen / `__compiled__`；v1.116.3 修复 Nuitka 打包分支 `QProcess.startDetached` 返回 False，改用 `subprocess.Popen([sys.executable], cwd=exe 目录, creationflags=DETACHED_PROCESS|CREATE_NEW_PROCESS_GROUP, stdin/stdout/stderr=DEVNULL)` 并记录 pid/program/cwd；源码运行仍走 QProcess。v1.116.3 的 `subprocess.Popen([sys.executable])` 在 Nuitka 下仍可能 FileNotFoundError WinError 2（sys.executable 不一定是用户双击的 LibreLions.exe）；v1.116.4 新增 `_restart_executable()`：Windows 优先 `GetModuleFileNameW(None)` 取当前真实 exe，回退 `QCoreApplication.applicationFilePath()` → `sys.argv[0]` → `sys.executable`；Popen 使用真实 exe，workdir=其目录，启动日志记录 restart executable 与 restart target program/cwd。第二实例原生 MessageBoxW 提示保留。n68 CLI/后端日志/许可兜底文案仍中文；英文截图未入 docs。
 - **产品化**：已用 Nuitka 4.4 + Python 3.14 + PySide6 6.12 构建 standalone + portable zip（本机验证）；Inno 安装包/CI/代码签名/自动更新仍未做，正式发布流程仍暂缓。日志只写本地、不上传；官方网页驱动不参与设备锁；Windows 下第二实例用原生 MessageBoxW 提示「LibreLions 已经在运行 / 请先关闭现有窗口」，打包版无控制台也可见，源码运行同样生效。若将来发布需保持可替换 Qt/PySide6 库并携带 LGPL 文本。
 - **文档/发布前待确认**：[SettingsPage.qml](app/qml/pages/SettingsPage.qml) 的 `githubUrl` 仍硬编码 `https://github.com/wmrasw/LibreLions`，发布前需用户确认是否修改/隐藏。
 - **设备安全**：恢复出厂会清空配置并可能清除校准；校准不可读/不可备份，误校准只能重校；不要并发操作同一把键盘；不要 restore 未确认的备份。
@@ -84,7 +84,7 @@ python tools/real_device_guard.py :: 只读真机状态守卫（默认高级槽�
 
 | 路径 | 内容 |
 |---|---|
-| [app/main.py](app/main.py) | 入口（376 行）：版本/单实例锁/QTranslator/主题/语言切换自动重启（Nuitka 分支 QProcess→Popen）/`--selftest`/`--shots`/teardown_qml |
+| [app/main.py](app/main.py) | 入口（404 行）：版本/单实例锁/QTranslator/主题/语言切换自动重启（Nuitka 分支 frozen+Popen、GetModuleFileNameW 解析 exe）/`--selftest`/`--shots`/teardown_qml |
 | [app/backend.py](app/backend.py) | QML ↔ 驱动桥（5843 行；121 @Slot/37 Signal/13 @Property，含 _HidOpWorker 2/2）：canonicalState、多设备门面、feature 守卫、异步 worker、本地 profile/备份策略、legacy n68 接触点 |
 | [app/devices/](app/devices/) | HAL（4554 行）：descriptor/base/registry/nano68_adapter(257)/fake_adapter + features（api 717；nano68 2687，providers 1942/catalogs 483/local_store 97） |
 | [app/qml/](app/qml/) | 24 个 QML / 11999 行：Main 994、11 页 8176、12 组件 2809 |
@@ -97,7 +97,7 @@ python tools/real_device_guard.py :: 只读真机状态守卫（默认高级槽�
 | [tools/real_device_guard.py](tools/real_device_guard.py) | 只读真机状态守卫（119 行）：baseline/指纹/MT-DKS-TGL/孤儿/monitor 校验，默认不写设备 |
 | [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md) | 多设备/HAL 设计、接口、接入步骤、限制（实验性） |
 | [docs/](docs/) | 44 张 `ui-*.png` 截图 + CC BY 4.0 文本 |
-| [README.md](README.md) / [PROJECT.md](PROJECT.md) | 使用 + 协议摘要；架构与现状（PROJECT 已按 v1.116.3 重写） |
+| [README.md](README.md) / [PROJECT.md](PROJECT.md) | 使用 + 协议摘要；架构与现状（PROJECT 已按 v1.116.4 重写） |
 | [AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md) / [REPORT.md](REPORT.md) | 审计；路线；逆向记录 |
 | [LICENSE](LICENSE) / [NOTICE](NOTICE) / [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) / [licenses/](licenses/) | Apache-2.0；归属声明；第三方组件；9 份许可证文本（含 LGPL-3.0/GPL 全文） |
 | `backups/` / `captures/` / `archive/` | 本地设备备份/抓包/历史材料，不入库；§3 的备份都在 `backups/` |

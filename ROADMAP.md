@@ -1,4 +1,4 @@
-# LibreLions 路线图（v1.116.3，2026-11-29；Nuitka 打包语言重启修复（QProcess→Popen）/单实例原生提示；Inno/CI/签名/自动更新仍暂缓）
+# LibreLions 路线图（v1.116.4，2026-11-29；Nuitka 打包语言重启修复（QProcess→Popen）/单实例原生提示；Inno/CI/签名/自动更新仍暂缓）
 
 基于 [AUDIT.md](AUDIT.md) 的当前审计。只列当前优先级与验收标准，不记录逐版本历史；已完成项只保留「当前基线」（≤10 条）。架构见 [PROJECT.md](PROJECT.md)，设备状态/安全警告见 [HANDOFF.md](HANDOFF.md)：2026-11-27 经用户授权恢复出厂后为出厂默认配置；2026-11-29 经用户同意完成一次完整校准（本机 base NANO68，14 键采样全部 calibrated）；**未经用户明确同意不要 restore 旧备份**。
 
@@ -8,7 +8,7 @@
 2. **只描述当前状态**：不把计划写成已完成；没有真机验证的能力不宣称已验证。
 3. **单真机 + 离线测试是当前验证边界**：fake/patched 结果只作为离线证据，不代表真机。
 4. **不提前扩大支持面**：第二型号、固件升级、跨平台在协议与真机条件具备前不做承诺。
-5. **发布暂缓**：已用 Nuitka 构建/rebuilt standalone + portable zip 做本机验证（v1.116.3 修复打包重启 QProcess→Popen）；Inno/CI/签名/自动更新未做，正式发布前必须补齐。
+5. **发布暂缓**：已用 Nuitka 构建/重构建 standalone + portable zip 做本机验证（v1.116.3 QProcess→Popen；v1.116.4 `_restart_executable()` 用 GetModuleFileNameW/applicationFilePath/argv0 解析真实 exe）；Inno/CI/签名/自动更新未做，正式发布前必须补齐。
 
 ## 已完成的当前基线（≤10 条）
 

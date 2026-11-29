@@ -66,6 +66,29 @@ def _is_frozen_runtime() -> bool:
                 or globals().get("__compiled__"))
 
 
+def _restart_executable() -> str:
+    """Actual executable path for a packaged restart.
+
+    Nuitka may point sys.executable at a throwaway interpreter path rather
+    than the LibreLions.exe the user launched (notably onefile, but standalone
+    builds can also differ).  Prefer the Win32 module path, then Qt argv path.
+    """
+    if sys.platform == "win32":
+        try:
+            buf = ctypes.create_unicode_buffer(32768)
+            n = ctypes.windll.kernel32.GetModuleFileNameW(None, buf, len(buf))
+            if n:
+                return os.path.abspath(buf.value)
+        except Exception:  # noqa: BLE001
+            pass
+    for candidate in (QCoreApplication.applicationFilePath(),
+                      sys.argv[0] if sys.argv else "",
+                      sys.executable):
+        if candidate and os.path.isfile(candidate):
+            return os.path.abspath(candidate)
+    return os.path.abspath(sys.executable)
+
+
 def _notify_already_running() -> None:
     """Show a native, Qt-independent prompt for a second GUI instance."""
     title = "LibreLions"
@@ -92,13 +115,15 @@ def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -
     app.setApplicationName("LibreLions")
     app.setApplicationDisplayName("LibreLions")
     app.setOrganizationName("LibreLions")
-    app.setApplicationVersion("1.116.3")
+    app.setApplicationVersion("1.116.4")
     # A confirmed "clear local data" in the previous process is executed here,
     # before logging opens any file under %LOCALAPPDATA%/LibreLions.
     reset_done = consume_reset_request()
     log_path = setup_logging()
     logger.info("version {}, log {}, packaged={}",
                 app.applicationVersion(), log_path, _is_frozen_runtime())
+    if _is_frozen_runtime():
+        logger.info("restart executable: {}", _restart_executable())
     if reset_done:
         logger.info("本地数据已按用户请求清空")
     app.setFont(QFont("Microsoft YaHei UI", 10))
@@ -132,8 +157,11 @@ def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -
             # though Windows can start the executable.  Use the native process
             # launcher for packaged builds, which is the path that matters for
             # the restart button.
-            program = sys.executable
-            workdir = os.path.dirname(os.path.abspath(sys.executable))
+            program = _restart_executable()
+            workdir = os.path.dirname(program)
+            logger.info("重启目标 program={} cwd={} sys.executable={} argv0={}",
+                        program, workdir, sys.executable,
+                        sys.argv[0] if sys.argv else "")
             try:
                 process = subprocess.Popen(
                     [program],
