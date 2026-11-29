@@ -1,6 +1,6 @@
-# LibreLions — NANO68 控制中心（v1.116.2，收尾版）
+# LibreLions — NANO68 控制中心（v1.116.3，收尾版）
 
-> 第三方、非官方、完全离线的 MADLIONS NANO68（USB `373B:1064`）本地驱动与配置软件。当前版本 **v1.116.2**；交接、设备状态与安全警告见 [HANDOFF.md](HANDOFF.md)，审计/路线见 [AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)，多设备/HAL 设计见 [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)。本文件只描述当前架构与现状，不记录逐版本变更。
+> 第三方、非官方、完全离线的 MADLIONS NANO68（USB `373B:1064`）本地驱动与配置软件。当前版本 **v1.116.3**；交接、设备状态与安全警告见 [HANDOFF.md](HANDOFF.md)，审计/路线见 [AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)，多设备/HAL 设计见 [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)。本文件只描述当前架构与现状，不记录逐版本变更。
 
 ## 项目定位
 
@@ -22,7 +22,7 @@
 ```text
 nano68/
 ├─ app/                    PySide6 + QML GUI
-│  ├─ main.py              入口/版本/单实例锁/QTranslator/主题/Nuitka frozen 重启/--selftest/--shots（356 行）
+│  ├─ main.py              入口/版本/单实例锁/QTranslator/主题/Nuitka frozen 重启（QProcess→Popen）/--selftest/--shots（376 行）
 │  ├─ backend.py           QML ↔ 驱动桥（5843 行；121 @Slot / 37 Signal / 13 @Property，含 _HidOpWorker 2/2）
 │  ├─ devices/             HAL + NANO68 features/providers（4554 行）
 │  ├─ qml/                 24 个 QML（Main 994 + 11 页 8176 + 12 组件 2809 + 2 qmldir 20 = 11999 行）
@@ -111,7 +111,7 @@ python tools/real_device_guard.py   :: 只读真机状态守卫（默认要求�
 - 无设备侧多配置档（固件不支持），配置档用本地 JSON 文件模拟；校准数据固件不可读/不可备份，误校准只能重校；恢复出厂会清空配置并可能清除校准。2026-11-29 经用户明确同意并辅助完成一次完整校准：UI 所有键变绿、保存成功，保存后背光/实时上报恢复正常；校准后 `cal status --seconds 30` 采样 14 个键（A/D/F/S/Q/W/Z/I/L/O/U/1/ENTER/SCOLON）全部 calibrated(cnt=0xFF)，最大行程约 3.76mm；随后关闭 GUI 跑 `--selftest` 成功、0 QML warning。用户随后发现并手动删除了旧基线中残留的 MT A/B 绑定（旧 `nano68-write-rollback-base.json` 的 MT 块本身非零，属更早真机测试残留、非新设置；已核对 `BASELINE-FACTORY`/`FULL-BACKUP7` 及 `FULL-BACKUP6`/`FACTORY before` 的 MT 块均为全 0，故该 MT A/B 是后续真机测试残留，不是用户配置。）；删除后 MT/DKS/TGL used 全 0、orphanReport 空、keymap advanced types 0、无失败，校准状态不受影响；新整机 dump 已保存到本地 `backups/BASELINE-CURRENT-20261129.json`（本地材料、不入库），当前整机指纹为 **5f43e0c7…9db65**；亮度 60、固件 1.10、实时上报关闭。旧 `8091c5c8…b50b7c` 是删除残留 MT 前状态（含残留 MT），仅作历史/对照，不再是当前基线。校准数据不在 dump，指纹变化来自删除残留 MT，不是校准。校准数据仍不可读取/备份/枚举；14 键采样不等于逐键证明所有键，但用户确认所有键完成且保存成功；完整校准只在本机 base NANO68 完成，不代表 Pro/Plus 或双设备。
 - 跨进程锁只覆盖 LibreLions CLI/GUI；官方网页驱动/其它 HID 工具可抢占同一把键盘；多设备 GUI 单 active、不自动选/不 failover；重复 serial 的身份在冲突出现/消失时可能变化。
 - Pro/Plus 仅实验性白名单且可写，无真机验证，写入前必须备份；Ultra/LL 不支持；第二型号全功能未做；capabilities 为 model-aware 静态声明非设备上报。
-- i18n 仅 zh_CN/en_US；切换语言保存后自动重启（不现场 retranslate、不保留当前页，失败保留手动重启提示）；Nuitka 打包版通过 `_is_frozen_runtime()`（识别 sys.frozen 或 globals().__compiled__）直接重启 LibreLions.exe，修复打包版切换语言提示「自动重启失败」。CLI/后端日志等非主 UI 文案仍中文。
+- i18n 仅 zh_CN/en_US；切换语言保存后自动重启（不现场 retranslate、不保留当前页，失败保留手动重启提示）；Nuitka 打包版切换语言自动重启修复分两步：v1.116.2 加 `_is_frozen_runtime()` 识别 sys.frozen / `__compiled__`；v1.116.3 修复 Nuitka 打包分支 `QProcess.startDetached` 返回 False，改用 `subprocess.Popen([sys.executable], cwd=exe 目录, creationflags=DETACHED_PROCESS|CREATE_NEW_PROCESS_GROUP, stdin/stdout/stderr=DEVNULL)` 并记录 pid/program/cwd；源码运行仍走 QProcess。第二实例原生 MessageBoxW 提示保留。CLI/后端日志等非主 UI 文案仍中文。
 - 产品化：已用 Nuitka 4.4 + Python 3.14 + PySide6 6.12 构建 standalone + portable zip（本机验证）；Inno 安装包/CI/代码签名/自动更新仍未做，正式发布流程仍暂缓。日志只写本地、不上传；官方网页驱动不参与设备锁；Windows 下第二实例用原生 MessageBoxW 提示「LibreLions 已经在运行 / 请先关闭现有窗口」，打包版无控制台也可见，源码运行同样生效。
 - 视觉检查非像素 golden；QML 行为自动化覆盖有限；无第二把真机（Pro/Plus 也无真机）。
 - 设备当前为 2026-11-27 经授权恢复出厂后的默认配置；**未获明确同意不要 restore 旧备份**。2026-11-29 经用户明确同意并辅助完成一次完整校准：UI 所有键变绿、保存成功，保存后背光/实时上报恢复正常；校准后 `cal status --seconds 30` 采样 14 个键（A/D/F/S/Q/W/Z/I/L/O/U/1/ENTER/SCOLON）全部 calibrated(cnt=0xFF)，最大行程约 3.76mm；随后关闭 GUI 跑 `--selftest` 成功、0 QML warning。用户随后发现并手动删除了旧基线中残留的 MT A/B 绑定（旧 `nano68-write-rollback-base.json` 的 MT 块本身非零，属更早真机测试残留、非新设置；已核对 `BASELINE-FACTORY`/`FULL-BACKUP7` 及 `FULL-BACKUP6`/`FACTORY before` 的 MT 块均为全 0，故该 MT A/B 是后续真机测试残留，不是用户配置。）；删除后 MT/DKS/TGL used 全 0、orphanReport 空、keymap advanced types 0、无失败，校准状态不受影响；新整机 dump 已保存到本地 `backups/BASELINE-CURRENT-20261129.json`（本地材料、不入库），当前整机指纹为 **5f43e0c7…9db65**；亮度 60、固件 1.10、实时上报关闭。旧 `8091c5c8…b50b7c` 是删除残留 MT 前状态（含残留 MT），仅作历史/对照，不再是当前基线。校准数据不在 dump，指纹变化来自删除残留 MT，不是校准。校准数据仍不可读取/备份/枚举；14 键采样不等于逐键证明所有键，但用户确认所有键完成且保存成功；完整校准只在本机 base NANO68 完成，不代表 Pro/Plus 或双设备。此前已由用户完成重启/拔插持久性验证（通过），配置在断电/重连后保持。**只读真机状态守卫** `python tools/real_device_guard.py`（119 行）：打开设备→只读 dump→校验 baseline/指纹、MT/DKS/TGL used、orphan、monitor/calibrating；默认要求高级槽位全 0、不写设备，可 `--baseline`/`--expect-fingerprint`/`--allow-advanced-slots`；刚运行 PASS（当前基线 `5f43e0c7…9db65`、MT/DKS/TGL 0、orphan 0、monitor off）。详见 [HANDOFF.md](HANDOFF.md) 的设备状态章节。

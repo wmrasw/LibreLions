@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import subprocess
 import sys
 import tempfile
 
@@ -91,7 +92,7 @@ def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -
     app.setApplicationName("LibreLions")
     app.setApplicationDisplayName("LibreLions")
     app.setOrganizationName("LibreLions")
-    app.setApplicationVersion("1.116.2")
+    app.setApplicationVersion("1.116.3")
     # A confirmed "clear local data" in the previous process is executed here,
     # before logging opens any file under %LOCALAPPDATA%/LibreLions.
     reset_done = consume_reset_request()
@@ -127,20 +128,39 @@ def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -
                 pass
         frozen = _is_frozen_runtime()
         if frozen:
+            # QProcess.startDetached in a Nuitka binary can report failure even
+            # though Windows can start the executable.  Use the native process
+            # launcher for packaged builds, which is the path that matters for
+            # the restart button.
             program = sys.executable
-            args = []
             workdir = os.path.dirname(os.path.abspath(sys.executable))
+            try:
+                process = subprocess.Popen(
+                    [program],
+                    cwd=workdir,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    close_fds=True,
+                    creationflags=0x00000008 | 0x00000200,  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+                )
+                logger.info("重启目标 pid={} program={} cwd={}",
+                            process.pid, program, workdir)
+                started = True
+            except Exception as exc:  # noqa: BLE001
+                logger.opt(exception=True).warning("拉起新进程失败：{}", exc)
+                started = False
         else:
             program = sys.executable
             args = ["-m", "app"]
             workdir = os.path.dirname(HERE)
-        try:
-            started = QProcess.startDetached(program, args, workdir)
-            if isinstance(started, tuple):
-                started = bool(started[0])
-        except Exception as exc:  # noqa: BLE001
-            logger.opt(exception=True).warning("拉起新进程失败：{}", exc)
-            started = False
+            try:
+                started = QProcess.startDetached(program, args, workdir)
+                if isinstance(started, tuple):
+                    started = bool(started[0])
+            except Exception as exc:  # noqa: BLE001
+                logger.opt(exception=True).warning("拉起新进程失败：{}", exc)
+                started = False
         if not started:
             logger.error("自动重启失败，请手动重新启动 LibreLions")
             if unlocked and _GUI_LOCK is not None:
