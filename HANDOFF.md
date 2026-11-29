@@ -5,10 +5,10 @@
 ## 1. 当前版本与当前结论
 
 - 版本入口：[app/main.py](app/main.py) 的 `setApplicationVersion("1.115.0")`（329 行）；项目名 LibreLions，代码 Apache-2.0、文档 CC BY 4.0。
-- 架构现状：NANO68 状态读取先构建 [CanonicalState](app/devices/features/api.py)（完整投影），`to_qml()` 生成旧扁平 compat 投影供 backend 内部/测试使用，`to_dict()` 经 `canonicalState` Property 给 QML；QML 设备状态全部 canonical-only：10 个页面（Lighting/PerKey/Remap/Keys/Performance/Advanced/Macro/Calibration/Config/Test）+ [Main.qml](app/qml/Main.qml) + [DeviceLanding.qml](app/qml/components/DeviceLanding.qml)，无 `property var dev` / `window.dev` / `backend.current()` 消费；[tests/run_tests.py](tests/run_tests.py) 有静态守卫 `QML bridge has no flat dev consumer`；canonical 缺失时只回退 NANO68 常量。
+- 架构现状：NANO68 状态读取先构建 [CanonicalState](app/devices/features/api.py)（完整投影 + **lazy `macros` 段**），`to_qml()` 生成旧扁平 compat 投影供 backend 内部/测试使用，`to_dict()` 经 `canonicalState` Property 给 QML；QML 设备状态全部 canonical-only：10 个页面（Lighting/PerKey/Remap/Keys/Performance/Advanced/Macro/Calibration/Config/Test）+ [Main.qml](app/qml/Main.qml) + [DeviceLanding.qml](app/qml/components/DeviceLanding.qml)，无 `property var dev` / `window.dev` / `backend.current()` 消费；[tests/run_tests.py](tests/run_tests.py) 有静态守卫 `QML bridge has no flat dev consumer`、Remap/Advanced 重进 reset 与 7 文档版本/链接守卫；能力来源为 model-aware 静态 profile/source（base=verified-base、Pro/Plus=bundle-evidence-experimental），仍非设备上报；canonical 缺失时只回退 NANO68 常量。
 - 交付边界：backend 仍直接引用 n68 **31 处**（identity/family、legacy first-device fallback、`_device_hid`、本地 dump/restore/pre-restore、raw Hid fallback、io observer 等）；`backend.current()` 扁平接口仍在，只供 backend 测试/CLI，不是 QML 契约。
 - 当前设备：2026-11-27 经用户授权恢复出厂，现为出厂默认状态；校准状态未验证；**不要 restore 旧备份**。详见 §3。
-- 验证：435 + 17 + 44/14 全 PASS；单真机 selftest 0 QML warning；`--shots`/`--shots-dark` 各 14 页 0 warning。详见 §4。
+- 验证：441 + 17 + 44/14 全 PASS；单真机 selftest 0 QML warning；`--shots`/`--shots-dark` 各 14 页 0 warning。详见 §4。
 
 ## 2. 如何运行 / 测试
 
@@ -25,7 +25,7 @@ python n68.py dump --out backups/my.json        :: 整机备份（写设备前�
 python n68.py restore-all backups/my.json --apply --yes   :: 整机还原（危险，先确认）
 python n68.py clean-orphans       :: 只检测高级键孤儿槽位；--apply 才清理
 
-python tests/run_tests.py         :: 435 项离线 check（无需设备）
+python tests/run_tests.py         :: 441 项离线 check（无需设备）
 python tests/i18n_check.py        :: 17 项 i18n 检查
 python tests/visual_check.py      :: 44 图 / 14 组亮暗对结构检查（需已有 docs 截图）
 python tools/build_i18n.py        :: 重建 .ts/.qm（--extract / --compile 可分开）
@@ -48,7 +48,7 @@ python tools/build_i18n.py        :: 重建 .ts/.qm（--extract / --compile 可�
 
 ## 4. 当前验证结果
 
-- `python tests/run_tests.py`：**435 PASS**（含多设备/HAL/锁/UID/选择、Phase 0/1 功能抽象、家族/实验性、CanonicalState golden、QML canonical-only 静态守卫、收尾功能、QML fake harness）。
+- `python tests/run_tests.py`：**441 PASS**（含多设备/HAL/锁/UID/选择、Phase 0/1 功能抽象、家族/实验性、CanonicalState golden（含 lazy macros）、QML canonical-only 静态守卫、Remap/Advanced 重进 reset、7 文档版本/链接守卫、收尾功能、QML fake harness）。
 - `python tests/i18n_check.py`：**17 PASS**（TS 完整性/非中文、QML CJK 全部 qsTr、同语言 no-op、切换保留 accent 等）。
 - `python tests/visual_check.py`：**44 图 / 14 组亮暗对 PASS**（尺寸/非空白/亮暗差异）；这是结构 smoke，不是像素级 golden。
 - `python -m app --selftest`（单真机）：**0 QML warning**；`--shots` / `--shots-dark`：各 **14 页 0 warning**。
@@ -60,7 +60,7 @@ python tools/build_i18n.py        :: 重建 .ts/.qm（--extract / --compile 可�
 - **设备锁边界**：锁只覆盖 LibreLions CLI/GUI，官方网页驱动/其它 HID 工具不参与；同键盘并发可能损坏读写。
 - **多设备**：GUI 仍单 active，不自动选设备、不自动 failover；active 拔出约 2 次 poll（≤5s）后清空并回首页，用户自己重选；无 serial 设备重枚举会换锁/换 uid；重复 serial 用路径限定 effective uid 隔离 profile/名称，但冲突出现/消失时身份会变化，历史共用数据无法拆分时保留（仅 warning）。
 - **实验性型号**：Pro（7 个 PID）+ Plus 0x1101 仅实验性白名单且**保持可写**，共用官方 bundle 的 Fire controller 证据、无真机验证；**写入前必须备份**；Ultra/LL 不在白名单；第二型号全功能未做（新 adapter + provider 都需补）。
-- **能力声明**：capabilities 是静态声明（非设备上报），只用于 QML 显隐/守卫，不代表设备实际能力；缺失细分键时回退粗根。
+- **能力声明**：capabilities 是 **model-aware 静态声明**（base=`verified-base`、Pro/Plus=`bundle-evidence-experimental`，按 HID path PID 从独立 profile 解析；`capabilitiesSource` additive），**不是设备上报**，只用于 QML 显隐/守卫，不代表设备实际能力；缺失细分键时回退粗根。
 - **i18n**：仅 zh_CN / en_US；切换语言保存后立即自动重启（回主页、不现场 retranslate、不保留当前页；拉起失败保留手动重启提示）；n68 CLI/后端日志/许可兜底文案仍中文；英文截图未入 docs。
 - **产品化**：用户明确暂缓打包；无 CI、签名、自动更新；日志只写本地、不上传；官方网页驱动不参与设备锁；若将来发布需 PyInstaller `--onedir` 保留可替换 Qt/PySide6 库并携带 LGPL 文本。
 - **文档/发布前待确认**：[SettingsPage.qml](app/qml/pages/SettingsPage.qml) 的 `githubUrl` 仍硬编码 `https://github.com/wmrasw/LibreLions`，发布前需用户确认是否修改/隐藏。
@@ -69,26 +69,26 @@ python tools/build_i18n.py        :: 重建 .ts/.qm（--extract / --compile 可�
 ## 6. 下一步建议
 
 1. **真机**：找第二把 NANO68 验证多设备并发/热插拔时序；Pro/Plus 真机验证前先整机备份，验证后回读比对。基础 NANO68 可按 §3 方法确认校准状态（由用户决定是否重校）。
-2. **backend 边界**：31 处直接 n68 引用、`current()`、legacy shim、identity/family、本地 dump/restore/pre-restore、raw Hid fallback 的收敛；目标是把功能语义全部放进 features providers/HAL，backend 只留编排；改动时保持 CanonicalState golden 与 435 项测试通过。
-3. **macros**：CanonicalState 没有 macros 段，[MacroPage.qml](app/qml/pages/MacroPage.qml) 的宏数据仍走 `backend.readMacros()`/`readMacrosQuiet()`；决定是给 canonical 增加 macros 段，还是明确宏数据保持独立 API（需同步测试与文档）。
-4. **capability**：把静态声明推进到设备可上报/动态探测（或至少按型号能力表驱动），并补第二型号的 adapter + 全功能 provider，避免“能连不能配”。
+2. **backend 边界**：31 处直接 n68 引用、`current()`、legacy shim、identity/family、本地 dump/restore/pre-restore、raw Hid fallback 的收敛；目标是把功能语义全部放进 features providers/HAL，backend 只留编排；改动时保持 CanonicalState golden 与 441 项测试通过。
+3. **macros（本轮已完成）**：CanonicalState 增加 lazy `macros` 段，backend readMacros/readMacrosQuiet 成功后写入 canonical 并 emit updated、失败清空；writeMacro/clearMacro 用已校验回读刷新、bindMacro 不额外读；MacroPage 优先 canonical.macros（读取仍触发真实设备读，返回列表仅兜底）；state provider 不读宏。
+4. **capability（部分完成）**：已实现 model-aware 静态 profile/source（base=verified-base、Pro/Plus=bundle-evidence-experimental，按 HID path PID 解析）；仍非设备上报，下一步是设备可上报/动态探测，并补第二型号的 adapter + 全功能 provider。
 5. **async**：把普通短读写移出 GUI 主线程，给 backup/restore 增加 GUI 入口并后台化；保留忙碌遮罩/设备锁/回读校验语义。
 6. **发布（暂缓，先不改）**：等用户明确要求再做打包/CI/签名/自动更新决策；分发用 onedir + LGPL 可替换库，应用内许可声明保持可见，日志保持本地不上传。
-7. **文档/验证**：改 QML 后跑 435 + 17 + visual + selftest/shots；新增用户可见文案补 qsTr/T() 并重建 .ts/.qm；同步 README/PROJECT/HANDOFF 与 docs 截图。
+7. **文档/验证**：改 QML 后跑 441 + 17 + visual + selftest/shots；新增用户可见文案补 qsTr/T() 并重建 .ts/.qm；同步 README/PROJECT/HANDOFF 与 docs 截图。
 
 ## 7. 文件导航
 
 | 路径 | 内容 |
 |---|---|
 | [app/main.py](app/main.py) | 入口（329 行）：版本/单实例锁/QTranslator/主题/语言切换自动重启/`--selftest`/`--shots`/teardown_qml |
-| [app/backend.py](app/backend.py) | QML ↔ 驱动桥（4439 行；89 @Slot/25 Signal/12 @Property）：canonicalState、多设备门面、feature 守卫、异步 worker、本地 profile/备份策略、legacy n68 接触点 |
-| [app/devices/](app/devices/) | HAL（4265 行）：descriptor/base/registry/nano68_adapter/fake_adapter + features（api 708；nano68 2544，providers 1896/catalogs 483） |
-| [app/qml/](app/qml/) | 24 个 QML / 11519 行：Main 975、11 页 7801、12 组件 2743 |
+| [app/backend.py](app/backend.py) | QML ↔ 驱动桥（4607 行；89 @Slot/25 Signal/13 @Property）：canonicalState、多设备门面、feature 守卫、异步 worker、本地 profile/备份策略、legacy n68 接触点 |
+| [app/devices/](app/devices/) | HAL（4410 行）：descriptor/base/registry/nano68_adapter/fake_adapter + features（api 717；nano68 2590，providers 1942/catalogs 483） |
+| [app/qml/](app/qml/) | 24 个 QML / 11575 行：Main 977、11 页 7835、12 组件 2743 |
 | [app/layout.json](app/layout.json) | 68 键物理布局（16×5 单位；底行 SPACE 7u、RAlt/@FN/RCtrl x10/11/12、方向键 x13/14/15） |
 | [app/i18n.py](app/i18n.py) / [app/ui_settings.py](app/ui_settings.py) / [app/theme_bridge.py](app/theme_bridge.py) | i18n 431 行；ui-settings 121 行；强调色桥 88 行 |
 | [app/translations/](app/translations/) | `librelions_en_US.ts`（794 条/4439 行）、`.qm`（96387 字节） |
 | [n68.py](n68.py) | 驱动核心 + CLI（3156 行，仅标准库）：HID/协议/Nano68 会话、按设备锁、家族白名单、dump/restore/factory-reset |
-| [tests/run_tests.py](tests/run_tests.py) / [i18n_check.py](tests/i18n_check.py) / [visual_check.py](tests/visual_check.py) | 5839 行 435 项；157 行 17 项；186 行 44 图/14 对 |
+| [tests/run_tests.py](tests/run_tests.py) / [i18n_check.py](tests/i18n_check.py) / [visual_check.py](tests/visual_check.py) | 5930 行 441 项；157 行 17 项；186 行 44 图/14 对 |
 | [tools/build_i18n.py](tools/build_i18n.py) | 翻译提取/编译（326 行） |
 | [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md) | 多设备/HAL 设计、接口、接入步骤、限制（实验性） |
 | [docs/](docs/) | 44 张 `ui-*.png` 截图 + CC BY 4.0 文本 |
@@ -99,4 +99,4 @@ python tools/build_i18n.py        :: 重建 .ts/.qm（--extract / --compile 可�
 
 ## 8. 新对话开场建议
 
-> 先读 HANDOFF.md（尤其 §3 设备状态与安全）、README.md、PROJECT.md 和要改的 QML/Python 文件。当前设备为 2026-11-27 授权恢复出厂后的出厂默认状态，**未经用户同意不要 restore 任何备份**；校准状态未验证，是否重校由用户决定；固件刷写不提供。改动前跑 `python tests/run_tests.py`（435）+ `python tests/i18n_check.py`（17）建立基线，改 QML 后跑 `visual_check.py` 与 `--selftest`/`--shots`；不要改无关代码，不要 reset/clean 工作树中的用户材料。
+> 先读 HANDOFF.md（尤其 §3 设备状态与安全）、README.md、PROJECT.md 和要改的 QML/Python 文件。当前设备为 2026-11-27 授权恢复出厂后的出厂默认状态，**未经用户同意不要 restore 任何备份**；校准状态未验证，是否重校由用户决定；固件刷写不提供。改动前跑 `python tests/run_tests.py`（441）+ `python tests/i18n_check.py`（17）建立基线，改 QML 后跑 `visual_check.py` 与 `--selftest`/`--shots`；不要改无关代码，不要 reset/clean 工作树中的用户材料。

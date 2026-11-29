@@ -28,7 +28,7 @@
 - **日志**：loguru 写到 `%LOCALAPPDATA%\LibreLions\logs\librelions.log`（1MB 轮转、保留 3 份；只保存在本机，不上传）。
 - **界面语言**：简体中文（默认）/ English。设置页切换语言会保存 `uiLanguage` 并**立即自动重启到主页**（不保留当前页；自动拉起失败时保留当前进程并提示手动重启）。CLI 仍为中文；backend 日志、非主 UI 兜底文案与动态数量文案仍为中文/简化形式。
 - **自测与截图**（当前全部通过；均为自定义 check，不是 pytest）：
-  - `python tests/run_tests.py`：**435** 项离线检查（无需设备；覆盖多设备/HAL/锁/UID/选择、功能抽象、CanonicalState/QML canonical-only 与静态守卫；QML 行为覆盖有限）。
+  - `python tests/run_tests.py`：**441** 项离线检查（无需设备；覆盖多设备/HAL/锁/UID/选择、功能抽象、CanonicalState/QML canonical-only、静态守卫、CanonicalState lazy macros、model-aware 能力来源、QML Remap/Advanced 重进 reset、7 文档版本/链接守卫；QML 行为覆盖仍有限）。
   - `python tests/i18n_check.py`：**17** 项 i18n 检查（语言隔离、翻译完整性、qsTr 覆盖、同语言 no-op、切换保留配色）。
   - `python tests/visual_check.py`：**44** 张截图 / **14** 组亮暗对的结构 smoke（尺寸、非空白、亮暗差异；不是像素级 golden）。
   - `python -m app --selftest`：单真机自检（重生成 `docs/ui-main.png`；0 QML warning）。
@@ -423,7 +423,7 @@ python n68.py bind-macro 9 1 --apply
 - 选择语义：**不自动选择、不自动 failover**——active 被拔掉（约 2 次轮询；同 serial 重枚举可重新绑定除外）只清空 active 并回首页，用户自己点卡片；启动/刷新/回首页在无 active 时不自动选、不读任意键盘；切换失败时旧 active 仍在则回滚、不在则清空，绝不切到别的设备。
 - 身份：serial 非空时 uid = `serial:<serial>`（换 USB 口/重枚举不变），否则 `no-serial:<path hash>`（换口会变）；重复 serial 用路径限定 effective uid 隔离 profile/名称并带 identityWarning，但冲突出现/消失时身份会变化、历史共用数据无法拆分时保留（仅 warning）。
 - 设备锁：按物理设备分锁（serial 优先、无 serial 用 path hash），不同键盘可并行、同一把键盘串行；`N68_DEVICE_LOCK_NAME` 可强制所有设备共用一把锁（测试/兼容）。
-- capabilities 是适配器/代码的**静态声明**，不是设备上报；能力键已驱动 QML 导航/区域门控（NANO68 全部可见；缺失细分键回退粗粒度；旧后端/未连接时保持显示）。
+- capabilities 是 **model-aware 静态声明**（base=`verified-base`、Pro/Plus=`bundle-evidence-experimental`，按 HID path PID 从独立 profile 解析；8 键粗契约不变，`capabilitiesSource` additive），**不是设备上报**；能力键已驱动 QML 导航/区域门控（NANO68 全部可见；缺失细分键回退粗粒度；旧后端/未连接时保持显示）。
 - 第二型号全功能未做：新型号可被发现、选择并打开 session，也有 NANO68 provider 可参考，但第二型号的完整功能仍需实现自己的 provider。
 
 ## 11. 已知限制
@@ -459,8 +459,8 @@ python n68.py bind-macro 9 1 --apply
 ## 13. 当前状态（v1.115.0）
 
 - 版本 **v1.115.0**（2026-11-29）；本轮只重写文档，代码未改动。
-- 架构收尾：CanonicalState 已完整投影；**10 个配置页 + Main + DeviceLanding 全部 canonical-only**，不再消费旧扁平 dev；`backend.current()` 只保留给 backend 测试/CLI，不是 QML 契约。
-- 验证：435 项离线检查 / 17 项 i18n / 44 图 14 亮暗对全部 PASS；单真机 `--selftest` 与 `--shots` / `--shots-dark`（14 页）均 0 QML warning。
+- 架构收尾：CanonicalState 已完整投影 + **lazy `macros` 段**（canonical-only，`to_dict` 输出、`to_qml` 不输出：`[{number, steps:[{down,key,keyName,token,delay}]}]`；backend readMacros/readMacrosQuiet 成功后写入 canonical 并 emit updated，失败清空；writeMacro/clearMacro 用已校验回读刷新，bindMacro 不额外读；MacroPage 优先 canonical.macros，读取时仍触发真实设备读，返回列表仅作旧/延迟兜底；state provider 不读宏）；**10 个配置页 + Main + DeviceLanding 全部 canonical-only**，不再消费旧扁平 dev；`backend.current()` 只保留给 backend 测试/CLI，不是 QML 契约。能力来源为 **model-aware 静态 profile/source**（base=`verified-base`，Pro/Plus=`bundle-evidence-experimental`），按 HID path PID 解析，`capabilitiesSource` Property + cards/current additive；仍是静态声明，不是设备上报。
+- 验证：441 项离线检查 / 17 项 i18n / 44 图 14 亮暗对全部 PASS；单真机 `--selftest` 与 `--shots` / `--shots-dark`（14 页）均 0 QML warning。
 - 产品化：打包、CI、签名、自动更新暂缓；无设备侧配置档；无固件升级。
 - 逆向过程与逐版本细节不在 README 维护；需要时见 [REPORT.md](REPORT.md)、[AUDIT.md](AUDIT.md)、[ROADMAP.md](ROADMAP.md)、[HANDOFF.md](HANDOFF.md)。
 

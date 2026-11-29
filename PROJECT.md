@@ -15,7 +15,7 @@
 - **GUI**：PySide6（Qt for Python）6.11+，本机实测 6.12；PyHuskarUI 0.7（Ant Design for QML）+ HuskarUI；QML 自绘 68 键键盘图。
 - **驱动核心**：[n68.py](n68.py) 3156 行，仅 Python 标准库（ctypes 调用 Win32 HID）；CLI 29 个子命令、CMD 表 27 项；按物理设备的跨进程命名互斥锁；NANO68 家族白名单。
 - **i18n**：Qt 标准 qsTr/QTranslator/lupdate/lrelease；[app/i18n.py](app/i18n.py)（431 行）提供 `T()` 与 QML i18n 桥；当前仅 zh_CN / en_US。
-- **测试**：[tests/run_tests.py](tests/run_tests.py) 5839 行 435 项离线 check（自定义 checks，不是 pytest）；[tests/i18n_check.py](tests/i18n_check.py) 157 行 17 项；[tests/visual_check.py](tests/visual_check.py) 186 行做 44 图/14 组亮暗对结构检查。
+- **测试**：[tests/run_tests.py](tests/run_tests.py) 5930 行 441 项离线 check（自定义 checks，不是 pytest）；[tests/i18n_check.py](tests/i18n_check.py) 157 行 17 项；[tests/visual_check.py](tests/visual_check.py) 186 行做 44 图/14 组亮暗对结构检查。
 
 ## 目录与关键文件
 
@@ -23,9 +23,9 @@
 nano68/
 ├─ app/                    PySide6 + QML GUI
 │  ├─ main.py              入口/版本/单实例锁/QTranslator/主题/--selftest/--shots（329 行）
-│  ├─ backend.py           QML ↔ 驱动桥（4439 行；89 @Slot / 25 Signal / 12 @Property）
-│  ├─ devices/             HAL + NANO68 features/providers（4265 行）
-│  ├─ qml/                 24 个 QML（Main + 11 页 + 12 组件，11519 行）
+│  ├─ backend.py           QML ↔ 驱动桥（4607 行；89 @Slot / 25 Signal / 13 @Property）
+│  ├─ devices/             HAL + NANO68 features/providers（4410 行）
+│  ├─ qml/                 24 个 QML（Main 977 + 11 页 7835 + 12 组件 2743 + 2 qmldir 20 = 11575 行）
 │  ├─ layout.json          68 键物理布局（16×5 单位，底行 SPACE 7u 等）
 │  ├─ theme_bridge.py      强调色桥接与持久化（88 行）
 │  ├─ ui_settings.py       ui-settings.json 读写（121 行）
@@ -76,20 +76,20 @@ NANO68 键盘
 - **多设备门面**：backend 仍是单 active 门面——`devices`/`activeDeviceId`/`deviceCount`/`selectDevice`/`refreshDevices`；0/1/多台分别渲染首页空状态/单卡/响应式 Flow。不自动选设备、不自动 failover：active 拔出（约 2 次 poll、≤5s）只清空并回首页，用户点卡片重选；选择失败回滚旧 active。
 - **身份**：serial 非空时 uid=`serial:<serial>`（换口/重枚举稳定）；无 serial 时 `no-serial:<sha1(lower(path))[:12]>`（path 依赖）。重复 serial 用路径限定 effective uid 隔离 profile/设备名，但冲突出现/消失时身份可能变化，历史共用数据无法拆分时保留并提示。设备名与本地 profile 按 uid 独立。
 - **NANO68 家族白名单**（[n68.py](n68.py)）：基础 NANO68 VID/PID `373B:1064`，固件 1.10（build `Apr  7 2025,18:22:58`）已真机验证；Pro 7 个 PID（0x106B/0x106D/0x10FF/0x1100/0x110C/0x113A/0x1143）+ Plus 0x1101 **仅实验性白名单**，共用官方 bundle 的 Fire controller 证据、**无真机验证**；Ultra/LL 不在白名单。Pro/Plus 保持可写（9 域 facade 完整开放），**写入前必须备份**；设备卡常驻「实验性」角标，进入配置前有实验性提示（可勾选「不再提示」，按型号记录）。
-- **capabilities**：静态声明（非设备上报），`DeviceCapabilities.to_qml_dict()` 提供粗键 + 点号细分键，QML 导航/页面据此显隐；第二型号全功能未做——新增型号需先实现 adapter（matches/enumerate/probe/open/features）再补 provider。
+- **capabilities**：**model-aware 静态声明**（base=`verified-base`、Pro/Plus=`bundle-evidence-experimental`，按 HID path PID 从独立 profile 解析；`DeviceCapabilities.to_qml_dict()` 提供粗键 + 点号细分键；8 键粗契约不变，`capability_source`/`capabilitiesSource` additive），**不是设备上报**；QML 导航/页面据此显隐；第二型号全功能未做——新增型号需先实现 adapter（matches/enumerate/probe/open/features）再补 provider。
 - 设计/接口/限制详见 [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)。
 
 ## CanonicalState
 
-- **分段**：`schema`（state/capabilities/canonical 三个 schema tag）、`identity`、`status`、`performance`、`lighting`、`travel`、`perkey`、`layout`、`board`、`catalogs`、`slots`、`limits`、`capabilities`、`extra`；**没有 macros 段**，宏数据仍走 [app/backend.py](app/backend.py) 的 `readMacros()` / `readMacrosQuiet()`。
+- **分段**：`schema`（state/capabilities/canonical 三个 schema tag）、`identity`、`status`、`performance`、`lighting`、`travel`、`perkey`、`layout`、`board`、`catalogs`、`slots`、`limits`、`capabilities`、`extra`，以及 **lazy `macros` 段**（canonical-only，`to_dict` 输出、`to_qml` 不输出）：`[{number, steps:[{down,key,keyName,token,delay}]}]`。backend `readMacros/readMacrosQuiet` 成功后写入 canonical 并 emit updated，失败清空；`writeMacro/clearMacro` 用已校验回读刷新，`bindMacro` 不额外读；MacroPage 优先 `canonical.macros`，读取时仍触发真实设备读、返回列表仅作旧/延迟兜底；state provider 不读宏（正常状态读不付宏区成本）。
 - **投影**：`to_qml()` 产生与旧扁平 dev map 键集/值/顺序一致的投影（仅供 backend 内部兼容/测试）；`to_dict()` 提供 nested 视图，经 `canonicalState` Property 给 QML；状态读取顺序是协议契约，由 golden 等价测试固定。
 - **limits**：`keys=68`（layout 键数）、`matrixKeys=128`（校准矩阵索引空间，与 keys 不同、勿混用）、`macroSlots=10`、`macroBytes=0x400`、`layers=4`；`slots` 为 mt/dks/tgl 占用；灯效语义数组 `mainForcedFullColor=[1,5]`、`mainNoSpeed=[2,3]`、`sideSpectrum=[1]`、`sideUsesSpeed=[0,1,3]`、`sideUsesColor=[0,2,3]`，另有模式数/off 索引/侧灯模式数。
-- **QML 使用**：页面从 canonical 读取 layout/board/limits/slots/catalogs/lighting/status/capabilities；宏槽数取 `limits.macroSlots`、校准深度取 `limits.matrixKeys`、灯效语义取 `limits.lighting`；缺数据时回退 NANO68 常量。canonical 迁移的静态守卫与 QML harness 都在 [tests/run_tests.py](tests/run_tests.py)。
+- **QML 使用**：页面从 canonical 读取 layout/board/limits/slots/catalogs/lighting/status/capabilities 与 `macros`；宏槽数取 `limits.macroSlots`、校准深度取 `limits.matrixKeys`、灯效语义取 `limits.lighting`；缺数据时回退 NANO68 常量。QML 行为测试含 Remap/Advanced 重进 reset（layer=0 / tabIndex=0），文档守卫检查 7 文档版本/测试数/链接；都在 [tests/run_tests.py](tests/run_tests.py)。
 
 ## 测试与验证
 
 ```bat
-python tests/run_tests.py          :: 435 项离线 check（无需设备）
+python tests/run_tests.py          :: 441 项离线 check（无需设备）
 python tests/i18n_check.py         :: 17 项 i18n 检查
 python tests/visual_check.py       :: 44 图 / 14 组亮暗对结构检查（需已有截图）
 python -m app --selftest           :: 单真机只读自检（截图到 docs/ui-main.png）；需设备
@@ -98,8 +98,8 @@ python -m app --shots-dark         :: 暗色 14 页截图（*-dark.png）；需�
 python tools/build_i18n.py         :: 重建 .ts/.qm（--extract / --compile 可分开）
 ```
 
-- 当前结果：run_tests **435 PASS**；i18n_check **17 PASS**；visual_check **44 图/14 对 PASS**；单真机 selftest **0 QML warning**；`--shots` / `--shots-dark` 各 14 页 **0 warning**。
-- 测试性质：自定义 check（不是 pytest）；覆盖离线协议/后端逻辑、HAL/多设备/锁/UID/选择、CanonicalState golden、QML 静态守卫与 fake harness；QML 行为覆盖有限。visual 是结构 smoke（尺寸/非空白/亮暗差异），不是像素级 golden。
+- 当前结果：run_tests **441 PASS**；i18n_check **17 PASS**；visual_check **44 图/14 对 PASS**；单真机 selftest **0 QML warning**；`--shots` / `--shots-dark` 各 14 页 **0 warning**。
+- 测试性质：自定义 check（不是 pytest）；覆盖离线协议/后端逻辑、HAL/多设备/锁/UID/选择、CanonicalState golden（含 lazy macros 投影）、QML 静态守卫与 fake harness（含 Remap/Advanced 重进 reset）、7 文档版本/链接守卫；QML 行为覆盖仍有限。visual 是结构 smoke（尺寸/非空白/亮暗差异），不是像素级 golden。
 - 设备锁有同线程重入、跨进程争用超时、子进程退出后可获取 3 项离线回归；async 自动化覆盖限于 fake harness，真机端到端未验证。多设备仅单真机 + fake/patched 验证，双设备时序未验证。
 
 ## 已知限制
@@ -108,7 +108,7 @@ python tools/build_i18n.py         :: 重建 .ts/.qm（--extract / --compile 可
 - 普通短读写仍在 GUI 主线程（0.3–1s）；backup/restore 仍同步且 GUI 暂无入口；长操作仅 applyPerf/factoryReset 后台化。
 - 无设备侧多配置档（固件不支持），配置档用本地 JSON 文件模拟；校准数据固件不可读/不可备份，误校准只能重校；恢复出厂会清空配置并可能清除校准，复位后校准状态未验证。
 - 跨进程锁只覆盖 LibreLions CLI/GUI；官方网页驱动/其它 HID 工具可抢占同一把键盘；多设备 GUI 单 active、不自动选/不 failover；重复 serial 的身份在冲突出现/消失时可能变化。
-- Pro/Plus 仅实验性白名单且可写，无真机验证，写入前必须备份；Ultra/LL 不支持；第二型号全功能未做；capabilities 为静态声明非设备上报。
+- Pro/Plus 仅实验性白名单且可写，无真机验证，写入前必须备份；Ultra/LL 不支持；第二型号全功能未做；capabilities 为 model-aware 静态声明非设备上报。
 - i18n 仅 zh_CN/en_US；切换语言保存后自动重启（不现场 retranslate、不保留当前页，失败保留手动重启提示）；CLI/后端日志等非主 UI 文案仍中文。
 - 产品化暂缓：用户明确暂不考虑打包；无 CI、签名、自动更新；日志只写本地、不上传；官方网页驱动不参与设备锁。
 - 视觉检查非像素 golden；QML 行为自动化覆盖有限；无第二把真机（Pro/Plus 也无真机）。

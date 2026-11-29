@@ -63,8 +63,8 @@ HAL 当前统一的是 **discovery / identity / session** 边界：适配器负�
 ## 6. QML / CanonicalState 现状
 
 - QML 共 24 个文件（Main + 11 页面 + 12 组件）。**10 个配置页面 + Main + DeviceLanding 全部 canonical-only**（Lighting/Remap/Advanced/Keys/Performance/PerKey/Calibration/Test/Macro/Config 直接消费 `backend.canonicalState`）。
-- QML 层无 `property var dev` / `window.dev` / `backend.current()` 消费；测试含静态守卫 `QML bridge has no flat dev consumer`；canonical 缺失时只回退 NANO68 常量。
-- CanonicalState 完整投影：identity / status / performance / lighting / travel / perkey / layout / board / catalogs / slots / limits / capabilities / extra；**没有 macros 段**，MacroPage 宏数据仍走 `backend.readMacros()`。
+- QML 层无 `property var dev` / `window.dev` / `backend.current()` 消费；测试含静态守卫 `QML bridge has no flat dev consumer`、Remap/Advanced 重进 reset（layer=0 / tabIndex=0）与 7 文档版本/链接守卫；canonical 缺失时只回退 NANO68 常量。
+- CanonicalState 完整投影：identity / status / performance / lighting / travel / perkey / layout / board / catalogs / slots / limits / capabilities / extra + **lazy `macros` 段**（canonical-only，`to_dict` 输出、`to_qml` 不输出：`[{number, steps:[{down,key,keyName,token,delay}]}]`；readMacros/readMacrosQuiet 成功后刷新、失败清空；MacroPage 优先 canonical.macros，读取仍触发真实设备读）。
 - limits：keys=68、matrixKeys=128（校准索引空间，勿与 keys 混用）、macroSlots=10、macroBytes=0x400、层数 4；lighting 语义数组 mainForcedFullColor [1,5] / mainNoSpeed [2,3] / sideSpectrum [1] / sideUsesSpeed [0,1,3] / sideUsesColor [0,2,3]。
 - shell：Main 绑定 canonical（导航 capabilities、home polling/deviceReady 用 status.ok、侧栏固件用 status.version）；DeviceLanding 用 canonical.status.version 兜底 active 固件，卡片仍来自 `backend.devices`。
 - backend 仍直接引用 n68 **31 处**（identity/family、legacy first-device fallback、`_device_hid`、本地 dump/restore/pre-restore、raw Hid fallback、io observer 等）；`backend.current()` 扁平接口仍在，只供 backend 测试/CLI，**不是 QML 契约**。
@@ -95,7 +95,7 @@ HAL 当前统一的是 **discovery / identity / session** 边界：适配器负�
 
 - 无第二把真机 / 无 Pro/Plus 真机：双设备并发、热插拔时序、Pro/Plus 协议差异都只经过离线测试或 bundle 证据。
 - GUI 单 active，不自动选设备、不 failover；多键盘并发写入需应用层后续调度。
-- capabilities 是静态声明，不是设备上报；QML 门控只对非 NANO68 fake 子集可见。
+- capabilities 是 **model-aware 静态声明**（base=`verified-base`、Pro/Plus=`bundle-evidence-experimental`，按 HID path PID 解析；`capabilitiesSource` additive），**不是设备上报**；QML 门控只对非 NANO68 fake 子集可见。
 - 普通短读写仍在 GUI 主线程（单次约 0.3-1s）；backup/restore GUI 暂无入口且仍同步。
 - 仅 Windows；仅 zh_CN/en_US，切换语言自动重启到主页；无固件升级；无设备侧配置档；官方网页驱动不参与设备锁；日志只本地、不上传。
 - 重复 serial 的冲突身份会随设备出现/消失变化，历史共用数据无法拆分；无 serial 设备换口 UID 会变。
@@ -104,7 +104,7 @@ HAL 当前统一的是 **discovery / identity / session** 边界：适配器负�
 
 ## 11. 测试与验证
 
-- `python tests/run_tests.py`：**435** 项离线 check（自定义 checks，非 pytest），含 HAL、fake 多设备、选择/回滚/回主页、重复 serial 身份、per-device 锁、UID/迁移、CanonicalState/QML canonical-only、静态守卫 `QML bridge has no flat dev consumer`、path 重枚举、同路径换机、断连卡 dismiss 等；全部 PASS。
+- `python tests/run_tests.py`：**441** 项离线 check（自定义 checks，非 pytest），含 HAL、fake 多设备、选择/回滚/回主页、重复 serial 身份、per-device 锁、UID/迁移、CanonicalState/QML canonical-only、静态守卫 `QML bridge has no flat dev consumer`、CanonicalState lazy macros、model-aware 能力来源、Remap/Advanced 重进 reset、7 文档版本/链接守卫、path 重枚举、同路径换机、断连卡 dismiss 等；全部 PASS。
 - `python tests/i18n_check.py`：17 项 PASS。
 - `python tests/visual_check.py`：44 图 / 14 组亮暗对 PASS；这是结构 smoke（尺寸/非空白/差异），不是像素 golden。
 - 单真机 `python -m app --selftest`：0 QML warning；`--shots` / `--shots-dark`：14 页 0 warning。
