@@ -1,0 +1,2 @@
+# Build-only tooling; runtime deps are in requirements.txt.
+nuitka>=4.4

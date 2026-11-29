@@ -13,6 +13,10 @@ pre-restore-*.json
 assets/nano68-official.*
 !assets/README.md
 
+# build outputs (Nuitka/PyInstaller)
+/build/
+/dist/
+
 # python
 __pycache__/
 *.py[cod]

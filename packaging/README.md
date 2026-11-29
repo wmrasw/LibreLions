@@ -1,0 +1,48 @@
+# Nuitka packaging
+
+Standalone build for LibreLions. Inno Setup is intentionally left for a
+later step; this script only produces the portable folder and zip.
+
+## Build
+
+From the repository root:
+
+```powershell
+python -m pip install -r requirements.txt
+python -m pip install -r packaging/requirements-build.txt
+python packaging/build_nuitka.py
+```
+
+Output:
+
+```text
+build/nuitka/LibreLions.dist/      # runnable folder (exe + dependencies)
+build/LibreLions-Portable-<ver>.zip
+```
+
+The build needs a C compiler. Nuitka can download its bundled MinGW/Zig
+toolchain when none is installed; this is a one-time download.
+
+## Smoke test
+
+Run from a folder outside the repository (this avoids a local Windows
+workspace/sandbox write restriction):
+
+```powershell
+Copy-Item -Recurse build/nuitka/LibreLions.dist "$env:TEMP/LibreLionsTest"
+& "$env:TEMP/LibreLionsTest/LibreLions.exe" --selftest
+```
+
+`--selftest` must exit 0 and print `selftest ok`.
+
+## Included resources
+
+- `app/qml/**`
+- `app/layout.json`
+- `app/translations/*.qm`
+- `pyhuskarui` package data (QML/resources/shaders)
+- `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `licenses/**`
+- `docs/LICENSE-CC-BY-4.0.txt`
+
+The packaged app keeps user data under `%LOCALAPPDATA%\LibreLions`, so the
+portable zip is no-install but not data-portable.
