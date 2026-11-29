@@ -783,6 +783,11 @@ class _HidOpWorker(QObject):
             list(args or []), self._report))
 
     @Slot("QVariantList")
+    def runFillPerkey(self, args) -> None:
+        self._run("fillPerkey", lambda: self._backend._fill_perkey_work(
+            list(args or []), self._report))
+
+    @Slot("QVariantList")
     def runAdvancedBind(self, args) -> None:
         """Run one advanced-key bind transaction in the background.
 
@@ -847,6 +852,7 @@ class Backend(QObject):
     remapRequested = Signal("QVariantList")       # 请求队列（main -> worker）
     macroWriteRequested = Signal("QVariantList")  # 请求队列（main -> worker）
     perkeyManyRequested = Signal("QVariantList")  # 请求队列（main -> worker）
+    fillPerkeyRequested = Signal("QVariantList")  # 请求队列（main -> worker）
     advancedBindRequested = Signal("QVariantList")  # 高级键绑定（main -> worker）
     readStateRequested = Signal(str)          # 状态读请求（main -> worker, path）
 
@@ -2375,6 +2381,8 @@ class Backend(QObject):
                 worker.runWriteMacro, Qt.ConnectionType.QueuedConnection)
             self.perkeyManyRequested.connect(
                 worker.runPerkeyMany, Qt.ConnectionType.QueuedConnection)
+            self.fillPerkeyRequested.connect(
+                worker.runFillPerkey, Qt.ConnectionType.QueuedConnection)
             self.advancedBindRequested.connect(
                 worker.runAdvancedBind, Qt.ConnectionType.QueuedConnection)
             self.readStateRequested.connect(
@@ -2425,6 +2433,8 @@ class Backend(QObject):
                 self.advancedBindRequested.emit(list(args))
             elif op == "setPerkeyMany":
                 self.perkeyManyRequested.emit(list(args))
+            elif op == "fillPerkey":
+                self.fillPerkeyRequested.emit(list(args))
             else:
                 raise ValueError(T("未知后台操作：%s") % op)
         except Exception as exc:  # noqa: BLE001
@@ -2630,6 +2640,10 @@ class Backend(QObject):
                 text = T("已把 %d 个选中键设为 #%02X%02X%02X") % (
                     int(result.get("count") or 0), int(result.get("r") or 0),
                     int(result.get("g") or 0), int(result.get("b") or 0))
+            elif op == "fillPerkey":
+                text = T("已把 %d 个键填充为 #%02X%02X%02X") % (
+                    int(result.get("count") or 0), int(result.get("r") or 0),
+                    int(result.get("g") or 0), int(result.get("b") or 0))
             else:
                 text = T("已恢复出厂设置（配置备份：%s）") % result.get("saved")
             self._say(text)
@@ -2651,6 +2665,7 @@ class Backend(QObject):
                       else T("恢复失败") if op == "remap"
                       else T("保存宏失败") if op == "writeMacro"
                       else T("多键颜色写入失败") if op == "setPerkeyMany"
+                      else T("批量填充失败") if op == "fillPerkey"
                       else T("恢复出厂设置失败"))
             text = "%s：%s" % (prefix, result.get("message") or T("未知错误"))
         logger.warning("{}", text)
@@ -4343,39 +4358,59 @@ class Backend(QObject):
         except Exception as exc:  # noqa: BLE001
             self._say(T("写入逐键颜色失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
+    def _fill_perkey_work(self, args, stage=None) -> dict:
+        """Blocking all-key RGB fill + read-back, worker-safe."""
+        if len(args) != 3:
+            raise ValueError("fillPerkey expects 3 arguments")
+        r, g, b = [int(v) for v in args]
+        if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
+            raise ValueError(T("RGB 必须在 0..255"))
+        targets = []
+        info = self._info or {}
+        for item in info.get("layout", []):
+            idx = item.get("idx", -1)
+            if idx >= 0:
+                targets.append(idx)
+        if not targets:
+            targets = list(range(128))
+        provider = self._feature_provider("lighting")
+        if stage is not None:
+            stage(T("正在写入全部键灯…"))
+        with self._device_session() as kb:
+            kb.start()
+            result = provider.write_perkey_many(kb, targets, (r, g, b))
+            kb.stop()
+        if not result.ok:
+            raise RuntimeError(result.message)
+        block = bytes((result.data or {}).get("block") or b"")
+        for idx in targets:
+            if bytes(block[idx * 3:idx * 3 + 3]) != bytes([r, g, b]):
+                raise RuntimeError(T("键 %d 回读校验不一致") % idx)
+        if stage is not None:
+            stage(T("正在读取设备状态…"))
+        return {"ok": True, "state": self._read_state_data(),
+                "count": len(targets), "r": r, "g": g, "b": b}
+
     @Slot(int, int, int, result="QVariantMap")
     def fillPerkey(self, r, g, b) -> dict:
+        """Synchronous all-key RGB fill (internal/CLI compatibility; QML async)."""
         guard = self._feature_guard("lighting.perkey")
         if guard:
             return guard
         try:
-            if not (0 <= r <= 255 and 0 <= g <= 255 and 0 <= b <= 255):
-                raise ValueError(T("RGB 必须在 0..255"))
-            targets = []
-            info = self._info or {}
-            for item in info.get("layout", []):
-                idx = item.get("idx", -1)
-                if idx >= 0:
-                    targets.append(idx)
-            if not targets:
-                targets = list(range(128))
-            provider = self._feature_provider("lighting")
-            with self._device_session() as kb:
-                kb.start()
-                result = provider.write_perkey_many(kb, targets, (int(r), int(g), int(b)))
-                kb.stop()
-            if not result.ok:
-                raise RuntimeError(result.message)
-            block = bytes((result.data or {}).get("block") or b"")
-            for idx in targets:
-                if bytes(block[idx * 3:idx * 3 + 3]) != bytes([r, g, b]):
-                    raise RuntimeError(T("键 %d 回读校验不一致") % idx)
-            self._refresh_after_write()
-            self._say(T("已把 %d 个键填充为 #%02X%02X%02X") % (len(targets), r, g, b))
-            return {"ok": True}
+            result = self._fill_perkey_work([r, g, b], self._set_busy_stage)
+            return self._finish_long_op("fillPerkey", result)
         except Exception as exc:  # noqa: BLE001
             self._say(T("批量填充失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, int, result="QVariantMap")
+    def fillPerkeyAsync(self, r, g, b) -> dict:
+        """Start the all-key RGB fill in the background; returns pending at once."""
+        guard = self._feature_guard("lighting.perkey")
+        if guard:
+            return guard
+        return self._start_async_op("fillPerkey", (r, g, b))
     @Slot(result="QVariantMap")
     def setCustomLightMode(self) -> dict:
         guard = self._feature_guard("lighting.custom_mode")

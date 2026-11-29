@@ -191,11 +191,17 @@ Item {
     Connections {
         target: backend
         function onOperationFinished(op, result) {
-            if (op !== "setPerkeyMany")
+            if (op === "setPerkeyMany") {
+                root.applyingPerkey = false;
+                if (result && result.ok === true)
+                    root.syncModeAfterWrite();
                 return;
-            root.applyingPerkey = false;
-            if (result && result.ok === true)
-                root.syncModeAfterWrite();
+            }
+            if (op === "fillPerkey") {
+                root.applyingBulk = false;
+                if (result && result.ok === true)
+                    root.syncModeAfterWrite();
+            }
         }
     }
 
@@ -206,12 +212,44 @@ Item {
         bulkConfirm.open();
     }
 
+    property bool applyingBulk: false
+
     function fillAll() {
+        if (typeof backend.fillPerkeyAsync === "function") {
+            root.applyingBulk = true;
+            var pending = null;
+            try {
+                pending = backend.fillPerkeyAsync(colorR, colorG, colorB);
+            } catch (err) {
+                pending = null;
+            }
+            if (!pending || pending.ok !== true) {
+                root.applyingBulk = false;
+                if (pending && pending.message)
+                    backend.showToast(pending.message);
+            }
+            return;
+        }
         backend.fillPerkey(colorR, colorG, colorB);
         syncModeAfterWrite();
     }
 
     function clearAll() {
+        if (typeof backend.fillPerkeyAsync === "function") {
+            root.applyingBulk = true;
+            var pending = null;
+            try {
+                pending = backend.fillPerkeyAsync(0, 0, 0);
+            } catch (err) {
+                pending = null;
+            }
+            if (!pending || pending.ok !== true) {
+                root.applyingBulk = false;
+                if (pending && pending.message)
+                    backend.showToast(pending.message);
+            }
+            return;
+        }
         backend.fillPerkey(0, 0, 0);
         syncModeAfterWrite();
     }
