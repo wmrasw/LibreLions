@@ -1,6 +1,6 @@
 # LibreLions 路线图（v1.116.0，2026-11-29；收尾版：4 项动态 async 行为测试 + ConfigPage 完整备份/还原）
 
-基于 [AUDIT.md](AUDIT.md) 的当前审计。只列当前优先级与验收标准，不记录逐版本历史；已完成项只保留「当前基线」（≤10 条）。架构见 [PROJECT.md](PROJECT.md)，设备状态/安全警告见 [HANDOFF.md](HANDOFF.md)：2026-11-27 经用户授权恢复出厂后为出厂默认，校准状态未验证，**未经用户明确同意不要 restore 旧备份**。
+基于 [AUDIT.md](AUDIT.md) 的当前审计。只列当前优先级与验收标准，不记录逐版本历史；已完成项只保留「当前基线」（≤10 条）。架构见 [PROJECT.md](PROJECT.md)，设备状态/安全警告见 [HANDOFF.md](HANDOFF.md)：2026-11-27 经用户授权恢复出厂后为出厂默认配置；2026-11-29 经用户同意完成一次完整校准（本机 base NANO68，14 键采样全部 calibrated）；**未经用户明确同意不要 restore 旧备份**。
 
 ## 原则
 
@@ -17,7 +17,7 @@
 3. QML 设备状态 canonical-only：10 个配置页面 + Main + DeviceLanding；无 `property var dev` / `window.dev` / `backend.current()` 消费；静态守卫 `QML bridge has no flat dev consumer` + Remap/Advanced 重进 reset 行为测试。
 4. HAL：discovery/identity/session + NANO68 9 域 features providers；多设备首页/选择/回滚/重枚举/身份迁移/重复 serial 隔离（实验性，fake/patched 验证）。
 5. 数据安全：写入回读、CLI dry-run、restore pre-restore 快照 + 自动回滚 + VID/PID 校验、高级键事务化 + 孤儿槽位清理、GUI 单实例 + 按物理设备跨进程锁。
-6. 恢复出厂：CLI/GUI 入口、两步确认、执行前自动备份；设备当前为出厂默认，基线备份已建立（见 HANDOFF）。
+6. 恢复出厂：CLI/GUI 入口、两步确认、执行前自动备份；设备配置为出厂默认，基线备份已建立（见 HANDOFF）；2026-11-29 复位后完成一次完整校准（本机 base NANO68，14 键采样全部 calibrated，selftest 0 QML warning）。
 7. 实验性 Pro/Plus 白名单（Pro 7 个 PID + Plus `0x1101`，保持可写；无真机验证，写入前必须备份；Ultra/LL 不在白名单）。
 8. 验证基线：448 主测试 + 17 i18n + visual 44 图/14 组亮暗对全 PASS（本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished））；单真机 selftest 与浅/暗截图 0 QML warning。
 9. 产品基础：i18n zh_CN/en_US、亮/暗主题、本地配置档、日志只写本地不上传、完全离线；文档已按当前状态重写。
@@ -38,7 +38,7 @@
 |---|---|---|
 | P1-R1 | **Pro/Plus 真机验证**：只读识别 → 逐域对比 → 写入 → 回读，记录型号差异 | 至少一台 Pro/Plus 完成验证；未验证前保持「实验性」角标/警告；更新文档 |
 | P1-R2 | **双设备真机**：选择/切换/拔出/重枚举/重复 serial/profile 隔离/写入串行时序 | 双设备并发与热插拔无错误数据；不自动选/不 failover 语义保持 |
-| P1-R3 | **校准状态验证**：`python n68.py cal status --seconds 10` 期间按键采样，确认复位后校准是否需要重校 | 记录校准状态结论；校准不当作可从备份恢复的数据 |
+| P1-R3 | **校准状态验证（已完成：2026-11-29，仅本机 base NANO68）**：复位后经用户同意完成完整校准；`cal status --seconds 30` 采样 14 键全部 calibrated(cnt=0xFF)，最大行程约 3.76mm；关闭 GUI 后 selftest 0 QML warning；指纹仍 8091c5c8…b50b7c | 已记录结论；校准数据仍不可读/备份/枚举，不当作可从备份恢复；Pro/Plus/双设备未验证 |
 | P1-R4 | **基线复验（可选）**：授权下重新 dump 并对比 `BASELINE-FACTORY` 指纹 | 逐块一致或差异有解释；优先只读 |
 
 ## P2：之后考虑

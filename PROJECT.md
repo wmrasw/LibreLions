@@ -106,13 +106,13 @@ python tools/build_i18n.py         :: 重建 .ts/.qm（--extract / --compile 可
 
 - 仅 Windows；协议基于固件 1.10，其它固件字段可能不同；无固件升级功能（bootloader 刷写不提供）。
 - 大部分配置写已异步化（灯效/改键/宏/高级键/逐键 RGB/fill-clear/行程性能批量/完整 backup+restore）；仍同步：initial refresh、校准 begin/save/monitor、少量辅助模式切换；GUI backup/restore 已可用（ConfigPage 卡片，async 优先）。
-- 无设备侧多配置档（固件不支持），配置档用本地 JSON 文件模拟；校准数据固件不可读/不可备份，误校准只能重校；恢复出厂会清空配置并可能清除校准，复位后校准状态未验证。
+- 无设备侧多配置档（固件不支持），配置档用本地 JSON 文件模拟；校准数据固件不可读/不可备份，误校准只能重校；恢复出厂会清空配置并可能清除校准。2026-11-29 经用户明确同意并辅助完成一次完整校准：UI 所有键变绿、保存成功，保存后背光/实时上报恢复正常；校准后 `cal status --seconds 30` 采样 14 个键（A/D/F/S/Q/W/Z/I/L/O/U/1/ENTER/SCOLON）全部 calibrated(cnt=0xFF)，最大行程约 3.76mm；随后关闭 GUI 跑 `--selftest` 成功、0 QML warning。整机配置指纹仍为 8091c5c8…b50b7c（校准数据不在 dump，指纹不变是预期）；当前亮度 60、实时上报关闭、不在校准中。校准数据仍不可读取/备份/枚举；14 键采样不等于逐键证明所有键，但用户确认所有键完成且保存成功；完整校准只在本机 base NANO68 完成，不代表 Pro/Plus 或双设备。
 - 跨进程锁只覆盖 LibreLions CLI/GUI；官方网页驱动/其它 HID 工具可抢占同一把键盘；多设备 GUI 单 active、不自动选/不 failover；重复 serial 的身份在冲突出现/消失时可能变化。
 - Pro/Plus 仅实验性白名单且可写，无真机验证，写入前必须备份；Ultra/LL 不支持；第二型号全功能未做；capabilities 为 model-aware 静态声明非设备上报。
 - i18n 仅 zh_CN/en_US；切换语言保存后自动重启（不现场 retranslate、不保留当前页，失败保留手动重启提示）；CLI/后端日志等非主 UI 文案仍中文。
 - 产品化暂缓：用户明确暂不考虑打包；无 CI、签名、自动更新；日志只写本地、不上传；官方网页驱动不参与设备锁。
 - 视觉检查非像素 golden；QML 行为自动化覆盖有限；无第二把真机（Pro/Plus 也无真机）。
-- 设备当前为 2026-11-27 经授权恢复出厂后的默认状态；**未获明确同意不要 restore 旧备份**；校准状态未验证。详见 [HANDOFF.md](HANDOFF.md) 的设备状态章节。
+- 设备当前为 2026-11-27 经授权恢复出厂后的默认配置；**未获明确同意不要 restore 旧备份**。2026-11-29 经用户明确同意并辅助完成一次完整校准：UI 所有键变绿、保存成功，保存后背光/实时上报恢复正常；校准后 `cal status --seconds 30` 采样 14 个键（A/D/F/S/Q/W/Z/I/L/O/U/1/ENTER/SCOLON）全部 calibrated(cnt=0xFF)，最大行程约 3.76mm；随后关闭 GUI 跑 `--selftest` 成功、0 QML warning。整机配置指纹仍为 8091c5c8…b50b7c（校准数据不在 dump，指纹不变是预期）；当前亮度 60、实时上报关闭、不在校准中。校准数据仍不可读取/备份/枚举；14 键采样不等于逐键证明所有键，但用户确认所有键完成且保存成功；完整校准只在本机 base NANO68 完成，不代表 Pro/Plus 或双设备。详见 [HANDOFF.md](HANDOFF.md) 的设备状态章节。
 
 ## 许可证
 

@@ -2,7 +2,7 @@
 
 - 审计日期：2026-11-29；审计基线：**v1.116.0**（收尾版）。本轮新增 4 项动态 async 行为测试（applyLight pending/完成/busy、失败释放、backupAsync 文件、restoreAsync 校验）与 ConfigPage 完整备份/还原 GUI；448 + 17 + visual 44/14 全 PASS。
 - 审计对象：MADLIONS NANO68，VID:PID `373B:1064`，固件 1.10（build `Apr  7 2025,18:22:58`，真机验证）。
-- 设备与安全基线：2026-11-27 经用户明确授权执行恢复出厂（0xEE）后，设备为**出厂默认状态**；新基准 `backups/BASELINE-FACTORY.json`（时间戳副本 `BASELINE-FACTORY-20261127.json` / `FULL-BACKUP7-20261127-202903.json`；本地材料、不入库），配置指纹 `e548b78f…1eb08f`，两次独立 dump 逐块一致，MT/TGL/DKS 孤儿槽位 0。校准数据固件不可读/不可备份，复位后校准状态未验证；**未经用户明确同意不要 restore 旧备份**。完整备份/基线/风险见 [HANDOFF.md](HANDOFF.md)「当前设备状态与安全警告」§3。
+- 设备与安全基线：2026-11-27 经用户明确授权执行恢复出厂（0xEE）后，设备为**出厂默认状态**；新基准 `backups/BASELINE-FACTORY.json`（时间戳副本 `BASELINE-FACTORY-20261127.json` / `FULL-BACKUP7-20261127-202903.json`；本地材料、不入库），配置指纹 `e548b78f…1eb08f`，两次独立 dump 逐块一致，MT/TGL/DKS 孤儿槽位 0。校准数据固件不可读/不可备份；2026-11-29 经用户同意完成一次完整校准（本机 base NANO68，采样 14 键全部 calibrated，随后 selftest 0 QML warning）；**未经用户明确同意不要 restore 旧备份**。完整备份/基线/风险见 [HANDOFF.md](HANDOFF.md)「当前设备状态与安全警告」§3。
 - 文档定位：本文只描述**当前状态**，不是逐版本 changelog；已修复问题不再保留历史段落，也不引用已下线的历史文档。架构见 [PROJECT.md](PROJECT.md)，使用/协议见 [README.md](README.md)，多设备/HAL 见 [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)。
 
 ## 1. 审计范围与方法
@@ -38,7 +38,7 @@
 | i18n | zh_CN/en_US；[app/i18n.py](app/i18n.py) 431 行；TS 4558 行/814 条 0 unfinished；QM 99244 字节 |
 | GUI/设备 | PySide6 6.11+（本机 6.12）+ PyHuskarUI 0.7；仅 Windows；基础 NANO68 `373B:1064`/固件 1.10 单真机，Pro/Plus 无真机 |
 
-本次动态验证结果：448 项离线 check 全 PASS（0 FAIL/0 SKIP；本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished））；17 项 i18n 全 PASS；visual 44 图/14 组亮暗对全 PASS；单真机 selftest 与浅/暗截图均 0 QML warning。**2026-11-29 单真机 async 矩阵**：基础 NANO68 上完成同值 async 矩阵与 10 项真实写+回滚矩阵（非空宏保存/读回、改键/读回、MT 绑定/读回、行程改键/读回、fillPerkey/读回、bottomOptimize 翻转、backupAsync、restoreAsync、非法亮度失败、坏备份失败）；每项后恢复基线并校验，最终指纹 8091c5c8…b7c，设备确认回到原状态；不含 Pro/Plus、双设备、完整校准。另做校准只读/监控生命周期：cal status 无按键无 reports；startCalMonitor 两次 + stop 后 monitor 关闭、指纹不变；未执行 calBegin/calSave，完整校准仍需用户明确同意与实体按键。**注意**：测试是自定义 check 脚本而不是 pytest，无覆盖率统计；visual 是结构 smoke 而非像素 golden（见 §6）。
+本次动态验证结果：448 项离线 check 全 PASS（0 FAIL/0 SKIP；本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished））；17 项 i18n 全 PASS；visual 44 图/14 组亮暗对全 PASS；单真机 selftest 与浅/暗截图均 0 QML warning。**2026-11-29 单真机 async 矩阵**：基础 NANO68 上完成同值 async 矩阵与 10 项真实写+回滚矩阵（非空宏保存/读回、改键/读回、MT 绑定/读回、行程改键/读回、fillPerkey/读回、bottomOptimize 翻转、backupAsync、restoreAsync、非法亮度失败、坏备份失败）；每项后恢复基线并校验，最终指纹 8091c5c8…b7c，设备确认回到原状态；不含 Pro/Plus、双设备。另做校准只读/监控生命周期：cal status 无按键无 reports；startCalMonitor 两次 + stop 后 monitor 关闭、指纹不变；随后经用户明确同意完成**完整校准**（UI 全绿/保存成功/背光恢复；cal status --seconds 30 采样 14 键全部 calibrated(cnt=0xFF)，最大行程约 3.76mm；关闭 GUI 后 selftest 0 QML warning；指纹仍 8091c5c8…b50b7c）。校准仅本机 base NANO68，不代表 Pro/Plus/双设备；校准数据不可读取/备份/枚举。**注意**：测试是自定义 check 脚本而不是 pytest，无覆盖率统计；visual 是结构 smoke 而非像素 golden（见 §6）。
 
 ## 3. 验证通过的事实
 
@@ -100,7 +100,7 @@
 - **多设备**：GUI 单 active、不自动选/不 failover；重复 serial 用路径限定身份，但冲突出现/消失时身份会变，历史共用数据无法拆分；无 serial 设备换口会换 uid/锁。
 - **锁边界**：按设备锁只覆盖 LibreLions CLI/GUI；官方网页驱动/其它 HID 工具不参与，同一键盘并发仍可能被抢占。
 - **平台/i18n**：仅 Windows；仅 zh_CN/en_US，切换语言保存后自动重启到主页；CLI/后端日志/许可兜底等非主 UI 文案仍中文；英文截图未入 docs。
-- **固件能力**：无固件升级/bootloader 刷写；无设备侧多配置档（固件不支持）；校准数据不可读/不可备份，恢复出厂可能清除校准且复位后状态未验证。
+- **固件能力**：无固件升级/bootloader 刷写；无设备侧多配置档（固件不支持）；校准数据不可读/不可备份，恢复出厂可能再次清除校准；2026-11-29 本机 base NANO68 已完成一次完整校准（采样 14 键全部 calibrated；Pro/Plus/双设备未验证）。
 - **产品化/诊断**：用户明确暂缓打包；无 CI、签名、自动更新；无 clean-machine 安装验证；日志只能打开文件夹，无诊断导出。
 
 ### P3（低风险/收尾；文档漂移已在本轮解决）

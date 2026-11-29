@@ -7,7 +7,7 @@
 - 版本入口：[app/main.py](app/main.py) 的 `setApplicationVersion("1.116.0")`（329 行）；项目名 LibreLions，代码 Apache-2.0、文档 CC BY 4.0。
 - 架构现状：NANO68 状态读取先构建 [CanonicalState](app/devices/features/api.py)（完整投影 + **lazy `macros` 段**），`to_qml()` 生成旧扁平 compat 投影供 backend 内部/测试使用，`to_dict()` 经 `canonicalState` Property 给 QML；QML 设备状态全部 canonical-only：10 个页面（Lighting/PerKey/Remap/Keys/Performance/Advanced/Macro/Calibration/Config/Test）+ [Main.qml](app/qml/Main.qml) + [DeviceLanding.qml](app/qml/components/DeviceLanding.qml)，无 `property var dev` / `window.dev` / `backend.current()` 消费；[tests/run_tests.py](tests/run_tests.py) 有静态守卫 `QML bridge has no flat dev consumer`、Remap/Advanced 重进 reset 与 7 文档版本/链接守卫；能力来源为 model-aware 静态 profile/source（base=verified-base、Pro/Plus=bundle-evidence-experimental），仍非设备上报；canonical 缺失时只回退 NANO68 常量。
 - 交付边界：backend 直接 n68 引用已由 **31 行→14 行（实际调用 27→8）**；身份/卡片元数据已走 [Nano68Adapter](app/devices/nano68_adapter.py)（default_name/family_metadata/family_pids/device_uid/legacy_device_uid），本地 dump/pre-restore 已走 [local_store.py](app/devices/features/nano68/local_store.py)。**仍保留 seam（不是 0）**：无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退；`backend.current()` 仅 backend 测试/CLI，不是 QML 契约。
-- 当前设备：2026-11-27 经用户授权恢复出厂，现为出厂默认状态；校准状态未验证；**不要 restore 旧备份**。详见 §3。
+- 当前设备：2026-11-27 经用户授权恢复出厂，现为出厂默认配置；2026-11-29 经用户同意完成完整校准（采样 14 键全部 calibrated）；**不要 restore 旧备份**。详见 §3。
 - 验证：448 + 17 + 44/14 全 PASS（本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished））；单真机 selftest 0 QML warning；`--shots`/`--shots-dark` 各 14 页 0 warning。详见 §4。
 
 ## 2. 如何运行 / 测试
@@ -37,10 +37,10 @@ python tools/build_i18n.py        :: 重建 .ts/.qm（--extract / --compile 可�
 
 ## 3. 当前设备状态与安全警告（重要）
 
-- **设备现状**：2026-11-27 按用户明确授权执行过一次恢复出厂（0xEE），设备处于**出厂默认状态**；键位/灯效/宏/性能/高级键等配置已被重置。除用户明确要求外，不要写入或还原任何旧配置。
+- **设备现状**：2026-11-27 按用户明确授权执行过一次恢复出厂（0xEE），设备配置为**出厂默认**；键位/灯效/宏/性能/高级键等配置已被重置。2026-11-29 经用户同意完成一次完整校准（详见下文）。除用户明确要求外，不要写入或还原任何旧配置。
 - **复位前备份**：`backups/FACTORY-TEST-before-20261127-202317.json`（另有 after 对照 `FACTORY-TEST-after-20261127-202328.json`）；设备端 pre-restore 快照：`%LOCALAPPDATA%\LibreLions\pre-restore\pre-restore-20261127-202320-931.json`。**未经用户明确同意不要 restore 这些备份**。
-- **当前基准（2026-11-27 20:29 恢复出厂后建立）**：`backups/BASELINE-FACTORY.json`；时间戳副本 `backups/BASELINE-FACTORY-20261127.json` 与 `backups/FULL-BACKUP7-20261127-202903.json` 内容相同；配置指纹 `e548b78f3bc5723765c9504beacbb196e1569dd4bc03a505f0b4bd240e1eb08f`；两次独立 dump 逐块一致；高级键占用 MT/DKS/TGL 均 0/32。**校准数据不在此备份内，也无法读取/备份**。
-- **校准状态未验证**：复位后 `cal_get` 无回复（固件 0xAA 本就不支持读取），`cal status` 的 debug reports 只在按键时产生，**“没有 reports”不等于校准丢失**。验证方法：`python n68.py cal status --seconds 10`，期间按几个键；出现 `calibrated(cnt=0xFF)` 说明校准仍在，按键后 cnt 不是 0xFF 才需要重新校准。是否重新校准由用户决定。
+- **当前基准（2026-11-27 20:29 恢复出厂后建立）**：`backups/BASELINE-FACTORY.json`；时间戳副本 `backups/BASELINE-FACTORY-20261127.json` 与 `backups/FULL-BACKUP7-20261127-202903.json` 内容相同；配置指纹 `e548b78f3bc5723765c9504beacbb196e1569dd4bc03a505f0b4bd240e1eb08f`；两次独立 dump 逐块一致；高级键占用 MT/DKS/TGL 均 0/32。**校准数据不在此备份内，也无法读取/备份**。2026-11-29 校准后整机配置指纹仍为 `8091c5c8…b50b7c`（校准不在 dump，指纹不变是预期）。
+- **校准状态（2026-11-29 已完成完整校准）**：2026-11-29 经用户明确同意并辅助完成一次完整校准：UI 所有键变绿、保存成功，保存后背光/实时上报恢复正常；校准后 `cal status --seconds 30` 采样 14 个键（A/D/F/S/Q/W/Z/I/L/O/U/1/ENTER/SCOLON）全部 calibrated(cnt=0xFF)，最大行程约 3.76mm；随后关闭 GUI 跑 `--selftest` 成功、0 QML warning。整机配置指纹仍为 8091c5c8…b50b7c（校准数据不在 dump，指纹不变是预期）；当前亮度 60、实时上报关闭、不在校准中。校准数据仍不可读取/备份/枚举；14 键采样不等于逐键证明所有键，但用户确认所有键完成且保存成功；完整校准只在本机 base NANO68 完成，不代表 Pro/Plus 或双设备。
 - **不要为了“校验基线”直接 restore-all**；是否恢复配置由用户决定，只有用户明确要求时才写备份。历史基线 `backups/FULL-BACKUP6.json` 是复位前状态，不要拿它判断“当前设备应一致”。
 - **固件**：基础 NANO68，VID:PID `373B:1064`，固件 1.10（build `Apr  7 2025,18:22:58`）已真机验证。恢复出厂（0xEE）是危险操作；固件刷写/回归固件不提供。FN 0x08「长按恢复出厂」只是可绑定功能键（CLI 需 `--force`），与整机复位不同。
 - **并发**：同一时间只允许一个程序和键盘通信；官方网页驱动/其它 HID 工具不经过 LibreLions 的按设备锁，可能抢占设备（读超时/读到异常数据）。
@@ -52,9 +52,9 @@ python tools/build_i18n.py        :: 重建 .ts/.qm（--extract / --compile 可�
 - `python tests/i18n_check.py`：**17 PASS**（TS 完整性/非中文、QML CJK 全部 qsTr、同语言 no-op、切换保留 accent 等）。
 - `python tests/visual_check.py`：**44 图 / 14 组亮暗对 PASS**（尺寸/非空白/亮暗差异）；这是结构 smoke，不是像素级 golden。
 - `python -m app --selftest`（单真机）：**0 QML warning**；`--shots` / `--shots-dark`：各 **14 页 0 warning**。
-- **2026-11-29 单真机 async 验证**：现有基础 NANO68（固件 1.10）上先做同值矩阵（refreshAsync/backupAsync/applyLightAsync/setKeyAsync/setPerkeyManyAsync/空宏 writeMacroAsync/applyKeyManyAsync/restoreAsync，指纹一致）；随后完成 10 项**真实写 + 回滚矩阵**（非空宏保存并读回、改键后读回、MT 绑定后读回、行程改单键后读回、fillPerkey 填充后读回、bottomOptimize 翻转、backupAsync、restoreAsync、非法亮度失败、坏备份失败）；每项成功后恢复基线并校验，最终指纹仍为 8091c5c8…b7c，设备当前已确认回到原状态。该矩阵仅覆盖单台基础设备，不代表 Pro/Plus、双设备或校准已验证。
-- **2026-11-29 校准只读/监控生命周期**：`cal status --seconds 3` 无按键时无 debug reports（符合预期，不能据此判断校准丢失）；backend `startCalMonitor()` 连续两次、`stopCalMonitor()` 后确认 monitor 关闭、亮度/固件读数正常、整机指纹不变（8091c5c8…b7c）；未开启 `calBegin/calSave`，错误前置条件（未开监控/未开始）均正确拒绝。**完整校准未执行**，需要用户明确同意并实际按键；校准数据不可备份/不可回滚。
-- 已知未验证：无第二把真机、无 Pro/Plus 真机，双设备真机时序未验证；async 自动化覆盖仍以 fake harness 为主，真机只做了上述受控矩阵；完整校准未执行；设备锁只有 3 项离线回归（同线程重入/跨进程争用超时/子进程退出后可获取）；像素级 UI 回归未做。
+- **2026-11-29 单真机 async 验证**：现有基础 NANO68（固件 1.10）上先做同值矩阵（refreshAsync/backupAsync/applyLightAsync/setKeyAsync/setPerkeyManyAsync/空宏 writeMacroAsync/applyKeyManyAsync/restoreAsync，指纹一致）；随后完成 10 项**真实写 + 回滚矩阵**（非空宏保存并读回、改键后读回、MT 绑定后读回、行程改单键后读回、fillPerkey 填充后读回、bottomOptimize 翻转、backupAsync、restoreAsync、非法亮度失败、坏备份失败）；每项成功后恢复基线并校验，最终指纹仍为 8091c5c8…b7c，设备当前已确认回到原状态。该矩阵仅覆盖单台基础设备，不代表 Pro/Plus 或双设备；完整校准另见下一条。
+- **2026-11-29 校准生命周期与完整校准**：先做 `cal status --seconds 3` 只读/监控生命周期验证（无按键无 debug reports；startCalMonitor 两次、stop 后 monitor 关闭、亮度/固件/指纹不变；错误前置条件正确拒绝）。随后经用户明确同意并辅助完成一次**完整校准**：UI 所有键变绿、保存成功，保存后背光/实时上报恢复正常；`cal status --seconds 30` 采样 14 键全部 calibrated(cnt=0xFF)，最大行程约 3.76mm；关闭 GUI 后 `--selftest` 成功、0 QML warning；指纹仍 8091c5c8…b50b7c（校准不在 dump）。校准数据不可读取/备份/枚举；14 键采样不等于逐键证明所有键（用户确认所有键完成且保存成功）；仅本机 base NANO68，不代表 Pro/Plus/双设备。
+- 已知未验证：无第二把真机、无 Pro/Plus 真机，双设备真机时序未验证；async 自动化覆盖仍以 fake harness 为主，真机只做了上述受控矩阵；校准仅本机 base NANO68 完成（校准数据不可读/备份/枚举，14 键采样非逐键证明）；设备锁只有 3 项离线回归（同线程重入/跨进程争用超时/子进程退出后可获取）；像素级 UI 回归未做。
 
 ## 5. 已知风险
 
@@ -70,7 +70,7 @@ python tools/build_i18n.py        :: 重建 .ts/.qm（--extract / --compile 可�
 
 ## 6. 下一步建议
 
-1. **真机**：找第二把 NANO68 验证多设备并发/热插拔时序；Pro/Plus 真机验证前先整机备份，验证后回读比对。基础 NANO68 可按 §3 方法确认校准状态（由用户决定是否重校）。
+1. **真机**：找第二把 NANO68 验证多设备并发/热插拔时序；Pro/Plus 真机验证前先整机备份，验证后回读比对。基础 NANO68 的完整校准已于 2026-11-29 完成（仅本机；校准不可读/备份，Pro/Plus/双设备未验证）。
 2. **backend 边界（部分完成，继续收尾）**：直接引用已由 31 行→14 行（实际调用 27→8），身份/卡片元数据/local dump/pre-restore 已迁 adapter/local_store；剩余 seam：无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退；`current()` 仅测试/CLI。继续目标不变：backend 只留编排；保持 CanonicalState golden 与 448 项测试通过。
 3. **macros（本轮已完成）**：CanonicalState 增加 lazy `macros` 段，backend readMacros/readMacrosQuiet 成功后写入 canonical 并 emit updated、失败清空；writeMacro/clearMacro 用已校验回读刷新、bindMacro 不额外读；MacroPage 优先 canonical.macros（读取仍触发真实设备读，返回列表仅兜底）；state provider 不读宏。
 4. **capability（部分完成）**：已实现 model-aware 静态 profile/source（base=verified-base、Pro/Plus=bundle-evidence-experimental，按 HID path PID 解析）；仍非设备上报，下一步是设备可上报/动态探测，并补第二型号的 adapter + 全功能 provider。
@@ -101,4 +101,4 @@ python tools/build_i18n.py        :: 重建 .ts/.qm（--extract / --compile 可�
 
 ## 8. 新对话开场建议
 
-> 先读 HANDOFF.md（尤其 §3 设备状态与安全）、README.md、PROJECT.md 和要改的 QML/Python 文件。当前设备为 2026-11-27 授权恢复出厂后的出厂默认状态，**未经用户同意不要 restore 任何备份**；校准状态未验证，是否重校由用户决定；固件刷写不提供。改动前跑 `python tests/run_tests.py`（448）+ `python tests/i18n_check.py`（17）建立基线，改 QML 后跑 `visual_check.py` 与 `--selftest`/`--shots`；不要改无关代码，不要 reset/clean 工作树中的用户材料。
+> 先读 HANDOFF.md（尤其 §3 设备状态与安全）、README.md、PROJECT.md 和要改的 QML/Python 文件。当前设备配置为 2026-11-27 授权恢复出厂后的出厂默认，**未经用户同意不要 restore 任何备份**；2026-11-29 已完成一次完整校准（本机 base NANO68），校准数据仍不可读/备份，是否重校由用户决定；固件刷写不提供。改动前跑 `python tests/run_tests.py`（448）+ `python tests/i18n_check.py`（17）建立基线，改 QML 后跑 `visual_check.py` 与 `--selftest`/`--shots`；不要改无关代码，不要 reset/clean 工作树中的用户材料。
