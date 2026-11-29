@@ -116,6 +116,53 @@ class Nano68Adapter(KeyboardAdapter):
         """
         return self.capability_profile(path)[1]
 
+    # -- read-only identity/family metadata (no session, no device mutex) -----
+    def default_name(self, path: str = "") -> str:
+        """Model-aware default display name for *path* (read-only).
+
+        Uses the same static family table as the capability profiles; the
+        product string is the fallback (the backend's historical
+        `family_info()["default_name"] or DEFAULT_DEVICE_NAME` chain).
+        """
+        return str(n68.family_info(path).get("default_name") or self.product)
+
+    def family_metadata(self, path: str = "") -> dict:
+        """Plain model/family metadata for *path* (read-only, no device read).
+
+        Resolved from the PID embedded in the HID path - the same static family
+        table used for the display model and capability profiles.  Never opens
+        a session or takes the device mutex.  Unknown paths keep the driver's
+        base-NANO68 fallback, so callers that must distinguish a real family
+        path compare `family_pid` against :meth:`family_pids` / the driver
+        family table.
+
+        Keys (all plain JSON types):
+        model / product / default_name / experimental / experimental_key /
+        firmware_tested / family_pid.
+        """
+        info = n68.family_info(path)
+        return {
+            "model": str(info.get("model") or self.model),
+            "product": str(info.get("product") or self.product),
+            "default_name": str(info.get("default_name") or self.product),
+            "experimental": bool(info.get("experimental")),
+            "experimental_key": str(info.get("experimental_key") or ""),
+            "firmware_tested": str(info.get("firmware_tested") or ""),
+            "family_pid": int(info.get("pid") or n68.PID),
+        }
+
+    def family_pids(self) -> set:
+        """Whitelisted NANO68 family product IDs (static driver table)."""
+        return set(n68.NANO68_FAMILY)
+
+    def device_uid(self, path: str, serial: str) -> str:
+        """Stable local identity (serial-first, path-hash only without serial)."""
+        return str(n68._device_uid(str(path or ""), str(serial or "")))
+
+    def legacy_device_uid(self, path: str, serial: str) -> str:
+        """Pre-serial-first path-hash identity (old local-data migration only)."""
+        return str(n68.legacy_device_uid(str(path or ""), str(serial or "")))
+
     def matches(self, vid: int, pid: int, product: str | None = None) -> bool:
         try:
             return int(vid) == n68.VID and int(pid) in n68.NANO68_FAMILY

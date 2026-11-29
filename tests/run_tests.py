@@ -1810,6 +1810,7 @@ from app.devices import (descriptor as _device_descriptor,  # noqa: E402
                          nano68_adapter as _nano68_adapter,
                          registry as _device_registry)
 from app.devices.features import nano68 as _nano68_features  # noqa: E402
+from app.devices.features.nano68 import local_store as _nano68_local_store  # noqa: E402
 
 # 假设备描述符要和量产适配器报告同一种身份形态（serial-first uid），这样后端
 # 的 effective-uid 逻辑在离线测试里与真机一致；fake_adapter.fake_uid 仅是测试辅助。
@@ -2699,6 +2700,25 @@ check("NANO68 adapter model-aware capability source",
           == _device_descriptor.DeviceCapabilities.all_enabled()
       and _fam_desc.capability_source
           == _nano68_adapter.NANO68_CAPABILITY_SOURCE_BUNDLE)
+check("NANO68 adapter platform metadata boundary",
+      _fam_adapter.default_name("x\\vid_373b&pid_106b&mi_01")
+          == "MADLIONS Nano 68 Pro"
+      and _fam_adapter.family_metadata("x\\vid_373b&pid_1064&mi_01").get("model")
+          == "NANO68"
+      and _fam_adapter.family_metadata("x\\vid_373b&pid_106b&mi_01").get("experimental")
+          is True
+      and _fam_adapter.family_metadata("x\\vid_373b&pid_106b&mi_01").get("firmware_tested")
+          == ""
+      and 0x1064 in _fam_adapter.family_pids())
+check("NANO68 local store family guard",
+      _nano68_local_store.is_family_dump(
+          {"device": {"vid": hex(n68.VID), "pid": hex(0x1064)}})
+      and _nano68_local_store.is_family_dump(
+          {"vid": hex(n68.VID), "pid": hex(0x106b)})
+      and not _nano68_local_store.is_family_dump(
+          {"vid": hex(n68.VID), "pid": hex(0x11a1)})
+      and not _nano68_local_store.is_family_dump({})
+      and _nano68_local_store.family_pids() == set(n68.NANO68_FAMILY))
 _fam_feats = _fam_adapter.features("x\\vid_373b&pid_106b&mi_01")
 check("experimental Pro exposes full writable feature facade",
       len(_fam_feats) == 9
@@ -5910,7 +5930,7 @@ for _doc_name in _doc_files:
     _doc_text = _doc_path.read_text(encoding="utf-8")
     if "v1.115.0" not in _doc_text:
         _doc_errors.append("version " + _doc_name)
-    if _doc_name != "REPORT.md" and "441" not in _doc_text:
+    if _doc_name != "REPORT.md" and "443" not in _doc_text:
         _doc_errors.append("test-count " + _doc_name)
     for _stale in ("REVIEW.md", "工作树可能", "尚未提交", "HANDOFF §5"):
         if _stale in _doc_text:

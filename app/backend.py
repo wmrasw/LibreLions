@@ -29,8 +29,12 @@ comparison, state refresh and user messages):
 What deliberately stays in this file: the HAL session/HID boundary itself
 (_open_hal_session / _device_session / _device_hid), device discovery,
 locking, identity and capability routing, the rollback/reconnect/busy policy
-around multi-session transactions, local profile/backup/pre-restore file
-handling, QObject state and user messages.  Module-level protocol helpers that
+around multi-session transactions, local profile/backup/pre-restore policy,
+QObject state and user messages.  The NANO68 dump/pre-restore file *format*
+lives in app/devices/features/nano68/local_store.py (platform boundary), and
+read-only identity/family metadata is asked from the owning adapter.  The
+legacy n68 session/HID/IO-observer seams remain (tests/CLI patch them and the
+first-device fallback still needs them).  Module-level protocol helpers that
 used to contain byte logic are now shims onto the providers (kept by name for
 tests/CLI compatibility).
 """
@@ -78,6 +82,7 @@ from .devices.features import (  # noqa: E402
     FeatureUnavailable,
 )
 from .devices.features import nano68 as nano68_features  # noqa: E402
+from .devices.features.nano68 import local_store  # noqa: E402
 from .devices.features.nano68.providers.macros import (  # noqa: E402
     canonical_macros,
 )
@@ -120,9 +125,87 @@ def _commit_hash() -> str:
     return _COMMIT_HASH_CACHE
 
 
+def _adapter_for_path(path: str = ""):
+    """HAL adapter that owns *path*, or None (best effort, never raises)."""
+    target = str(path or "")
+    if not target:
+        return None
+    try:
+        return device_registry.adapter_for(target)
+    except Exception:  # noqa: BLE001 - identity metadata is best effort
+        return None
+
+
+def _legacy_family_metadata(path: str = "") -> dict:
+    """Pre-HAL NANO68 family metadata fallback (legacy n68 family table).
+
+    Read-only metadata for paths no registered adapter owns (fake/CLI paths) or
+    for an adapter without the metadata extension.  This and the legacy
+    session/HID/IO-observer seams are the remaining backend -> n68 platform
+    boundary calls kept for tests/CLI compatibility.
+    """
+    info = n68.family_info(path)
+    return {
+        "model": str(info.get("model") or ""),
+        "product": str(info.get("product") or ""),
+        "default_name": str(info.get("default_name") or ""),
+        "experimental": bool(info.get("experimental")),
+        "experimental_key": str(info.get("experimental_key") or ""),
+        "firmware_tested": str(info.get("firmware_tested") or ""),
+        "family_pid": int(info.get("pid") or 0),
+    }
+
+
+def _adapter_family_metadata(adapter, path: str = ""):
+    """Family metadata a HAL adapter declares for *path*, or None.
+
+    Returns a dict only when the adapter provides the read-only metadata
+    extension (Nano68Adapter does); adapters without it keep their own
+    model/product, so no legacy n68 fallback is applied to a foreign adapter's
+    device.
+    """
+    getter = getattr(adapter, "family_metadata", None)
+    if not callable(getter):
+        return None
+    try:
+        info = getter(str(path or ""))
+    except Exception:  # noqa: BLE001 - metadata is best effort
+        return None
+    return dict(info) if isinstance(info, dict) else None
+
+
+def _family_metadata_for(adapter, path: str = "") -> dict:
+    """Read-only NANO68 family metadata for *path* (adapter first, legacy last).
+
+    The adapter owns identity metadata; a path no adapter owns (or an adapter
+    without the extension) falls back to the legacy n68 family table so device
+    cards keep their historical experimental/tested-firmware fields.
+    """
+    if adapter is None:
+        adapter = _adapter_for_path(path)
+    info = _adapter_family_metadata(adapter, path)
+    if info is not None:
+        return info
+    return _legacy_family_metadata(path)
+
+
 def _default_device_name(path: str = "") -> str:
-    """Model-aware default display name (Pro/Plus differ from base NANO68)."""
-    return str(n68.family_info(path).get("default_name") or DEFAULT_DEVICE_NAME)
+    """Model-aware default display name (Pro/Plus differ from base NANO68).
+
+    Read-only metadata through the HAL adapter that owns *path*; paths without
+    an owning adapter keep the legacy n68 family-table fallback.
+    """
+    adapter = _adapter_for_path(path)
+    getter = getattr(adapter, "default_name", None)
+    if callable(getter):
+        try:
+            name = str(getter(str(path or "")) or "").strip()
+        except Exception:  # noqa: BLE001 - display metadata is best effort
+            name = ""
+        if name:
+            return name
+    return str(_legacy_family_metadata(path).get("default_name")
+               or DEFAULT_DEVICE_NAME)
 
 
 def _effective_device_uid(path: str, serial: str = "", ambiguous: bool = False) -> str:
@@ -141,7 +224,35 @@ def _effective_device_uid(path: str, serial: str = "", ambiguous: bool = False) 
     if serial and ambiguous:
         token = hashlib.sha1(str(path or "").lower().encode("utf-8")).hexdigest()[:8]
         return "serial:%s#p:%s" % (serial, token)
+    adapter = _adapter_for_path(path)
+    getter = getattr(adapter, "device_uid", None)
+    if callable(getter):
+        try:
+            value = str(getter(str(path or ""), serial) or "")
+        except Exception:  # noqa: BLE001 - identity must never break callers
+            value = ""
+        if value:
+            return value
+    # Legacy fallback for paths no HAL adapter owns (fake/CLI compatibility).
     return n68._device_uid(path, serial)
+
+
+def _legacy_device_uid(path: str, serial: str) -> str:
+    """Pre-serial-first uid, used only to locate/migrate old local data.
+
+    Delegates to the adapter that owns *path*; a path no adapter owns keeps the
+    legacy n68 computation so old data of fake/CLI paths still migrates.
+    """
+    adapter = _adapter_for_path(path)
+    getter = getattr(adapter, "legacy_device_uid", None)
+    if callable(getter):
+        try:
+            value = str(getter(str(path or ""), str(serial or "")) or "")
+        except Exception:  # noqa: BLE001 - migration lookup is best effort
+            value = ""
+        if value:
+            return value
+    return n68.legacy_device_uid(path, serial)
 
 
 def _is_path_qualified_uid(uid: str) -> bool:
@@ -333,6 +444,9 @@ def _open_hal_session(path=""):
     """
     target = str(path or "")
     if not target:
+        # Legacy platform seam (retained for tests/CLI, which patch
+        # backend.n68.Nano68): the first-device fallback still constructs the
+        # NANO68 session directly instead of resolving an adapter.
         with n68.Nano68() as kb:
             yield kb
         return
@@ -691,9 +805,11 @@ class Backend(QObject):
         self._device_lost_notified = False
         self._home_polling = False
         self._current_config_fp = ""
+        # Local pre-restore recovery files: format/folder policy is the
+        # NANO68 local_store platform module, not the backend.
         try:
-            n68.migrate_legacy_pre_restore()
-            n68.prune_pre_restore()
+            local_store.migrate_legacy_pre_restore()
+            local_store.prune_pre_restore()
         except Exception:  # noqa: BLE001
             pass
         self._busy_depth = 0
@@ -710,6 +826,9 @@ class Backend(QObject):
         self._async_worker = None
         self._shutdown_started = False
         self.ioActivityChanged.connect(self._on_io_queued, Qt.ConnectionType.QueuedConnection)
+        # Legacy platform seam (retained for tests/CLI, which patch
+        # backend.n68.set_io_observer): the driver-global I/O observer has no
+        # HAL abstraction yet, so it is installed directly.
         n68.set_io_observer(self._on_io)
         self._presence_timer = QTimer(self)
         self._presence_timer.setInterval(2500)
@@ -1104,6 +1223,11 @@ class Backend(QObject):
             capabilities = self._adapter_capabilities_for(adapter, path)
         if capabilities is None:
             capabilities = DeviceCapabilities()
+        # Static NANO68 family metadata (model/product/experimental/tested
+        # firmware) is declared by the HAL adapter; a path no adapter owns
+        # keeps the legacy n68 family-table fallback.
+        family = _family_metadata_for(adapter, path)
+        family_pids = local_store.family_pids()
         # Additive provenance of the capability declaration (static tag from
         # the descriptor/adapter, "" when undeclared).  The capabilities map
         # contract itself stays the eight coarse flags below.
@@ -1146,12 +1270,13 @@ class Backend(QObject):
             # these cards cannot be told apart by serial alone.
             "identity_ambiguous": bool(meta.get("identity_ambiguous")),
             "identityWarning": str(meta.get("identityWarning") or ""),
-            "experimental": bool(n68.is_experimental(path)),
-            "experimentalKey": str(n68.experimental_key(path)),
+            "experimental": bool(family.get("experimental")),
+            "experimentalKey": str(family.get("experimental_key") or ""),
             # Only a real whitelisted family path carries a tested-firmware
             # parameter; fake/unknown cards leave it empty (no warning).
-            "testedFirmware": (str(n68.family_info(path).get("firmware_tested") or "")
-                               if n68.is_family_pid(path) else ""),
+            "testedFirmware": (
+                str(family.get("firmware_tested") or "")
+                if family.get("family_pid") in family_pids else ""),
         }
 
     def _rebuild_cards(self) -> bool:
@@ -1405,7 +1530,7 @@ class Backend(QObject):
                 continue
             # Legacy pre-serial-first uid embeds sha1(path); an exact HID path
             # match is safe even when the serial is shared.
-            if uid and uid == n68.legacy_device_uid(path, candidate_serial):
+            if uid and uid == _legacy_device_uid(path, candidate_serial):
                 matches.append(path)
                 continue
             # Serial fallback is only safe while the serial identifies exactly
@@ -1617,6 +1742,8 @@ class Backend(QObject):
         factory = getattr(facade, "raw_hid_factory", None)
         if callable(factory):
             return factory(target)
+        # Legacy platform seam (retained for CLI/first-device fallback): no HAL
+        # adapter owns this path, so the raw driver handle is used directly.
         return n68.Hid(path=target) if target else n68.Hid()
 
     def _check_device_presence(self) -> None:
@@ -1793,7 +1920,7 @@ class Backend(QObject):
         if previous_uid and previous_uid != uid:
             candidates.append(previous_uid)
         if self._device_path and serial:
-            legacy_uid = n68.legacy_device_uid(self._device_path, serial)
+            legacy_uid = _legacy_device_uid(self._device_path, serial)
             if legacy_uid and legacy_uid != uid and legacy_uid not in candidates:
                 candidates.append(legacy_uid)
         moved = {"profiles": False, "name": False}
@@ -2367,10 +2494,11 @@ class Backend(QObject):
                 changes["firmware"] = meta["firmware"]
             if adapter is not None:
                 model, product = adapter.model, adapter.product
-                if adapter.adapter_id == "nano68" and meta_path:
-                    family = n68.family_info(meta_path)
-                    model = str(family.get("model") or model)
-                    product = str(family.get("product") or product)
+                if meta_path:
+                    family = _adapter_family_metadata(adapter, meta_path)
+                    if family is not None:
+                        model = str(family.get("model") or model)
+                        product = str(family.get("product") or product)
                 changes.update(adapter_id=adapter.adapter_id, model=model,
                                product=product)
                 # Keep per-device capabilities a probe may have provided
@@ -2509,8 +2637,8 @@ class Backend(QObject):
                 with open(path, encoding="utf-8") as fh:
                     raw = json.load(fh)
                 meta = _profile_meta(raw, name)
-                data, _ = n68.load_dump(path)
-                fp = n68.config_fingerprint(data)
+                data, _ = local_store.load_dump(path)
+                fp = local_store.config_fingerprint(data)
             except (OSError, ValueError, TypeError, SystemExit):
                 continue
             if self._current_config_fp:
@@ -2546,7 +2674,7 @@ class Backend(QObject):
                 kb.stop()
             data = (snapshot or {}).get("data") or {}
             out = (snapshot or {}).get("dump") or {}
-            new_fp = n68.config_fingerprint(data)
+            new_fp = local_store.config_fingerprint(data)
             dirpath = _profiles_dir(self._device_uid)
             for existing in sorted(glob.glob(os.path.join(dirpath, "*.json"))):
                 if os.path.basename(existing).startswith("_"):
@@ -2554,8 +2682,8 @@ class Backend(QObject):
                 try:
                     with open(existing, encoding="utf-8") as fh:
                         old_raw = json.load(fh)
-                    old_data, _ = n68.load_dump(existing)
-                    if n68.config_fingerprint(old_data) == new_fp:
+                    old_data, _ = local_store.load_dump(existing)
+                    if local_store.config_fingerprint(old_data) == new_fp:
                         old_meta = _profile_meta(old_raw, os.path.basename(existing))
                         return {"ok": False, "duplicate": True,
                                 "message": T("已存在相同配置：%s") % old_meta["name"]}
@@ -2676,7 +2804,7 @@ class Backend(QObject):
         if not self._device_uid:
             return {"ok": False, "message": T("设备未连接")}
         try:
-            n68.load_dump(src)
+            local_store.load_dump(src)
             with open(src, encoding="utf-8") as fh:
                 raw = json.load(fh)
             meta = raw.setdefault("_profile", {})
@@ -3657,7 +3785,7 @@ class Backend(QObject):
                 if not result.ok:
                     raise RuntimeError(result.message)
                 data = result.data or {}
-                saved = n68.save_pre_restore(data.get("dump") or {})
+                saved = local_store.save_pre_restore(data.get("dump") or {})
                 stage(T("正在发送恢复出厂设置…"))
                 # No session.stop() after 0xEE: the firmware resets itself and
                 # the legacy flow never sent a stop frame here.
@@ -3724,13 +3852,14 @@ class Backend(QObject):
             with self._busy_guard(T("正在还原配置…")):
                 try:
                     self._set_busy_stage(T("正在读取当前配置…"))
-                    data, raw = n68.load_dump(path)
+                    data, raw = local_store.load_dump(path)
                     dev = (raw or {}).get("device") or {}
                     if dev:
                         vid = str(dev.get("vid", "")).lower()
                         pid = str(dev.get("pid", "")).lower()
-                        family_pids = {hex(value).lower() for value in n68.NANO68_FAMILY}
-                        if vid != hex(n68.VID).lower() or pid not in family_pids:
+                        # Whitelisted NANO68 family dump only; the VID/family
+                        # PID policy is the local_store platform helper.
+                        if not local_store.is_family_dump(dev):
                             raise ValueError(T("备份来自其他设备（%s:%s），拒绝写入") % (vid, pid))
                     provider = self._feature_provider("backup")
                     with self._device_session() as kb:
@@ -3739,7 +3868,7 @@ class Backend(QObject):
                         kb.stop()
                     cur = (snapshot or {}).get("data") or {}
                     self._set_busy_stage(T("正在保存 pre-restore 快照…"))
-                    saved = n68.save_pre_restore((snapshot or {}).get("dump") or {})
+                    saved = local_store.save_pre_restore((snapshot or {}).get("dump") or {})
                     self._set_busy_stage(T("正在写入设备…"))
                     with self._device_session() as kb:
                         kb.start()
@@ -4106,6 +4235,7 @@ class Backend(QObject):
         except Exception:
             pass
         try:
+            # Legacy platform seam (see __init__): clear the global observer.
             n68.set_io_observer(None)
         except Exception:
             pass
