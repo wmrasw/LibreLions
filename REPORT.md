@@ -469,7 +469,7 @@ keymap 条目（3 字节）与数据块：
 
 ### 16.1 实现状态入口
 
-本报告不再维护命令/页面逐项状态表（旧表已过时）。当前 CLI 子命令、GUI 页面、CanonicalState/QML 架构与测试事实以 **README.md / PROJECT.md** 为准：GUI 为 PySide6 + QML（24 个 QML 文件；10 个配置页面 + Main + DeviceLanding canonical-only；CanonicalState 含 lazy macros 段，能力来源为 model-aware 静态 profile/source、非设备上报；async read 切片：selectDeviceAsync/refreshAsync 复用单 QThread 做只读状态读取；lighting 异步写切片：applyLightAsync/applyLightRequested 复用同一 worker 做校验/apply/回读；remap 异步写切片：setKeyAsync/resetKeyAsync/remapRequested 复用同一 worker 做校验/写键/回读；macro 异步写切片：writeMacroAsync/macroWriteRequested 复用同一 worker 做读宏区/合并/写/回读；advanced bind 异步写切片：bind*Async/advancedBindRequested 复用同一 worker 做高级键五类绑定/回读）；离线测试 444 项（本轮 async bridge contract 扩展 setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async，测试数不变）、i18n 17 项、visual 44 图 / 14 组亮暗对均通过（自定义 check，非 pytest）。
+本报告不再维护命令/页面逐项状态表（旧表已过时）。当前 CLI 子命令、GUI 页面、CanonicalState/QML 架构与测试事实以 **README.md / PROJECT.md** 为准：GUI 为 PySide6 + QML（24 个 QML 文件；10 个配置页面 + Main + DeviceLanding canonical-only；CanonicalState 含 lazy macros 段，能力来源为 model-aware 静态 profile/source、非设备上报；async read 切片：selectDeviceAsync/refreshAsync 复用单 QThread 做只读状态读取；lighting 异步写切片：applyLightAsync/applyLightRequested 复用同一 worker 做校验/apply/回读；remap 异步写切片：setKeyAsync/resetKeyAsync/remapRequested 复用同一 worker 做校验/写键/回读；macro 异步写切片：writeMacroAsync/macroWriteRequested 复用同一 worker 做读宏区/合并/写/回读；advanced bind 异步写切片：bind*Async/advancedBindRequested 复用同一 worker 做高级键五类绑定/回读；perkey RGB 异步写切片：setPerkeyManyAsync/perkeyManyRequested 复用同一 worker 做逐键 RGB 写/回读）；离线测试 444 项（本轮 async bridge contract 扩展 setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async/setPerkeyManyAsync，测试数不变）、i18n 17 项、visual 44 图 / 14 组亮暗对均通过（自定义 check，非 pytest）。
 
 ### 16.2 安全设计（当前仍有效）
 

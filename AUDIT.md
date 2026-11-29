@@ -30,15 +30,15 @@
 | 项目 | 当前值 |
 |---|---|
 | [n68.py](n68.py) | 3156 行，仅 Python 标准库（ctypes Win32 HID）；29 个 CLI 子命令、CMD 表 27 项；NANO68 家族白名单；按物理设备跨进程锁 |
-| [app/backend.py](app/backend.py) | 5376 行；Backend 103 @Slot / 30 Signal / 13 @Property + 内部 `_HidOpWorker` 2 @Slot / 2 Signal；canonicalState/capabilitiesSource Property；直接 n68 引用 31 行→14 行（实际调用 27→8） |
+| [app/backend.py](app/backend.py) | 5413 行；Backend 105 @Slot / 31 Signal / 13 @Property + 内部 `_HidOpWorker` 2 @Slot / 2 Signal；canonicalState/capabilitiesSource Property；直接 n68 引用 31 行→14 行（实际调用 27→8） |
 | [app/devices/](app/devices/) | HAL + features 4554 行（features/nano68 2687：api 717、catalogs 483、providers 1942、local_store 97）；adapter 暴露 family_metadata/device_uid 等平台边界 |
-| [app/qml/](app/qml/) | 24 个 `.qml`，11868 行（Main 994 + 11 页 8045 + 12 组件 2809；另有 2 个 qmldir 20 行）；10 个配置页面 + Main + DeviceLanding canonical-only |
+| [app/qml/](app/qml/) | 24 个 `.qml`，11896 行（Main 994 + 11 页 8073 + 12 组件 2809；另有 2 个 qmldir 20 行）；10 个配置页面 + Main + DeviceLanding canonical-only |
 | [app/main.py](app/main.py) | 329 行：单实例锁、QTranslator/语言切换自动重启、`--selftest`/`--shots`/`--shots-dark`、teardown_qml |
-| 测试 | [tests/run_tests.py](tests/run_tests.py) 5983 行/444 项；[tests/i18n_check.py](tests/i18n_check.py) 157 行/17 项；[tests/visual_check.py](tests/visual_check.py) 186 行/44 图/14 对 |
+| 测试 | [tests/run_tests.py](tests/run_tests.py) 5984 行/444 项；[tests/i18n_check.py](tests/i18n_check.py) 157 行/17 项；[tests/visual_check.py](tests/visual_check.py) 186 行/44 图/14 对 |
 | i18n | zh_CN/en_US；[app/i18n.py](app/i18n.py) 431 行；TS 4439 行/794 条 0 unfinished；QM 96387 字节 |
 | GUI/设备 | PySide6 6.11+（本机 6.12）+ PyHuskarUI 0.7；仅 Windows；基础 NANO68 `373B:1064`/固件 1.10 单真机，Pro/Plus 无真机 |
 
-本次动态验证结果：444 项离线 check 全 PASS（0 FAIL/0 SKIP；本轮 async bridge contract 扩展 setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async，测试数不变）；17 项 i18n 全 PASS；visual 44 图/14 组亮暗对全 PASS；单真机 selftest 与浅/暗截图均 0 QML warning。**注意**：测试是自定义 check 脚本而不是 pytest，无覆盖率统计；visual 是结构 smoke 而非像素 golden（见 §6）。
+本次动态验证结果：444 项离线 check 全 PASS（0 FAIL/0 SKIP；本轮 async bridge contract 扩展 setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async/setPerkeyManyAsync，测试数不变）；17 项 i18n 全 PASS；visual 44 图/14 组亮暗对全 PASS；单真机 selftest 与浅/暗截图均 0 QML warning。**注意**：测试是自定义 check 脚本而不是 pytest，无覆盖率统计；visual 是结构 smoke 而非像素 golden（见 §6）。
 
 ## 3. 验证通过的事实
 
@@ -60,7 +60,8 @@
 - **lighting 异步写切片**：`applyLightAsync` + `applyLightRequested` 信号复用同一 worker，新增 QObject-free `_apply_light_work`（校验→provider apply_lighting→回读→`_read_state_data` snapshot），主线程 `_finish_long_op` 应用并 emit `operationFinished`；LightingPage 直接「应用灯效」优先 `applyLightAsync`，完成信号后清 dirty；未保存离开的 `savePending()` 仍用同步 `applyLight`；旧后端 fallback；同步 `applyLight()` 保留内部/CLI。**其他普通写仍未异步化**，启动 initial refresh、backup/restore 仍同步。
 - **remap 异步写切片**：`setKeyAsync`/`resetKeyAsync` + `remapRequested` 复用同一 worker，新增 QObject-free `_remap_work`（校验→provider write_key/reset_key→回读→`_read_state_data` snapshot），主线程 `_finish_long_op` 应用 + `updated` + `operationFinished`；RemapPage 应用改键/危险确认/恢复默认键值优先 async（旧后端 fallback 同步）；同步 `setKey()`/`resetKey()` 保留。
 - **macro 异步写切片**：`writeMacroAsync` + `macroWriteRequested` 复用同一 worker，新增 QObject-free `_write_macro_work`（读宏区→合并→写→回读校验→canonical macros），主线程 `_finish_long_op` 更新 canonical macros + `operationFinished`；MacroPage「保存宏」优先 async，成功后以 canonical.macros 更新步骤基线；未保存离开 savePending 仍同步 `writeMacro`；旧后端 fallback；同步 `writeMacro()` 保留。
-- **advanced bind 异步写切片**：`bindMTAsync`/`bindDKSAsync`/`bindTGLAsync`/`bindPairAsync`/`bindMacroAsync` + `advancedBindRequested` 复用同一 worker，`_advanced_bind_work` 处理校验/写入/回读 snapshot；主线程 `_finish_long_op` apply snapshot + `updated` + `operationFinished`，消息与原同步一致；同步 bind* 保留并复用同一 work；AdvancedPage `doApplyBinding` 各分支优先 async（旧后端同步 fallback），冲突/危险确认流程不变，`applyingBinding` 防重入、`operationFinished` 复位；
+- **advanced bind 异步写切片**：`bindMTAsync`/`bindDKSAsync`/`bindTGLAsync`/`bindPairAsync`/`bindMacroAsync` + `advancedBindRequested` 复用同一 worker，`_advanced_bind_work` 处理校验/写入/回读 snapshot；主线程 `_finish_long_op` apply snapshot + `updated` + `operationFinished`，消息与原同步一致；同步 bind* 保留并复用同一 work；AdvancedPage `doApplyBinding` 各分支优先 async（旧后端同步 fallback），冲突/危险确认流程不变，`applyingBinding` 防重入、`operationFinished` 复位。
+- **perkey RGB 异步写切片**：`setPerkeyManyAsync` + `perkeyManyRequested` 复用同一 worker，新增 QObject-free `_perkey_many_work`（校验→provider write_perkey_many→回读→`_read_state_data` snapshot），主线程 `_finish_long_op`；PerKeyPage `applyKey` 优先 async，成功后 `operationFinished` 再 `syncModeAfterWrite`；旧后端 fallback；fill/clear 批量仍同步；同步 `setPerkeyMany()` 保留。
 - **HAL**：`app/devices/` 统一 discovery/identity/session；NANO68 9 域功能在 features providers；`adapter.features()` 返回真实 facade；多设备首页/profile/lock 语义可用（实验性，见 §7）。
 
 ### 3.3 UI 与产品功能
@@ -88,7 +89,7 @@
 1. **backend 边界部分完成（继续收尾）**：直接引用已由 31 行→14 行（实际调用 27→8）；identity/卡片元数据/本地 dump/pre-restore 已迁 adapter/local_store；剩余 seam 为无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退；HAL 已统一 discovery/identity/session，但 legacy 路径/旧 shim 与 provider 路径并存，第二型号仍需改 backend。
 2. **CanonicalState macros 已入 canonical（本轮完成）**：lazy 段随 readMacros/readMacrosQuiet 刷新、写/清用已校验回读；state provider 不读宏（正常状态读不付宏区成本）。
 3. **capabilities 为 model-aware 静态声明**：base=`verified-base`、Pro/Plus=`bundle-evidence-experimental`，按 HID path PID 从独立 profile 解析；`capabilitiesSource` additive；**仍非设备上报**，为未来型号误开 QML 门控的风险仍在，靠 feature 守卫与缺失回退粗根缓解。
-4. **I/O 异步部分完成（读路径 + lighting/remap/macro/advanced 写切片）**：selectDeviceAsync/refreshAsync（读）、applyLightAsync（灯效写）、setKeyAsync/resetKeyAsync（改键/恢复默认写）、writeMacroAsync（宏保存写）、bind*Async（高级键五类绑定写）已后台化；**仍同步：逐键 RGB、行程/性能批量写、initial refresh、backup/restore**；长操作只有阶段文案、不可取消。
+4. **I/O 异步部分完成（读路径 + lighting/remap/macro/advanced 写切片）**：selectDeviceAsync/refreshAsync（读）、applyLightAsync（灯效写）、setKeyAsync/resetKeyAsync（改键/恢复默认写）、writeMacroAsync（宏保存写）、bind*Async（高级键五类绑定写）、setPerkeyManyAsync（逐键 RGB 写）已后台化；**仍同步：fill/clear 批量、行程/性能批量写、initial refresh、backup/restore**；长操作只有阶段文案、不可取消。
 5. **测试/真机覆盖缺口**：QML 行为自动化有限、无故障注入、无第二真机/Pro/Plus 真机（详见 §6/§7/§8）；这些是「未验证」而非「已知损坏」。
 
 ### P2（明确限制/设计取舍，影响体验或发布）
@@ -104,7 +105,7 @@
 - **文档漂移：本轮已重写解决**。AUDIT/ROADMAP 改为只描述当前状态，删除旧版逐版本章节、旧测试数/旧行数与已修复问题段落，不再引用已下线的历史文档；README/PROJECT/HANDOFF/MULTIDEVICE 本轮同步重写。建议加自动守卫防再次漂移（ROADMAP P1-6）。
 - **协议未知项**：func[11]/func[13] 在本机型无可见效果；calibraCntMax 单位未解（不影响使用）；0xA8 开始校准未捕获应答、0xA9 结束应答含义部分未定；0xAA GetCalibration 固件未实现；AppDefine 字段未逐项解析；配置档 1 区域全 0。当前不写入/不影响功能。
 - **功能缺口（非阻塞）**：组合键改键、按键搜索、层复制/清空、配置档按应用自动切换、宏/键盘测试页增强、英文截图。
-- **代码卫生**：n68.py 单文件承担协议/CLI/存储/锁（3156 行）；backend 5376 行仍含旧 shim/编排；无 lint/类型检查/CI；[SettingsPage.qml](app/qml/pages/SettingsPage.qml) 的 `githubUrl` 硬编码待确认。
+- **代码卫生**：n68.py 单文件承担协议/CLI/存储/锁（3156 行）；backend 5413 行仍含旧 shim/编排；无 lint/类型检查/CI；[SettingsPage.qml](app/qml/pages/SettingsPage.qml) 的 `githubUrl` 硬编码待确认。
 
 ## 6. 测试覆盖不足
 
@@ -113,7 +114,7 @@
 - **QML 行为**：只有 1 个 offscreen fake harness（导航/能力门控/发布弹窗/设置控件存在性）+ 1 个静态守卫 `QML bridge has no flat dev consumer`；无页面切换、弹窗按钮、未保存保护、拖拽排序、主题切换、焦点/键盘操作等交互测试。
 - **视觉**：[tests/visual_check.py](tests/visual_check.py) 只检查尺寸/非空白/亮暗差异，属结构 smoke，不是像素 golden；样式回归仍依赖人工看截图。
 - **写路径故障注入**：无写入中断、回读不一致、USB 重枚举竞态、断电/拔线等故障注入；restore 自动回滚只有离线/CLI 路径，GUI 无入口故无端到端。
-- **异步/长操作**：async bridge contract 覆盖 select/refresh/applyLightAsync/setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async 的接口与 fallback；applyPerf/factoryReset 的 fake harness 覆盖有限，无真机端到端；其他普通写/backup/restore 仍同步且无 GUI 入口。
+- **异步/长操作**：async bridge contract 覆盖 select/refresh/applyLightAsync/setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async/setPerkeyManyAsync 的接口与 fallback；applyPerf/factoryReset 的 fake harness 覆盖有限，无真机端到端；其他普通写/backup/restore 仍同步且无 GUI 入口。
 - **多设备/HAL**：fake/patched 覆盖选择/回滚/重枚举/UID/迁移/锁，但无第二真机；双设备并发/热插拔时序未验证；设备锁仅 3 项离线回归（同线程重入/跨进程争用超时/子进程退出后可获取）。
 - **CLI**：keyOptions token 解析/round-trip/fuzz 有覆盖；CLI 端到端（dry-run/确认/回读输出）覆盖少，无 HID mock 全链路。
 - **文档/发布**：无文档一致性守卫；无打包产物/干净环境安装测试。
@@ -144,5 +145,5 @@
 ## 10. 结论
 
 - 单台 NANO68 的日常配置已可用：写入回读/回滚/备份安全链路、危险操作确认、canonical-only QML 契约、HAL/providers 与 limits 数据驱动均已完成；离线测试 444 项、i18n 17 项、visual 44 图/14 对全 PASS。
-- 仍不是可发布产品：无打包/CI/签名/自动更新（用户暂缓），仅 Windows，无第二真机/Pro+Plus 真机验证；backend 边界部分完成（直接引用 31 行→14 行/实际调用 27→8，仍有 adapter/hid/io-observer 安全回退 seam）、capabilities 仍为 model-aware 静态声明（非设备上报）、异步 I/O 部分完成（select/refresh 读与 lighting/remap/macro/advanced bind 写已异步，逐键 RGB、行程/性能批量写、initial refresh、backup/restore 仍同步）；macros 已 lazy 入 canonical、QML 行为测试与文档守卫已补，但 QML/多设备行为覆盖仍有限。
+- 仍不是可发布产品：无打包/CI/签名/自动更新（用户暂缓），仅 Windows，无第二真机/Pro+Plus 真机验证；backend 边界部分完成（直接引用 31 行→14 行/实际调用 27→8，仍有 adapter/hid/io-observer 安全回退 seam）、capabilities 仍为 model-aware 静态声明（非设备上报）、异步 I/O 部分完成（select/refresh 读与 lighting/remap/macro/advanced/perkey 写已异步，fill/clear 批量、行程/性能批量写、initial refresh、backup/restore 仍同步）；macros 已 lazy 入 canonical、QML 行为测试与文档守卫已补，但 QML/多设备行为覆盖仍有限。
 - 审计判断：当前无已知 P0；最高风险是 P1 的架构边界/宏契约/能力来源/异步 I/O 与真机验证缺口；文档漂移本轮已消除，后续按 [ROADMAP.md](ROADMAP.md) 执行。

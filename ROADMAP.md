@@ -19,16 +19,16 @@
 5. 数据安全：写入回读、CLI dry-run、restore pre-restore 快照 + 自动回滚 + VID/PID 校验、高级键事务化 + 孤儿槽位清理、GUI 单实例 + 按物理设备跨进程锁。
 6. 恢复出厂：CLI/GUI 入口、两步确认、执行前自动备份；设备当前为出厂默认，基线备份已建立（见 HANDOFF）。
 7. 实验性 Pro/Plus 白名单（Pro 7 个 PID + Plus `0x1101`，保持可写；无真机验证，写入前必须备份；Ultra/LL 不在白名单）。
-8. 验证基线：444 主测试 + 17 i18n + visual 44 图/14 组亮暗对全 PASS（本轮 async bridge contract 扩展 setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async，测试数不变）；单真机 selftest 与浅/暗截图 0 QML warning。
+8. 验证基线：444 主测试 + 17 i18n + visual 44 图/14 组亮暗对全 PASS（本轮 async bridge contract 扩展 setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async/setPerkeyManyAsync，测试数不变）；单真机 selftest 与浅/暗截图 0 QML warning。
 9. 产品基础：i18n zh_CN/en_US、亮/暗主题、本地配置档、日志只写本地不上传、完全离线；文档已按当前状态重写。
-10. 架构补充：backend 边界部分收尾（直接 n68 引用 31 行→14 行/实际调用 27→8，身份/卡片元数据/local dump/pre-restore 迁 adapter/local_store，余 seam 见 P1-1）；**async read 切片 + lighting/remap/macro/advanced 异步写切片**（selectDeviceAsync/refreshAsync 复用单 QThread worker 做只读状态读取；applyLightAsync、setKeyAsync/resetKeyAsync、writeMacroAsync、bind*Async 把灯效/改键/宏/高级键写入后台化；主线程 apply 并 emit 完成信号；旧后端同步 fallback，逐键 RGB/行程批量等仍主线程同步）；model-aware 静态能力 profile/source（仍非设备上报）；7 文档版本/链接/测试数守卫（docs guard）。
+10. 架构补充：backend 边界部分收尾（直接 n68 引用 31 行→14 行/实际调用 27→8，身份/卡片元数据/local dump/pre-restore 迁 adapter/local_store，余 seam 见 P1-1）；**async read 切片 + lighting/remap/macro/advanced/perkey 异步写切片**（selectDeviceAsync/refreshAsync 复用单 QThread worker 做只读状态读取；applyLightAsync、setKeyAsync/resetKeyAsync、writeMacroAsync、bind*Async、setPerkeyManyAsync 把灯效/改键/宏/高级键/逐键 RGB 写入后台化；主线程 apply 并 emit 完成信号；旧后端同步 fallback，fill/clear 批量、行程/性能批量等仍主线程同步）；model-aware 静态能力 profile/source（仍非设备上报）；7 文档版本/链接/测试数守卫（docs guard）。
 
 ## P1：无硬件可做（代码/测试/文档）
 
 | 编号 | 任务 | 验收标准 |
 |---|---|---|
 | P1-1 | **backend 边界收尾（部分完成，继续）**：直接引用已由 31 行→14 行（实际调用 27→8）；identity/卡片元数据/local dump/pre-restore 已迁 Nano68Adapter/local_store；继续收敛剩余 seam（无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退）；`current()` 仅测试/CLI；清理旧 shim | 不再直接调用 n68 协议实现（seam 除外）；444 测试与 CanonicalState golden 全通过；用户可见行为不变 |
-| P1-2 | **异步 I/O 收尾（部分完成：读/灯效/改键/宏/高级键）**：selectDeviceAsync/refreshAsync（读）、applyLightAsync（灯效写）、setKeyAsync/resetKeyAsync（改键/恢复默认写）、writeMacroAsync（宏保存写）、bind*Async（高级键五类绑定写）已后台化；**仍同步：逐键 RGB、行程/性能批量写、initial refresh、backup/restore**；下一步继续迁移其余写并补 GUI backup/restore 入口 | 主线程无长时间阻塞；失败回滚可见；UI 与截图回归通过 |
+| P1-2 | **异步 I/O 收尾（部分完成：读/灯效/改键/宏/高级键/逐键 RGB）**：selectDeviceAsync/refreshAsync（读）、applyLightAsync（灯效写）、setKeyAsync/resetKeyAsync（改键/恢复默认写）、writeMacroAsync（宏保存写）、bind*Async（高级键五类绑定写）、setPerkeyManyAsync（逐键 RGB 写）已后台化；**仍同步：fill/clear 批量、行程/性能批量写、initial refresh、backup/restore**；下一步继续迁移其余写并补 GUI backup/restore 入口 | 主线程无长时间阻塞；失败回滚可见；UI 与截图回归通过 |
 
 已移入当前基线：macros 纳入 canonical（P1-2）、model-aware 能力来源（P1-3，仍非设备上报）、QML 重进行为测试（P1-5 首批）、文档一致性守卫（P1-6）。建议顺序：P1-1/P1-2 可并行，均不依赖真机；QML 行为/文档守卫后续继续扩展。
 
