@@ -892,6 +892,30 @@ class _HidOpWorker(QObject):
         self._run("readState", lambda: self._backend._read_state_work(
             str(path or "")))
 
+    @Slot(str)
+    def runBackup(self, path) -> None:
+        """Run one whole-config backup in the background.
+
+        _backup_work() is QObject-free: it only reads the device through the
+        backup provider and writes the JSON dump atomically.  The result (and
+        the user message) is finished by the owner thread in _finish_long_op().
+        """
+        self._run("backup", lambda: self._backend._backup_work(
+            str(path or ""), self._report))
+
+    @Slot(str)
+    def runRestore(self, path) -> None:
+        """Run one whole-config restore in the background.
+
+        _restore_work() is QObject-free (device reads/writes, pre-restore
+        snapshot, reconnect wait, read-back verification and the synchronous
+        rollback path).  The read-back state snapshot travels in the queued
+        finished() payload and is applied by the owner thread in
+        _finish_long_op().
+        """
+        self._run("restore", lambda: self._backend._restore_work(
+            str(path or ""), self._report))
+
 
 class Backend(QObject):
     updated = Signal()
@@ -934,6 +958,8 @@ class Backend(QObject):
     advancedBindRequested = Signal("QVariantList")  # 高级键绑定（main -> worker）
     travelBatchRequested = Signal("QVariantList")  # 行程/性能批量写（main -> worker）
     readStateRequested = Signal(str)          # 状态读请求（main -> worker, path）
+    backupRequested = Signal(str)             # 完整备份请求（main -> worker, path）
+    restoreRequested = Signal(str)            # 完整还原请求（main -> worker, path）
 
     def __init__(self) -> None:
         super().__init__()
@@ -1817,9 +1843,11 @@ class Backend(QObject):
 
         Restore/factory-reset can reset USB, so the path captured before the
         write may be dead when read-back starts.  Discovery + serial probe only
-        (no session, no device lock); rebinds the active path through
-        :meth:`_refresh_active_path`.  Returns "" when the keyboard did not
-        reappear before *timeout*.
+        (no session, no device lock).  On the owner thread the active path is
+        rebound through :meth:`_refresh_active_path`; a background worker call
+        only resolves the path (QObject mutation stays on the owner thread and
+        follows from the applied state snapshot).  Returns "" when the keyboard
+        did not reappear before *timeout*.
         """
         deadline = time.monotonic() + max(0.0, float(timeout))
         while True:
@@ -1832,7 +1860,8 @@ class Backend(QObject):
                 if resolved != self._device_path:
                     logger.info("设备重连后路径变化：{} -> {}",
                                 self._device_path, resolved)
-                    self._rebind_active_path(resolved)
+                    if self._in_main_thread():
+                        self._rebind_active_path(resolved)
                 return resolved
             if self._device_path and any(
                     str(d.path or d.id or "") == self._device_path
@@ -2470,6 +2499,10 @@ class Backend(QObject):
                 worker.runTravelBatch, Qt.ConnectionType.QueuedConnection)
             self.readStateRequested.connect(
                 worker.runReadState, Qt.ConnectionType.QueuedConnection)
+            self.backupRequested.connect(
+                worker.runBackup, Qt.ConnectionType.QueuedConnection)
+            self.restoreRequested.connect(
+                worker.runRestore, Qt.ConnectionType.QueuedConnection)
             worker.stageChanged.connect(
                 self._on_async_stage, Qt.ConnectionType.QueuedConnection)
             worker.finished.connect(
@@ -2520,6 +2553,10 @@ class Backend(QObject):
                 self.perkeyManyRequested.emit(list(args))
             elif op == "fillPerkey":
                 self.fillPerkeyRequested.emit(list(args))
+            elif op == "backup":
+                self.backupRequested.emit(str(args[0] or ""))
+            elif op == "restore":
+                self.restoreRequested.emit(str(args[0] or ""))
             else:
                 raise ValueError(T("未知后台操作：%s") % op)
         except Exception as exc:  # noqa: BLE001
@@ -2733,6 +2770,11 @@ class Backend(QObject):
                 text = T("已把 %d 个键填充为 #%02X%02X%02X") % (
                     int(result.get("count") or 0), int(result.get("r") or 0),
                     int(result.get("g") or 0), int(result.get("b") or 0))
+            elif op == "backup":
+                text = T("已备份到 %s") % result.get("path")
+            elif op == "restore":
+                text = T("已从 %s 还原（原状态存 %s）") % (
+                    result.get("path"), result.get("saved"))
             else:
                 text = T("已恢复出厂设置（配置备份：%s）") % result.get("saved")
             self._say(text)
@@ -2749,6 +2791,20 @@ class Backend(QObject):
             text = _advanced_bind_failure_text(result)
         elif op == "travelBatch":
             text = _travel_batch_failure_text(result)
+        elif op == "restore":
+            # The rollback result travels with the failure payload so the toast
+            # matches the synchronous restore wording exactly.
+            text = T("还原失败：%s") % (result.get("message") or T("未知错误"))
+            if result.pop("has_current", False):
+                if result.get("rolled_back"):
+                    text += T("；已自动回滚")
+                else:
+                    text += T("；自动回滚失败，请用 %s 手动还原") % result.get("saved")
+                rollback_err = str(result.pop("rollback_error", "") or "")
+                if rollback_err:
+                    text += T("（回滚错误：%s）") % rollback_err
+        elif op == "backup":
+            text = T("备份失败：%s") % (result.get("message") or T("未知错误"))
         else:
             prefix = (T("性能设置失败") if op == "applyPerf"
                       else T("灯效写入失败") if op == "applyLight"
@@ -4524,15 +4580,19 @@ class Backend(QObject):
         except Exception as exc:  # noqa: BLE001
             self._say(T("切换灯效模式失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
-    @Slot(str, result="QVariantMap")
-    def backup(self, path) -> dict:
-        """Backup the whole configuration. Phase 1: device read in Nano68BackupProvider."""
-        guard = self._feature_guard("backup")
-        if guard:
-            return guard
-        if self._long_op_active:
-            return {"ok": False, "message": T("已有设备操作进行中，请稍候")}
+    def _backup_work(self, path, stage=None) -> dict:
+        """Blocking whole-config backup body; worker-safe (no QObject state).
+
+        Phase 1: the full-config device read lives in Nano68BackupProvider; the
+        backend owns the atomic JSON write and the path normalization.  *stage*
+        is the caller's progress sink (owner thread: _set_busy_stage, worker:
+        queued stageChanged report), so a background thread never touches
+        QML-visible state.
+        """
+        report = stage if stage is not None else (lambda text: None)
+        target = _local_path(path)
         try:
+            report(T("正在备份配置…"))
             provider = self._feature_provider("backup")
             with self._device_session() as kb:
                 kb.start()
@@ -4541,12 +4601,39 @@ class Backend(QObject):
             if not result.ok:
                 raise RuntimeError(result.message)
             out = (result.data or {}).get("dump") or {}
-            _write_json_atomic(path, out)
-            self._say(T("已备份到 %s") % path)
-            return {"ok": True}
-        except Exception as exc:  # noqa: BLE001
+            _write_json_atomic(target, out)
+            return {"ok": True, "path": target}
+        except (Exception, SystemExit) as exc:  # noqa: BLE001
+            return {"ok": False, "message": str(exc) or exc.__class__.__name__,
+                    "path": target}
+
+    @Slot(str, result="QVariantMap")
+    def backup(self, path) -> dict:
+        """Backup the whole configuration (synchronous, internal/CLI compatible).
+
+        The shared _backup_work() body also runs in the background worker for
+        backupAsync(); this variant blocks until the JSON file is written.
+        """
+        guard = self._feature_guard("backup")
+        if guard:
+            return guard
+        if self._long_op_active:
+            return {"ok": False, "message": T("已有设备操作进行中，请稍候")}
+        try:
+            result = self._backup_work(path, self._set_busy_stage)
+            return self._finish_long_op("backup", result)
+        except (Exception, SystemExit) as exc:  # noqa: BLE001
+            logger.warning("备份失败：{}", exc)
             self._say(T("备份失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
+
+    @Slot(str, result="QVariantMap")
+    def backupAsync(self, path) -> dict:
+        """Start the whole-config backup in the background; returns at once."""
+        guard = self._feature_guard("backup")
+        if guard:
+            return guard
+        return self._start_async_op("backup", (_local_path(path),))
 
     def _factory_reset_work(self, stage) -> dict:
         """Blocking factoryReset body (backup -> 0xEE -> wait -> read); worker-safe.
@@ -4618,87 +4705,122 @@ class Backend(QObject):
             return guard
         return self._start_async_op("factoryReset", ())
 
+    def _restore_work(self, path, stage=None) -> dict:
+        """Blocking whole-config restore body; worker-safe (no QObject state).
+
+        Shared by restore() (synchronous) and restoreAsync() (background
+        worker) so the two entry points cannot drift: dump validation,
+        pre-restore snapshot, write, USB reconnect wait, per-block read-back
+        verification, the final state snapshot and the rollback path all live
+        here.  *stage* is the caller's progress sink (owner thread:
+        _set_busy_stage, worker: queued stageChanged report); the owner thread
+        applies the returned state snapshot in _finish_long_op().
+        """
+        report = stage if stage is not None else (lambda text: None)
+        target = _local_path(path)
+        cur = None
+        saved = None
+        provider = None
+        try:
+            report(T("正在读取当前配置…"))
+            data, raw = local_store.load_dump(target)
+            dev = (raw or {}).get("device") or {}
+            if dev:
+                vid = str(dev.get("vid", "")).lower()
+                pid = str(dev.get("pid", "")).lower()
+                # Whitelisted NANO68 family dump only; the VID/family PID
+                # policy is the local_store platform helper.
+                if not local_store.is_family_dump(dev):
+                    raise ValueError(T("备份来自其他设备（%s:%s），拒绝写入") % (vid, pid))
+            provider = self._feature_provider("backup")
+            with self._device_session() as kb:
+                kb.start()
+                snapshot = provider.read_config(kb)
+                kb.stop()
+            cur = (snapshot or {}).get("data") or {}
+            report(T("正在保存 pre-restore 快照…"))
+            saved = local_store.save_pre_restore((snapshot or {}).get("dump") or {})
+            report(T("正在写入设备…"))
+            with self._device_session() as kb:
+                kb.start()
+                provider.write_config(kb, data)
+                kb.stop()
+            report(T("等待设备重连…"))
+            self._sleep_pumping(1.5)
+            report(T("正在回读校验…"))
+            # Restore resets USB: wait for the same keyboard to re-enumerate
+            # and rebind its (possibly new) HID path (M3).  In the background
+            # worker this only resolves the path; _finish_long_op() applies the
+            # returned snapshot and rebinding happens on the owner thread.
+            reconnect_path = self._wait_for_active_device()
+            back = provider.read_all_with_retry(
+                lambda value: self._device_session(value or None),
+                path=reconnect_path or self._device_path or None)
+            if back is None or any(back[k] != data[k] for k in data):
+                raise RuntimeError(T("还原后校验不一致"))
+            report(T("正在读取设备状态…"))
+            state = self._read_state_data(
+                reconnect_path or self._device_path or None)
+            return {"ok": True, "saved": saved, "path": target, "state": state}
+        except (Exception, SystemExit) as exc:  # noqa: BLE001
+            rolled = False
+            rollback_err = ""
+            if cur is not None:
+                report(T("正在回滚…"))
+                try:
+                    with self._device_session() as kb:
+                        kb.start()
+                        provider.write_config(kb, cur)
+                        kb.stop()
+                    self._sleep_pumping(1.5)
+                    reconnect_path = self._wait_for_active_device()
+                    rb = provider.read_all_with_retry(
+                        lambda value: self._device_session(value or None),
+                        path=reconnect_path or self._device_path or None)
+                    rolled = rb is not None and all(rb[k] == cur[k] for k in cur)
+                except Exception as rexc:  # noqa: BLE001
+                    rollback_err = str(rexc)
+            logger.warning("还原失败：{}", exc)
+            if cur is not None and not rolled:
+                logger.warning("还原自动回滚未完成：{}", rollback_err or "回读校验不一致")
+            return {"ok": False, "message": str(exc) or exc.__class__.__name__,
+                    "rolled_back": rolled, "saved": saved, "path": target,
+                    "rollback_error": rollback_err,
+                    "has_current": cur is not None}
+
     @Slot(str, result="QVariantMap")
     def restore(self, path) -> dict:
+        """Restore the whole configuration (synchronous, internal/CLI compatible).
+
+        The shared _restore_work() body also runs in the background worker for
+        restoreAsync(); this variant blocks through the same rollback-verified
+        flow before returning.
+        """
         guard = self._feature_guard("restore")
         if guard:
             return guard
         if self._long_op_active:
             return {"ok": False, "message": T("已有设备操作进行中，请稍候")}
         self._long_op_active = True
-        cur = None
-        saved = None
         try:
             with self._busy_guard(T("正在还原配置…")):
                 try:
-                    self._set_busy_stage(T("正在读取当前配置…"))
-                    data, raw = local_store.load_dump(path)
-                    dev = (raw or {}).get("device") or {}
-                    if dev:
-                        vid = str(dev.get("vid", "")).lower()
-                        pid = str(dev.get("pid", "")).lower()
-                        # Whitelisted NANO68 family dump only; the VID/family
-                        # PID policy is the local_store platform helper.
-                        if not local_store.is_family_dump(dev):
-                            raise ValueError(T("备份来自其他设备（%s:%s），拒绝写入") % (vid, pid))
-                    provider = self._feature_provider("backup")
-                    with self._device_session() as kb:
-                        kb.start()
-                        snapshot = provider.read_config(kb)
-                        kb.stop()
-                    cur = (snapshot or {}).get("data") or {}
-                    self._set_busy_stage(T("正在保存 pre-restore 快照…"))
-                    saved = local_store.save_pre_restore((snapshot or {}).get("dump") or {})
-                    self._set_busy_stage(T("正在写入设备…"))
-                    with self._device_session() as kb:
-                        kb.start()
-                        provider.write_config(kb, data)
-                        kb.stop()
-                    self._set_busy_stage(T("等待设备重连…"))
-                    self._sleep_pumping(1.5)
-                    self._set_busy_stage(T("正在回读校验…"))
-                    # Restore resets USB: wait for the same keyboard to
-                    # re-enumerate and rebind its (possibly new) HID path (M3).
-                    reconnect_path = self._wait_for_active_device()
-                    back = provider.read_all_with_retry(
-                        lambda target: self._device_session(target or None),
-                        path=reconnect_path or self._device_path or None)
-                    if back is None or any(back[k] != data[k] for k in data):
-                        raise RuntimeError(T("还原后校验不一致"))
-                    self._info = self._read_state()
-                    self.updated.emit()
-                    self._say(T("已从 %s 还原（原状态存 %s）") % (path, saved))
-                    return {"ok": True, "saved": saved}
+                    result = self._restore_work(path, self._set_busy_stage)
+                    return self._finish_long_op("restore", result)
                 except (Exception, SystemExit) as exc:  # noqa: BLE001
-                    rolled = False
-                    rollback_err = ""
-                    if cur is not None:
-                        self._set_busy_stage(T("正在回滚…"))
-                        try:
-                            with self._device_session() as kb:
-                                kb.start()
-                                provider.write_config(kb, cur)
-                                kb.stop()
-                            self._sleep_pumping(1.5)
-                            reconnect_path = self._wait_for_active_device()
-                            rb = provider.read_all_with_retry(
-                                lambda target: self._device_session(target or None),
-                                path=reconnect_path or self._device_path or None)
-                            rolled = rb is not None and all(rb[k] == cur[k] for k in cur)
-                        except Exception as rexc:  # noqa: BLE001
-                            rollback_err = str(rexc)
                     logger.warning("还原失败：{}", exc)
-                    if cur is not None and not rolled:
-                        logger.warning("还原自动回滚未完成：{}", rollback_err or "回读校验不一致")
-                    msg = T("还原失败：%s") % exc
-                    if cur is not None:
-                        msg += T("；已自动回滚") if rolled else T("；自动回滚失败，请用 %s 手动还原") % saved
-                        if rollback_err:
-                            msg += T("（回滚错误：%s）") % rollback_err
-                    self._say(msg)
-                    return {"ok": False, "message": msg, "rolled_back": rolled, "saved": saved}
+                    self._say(T("还原失败：%s") % exc)
+                    return {"ok": False, "message": str(exc)}
         finally:
             self._long_op_active = False
+
+    @Slot(str, result="QVariantMap")
+    def restoreAsync(self, path) -> dict:
+        """Start the whole-config restore in the background; returns at once."""
+        guard = self._feature_guard("restore")
+        if guard:
+            return guard
+        return self._start_async_op("restore", (_local_path(path),))
 
     @Slot(result="QVariantMap")
     def calStart(self) -> dict:

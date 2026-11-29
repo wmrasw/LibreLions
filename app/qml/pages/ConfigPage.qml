@@ -24,6 +24,8 @@ Item {
     property string draftName: ""
     property string pendingId: ""
     property string pendingName: ""
+    // 完整还原待确认的备份文件（FileDialog 选中后暂存，确认弹窗执行）。
+    property string pendingRestorePath: ""
     property bool onboardVisible: false
     // 恢复出厂是危险操作：强调色固定红色，不跟随主题强调色。
     readonly property color factoryRed: "#E5484D"
@@ -34,6 +36,8 @@ Item {
     // 隐藏恢复出厂区；canonical.capabilities 缺失时全部保持可见（NANO68 不变）。
     readonly property bool profilesEnabled: featureEnabled("profiles")
     readonly property bool factoryResetEnabled: featureEnabled("factory_reset")
+    // 完整备份/还原卡片：backup 能力；旧后端无 canonical.capabilities 时保持可见。
+    readonly property bool fullBackupEnabled: featureEnabled("backup")
 
     function featureEnabled(capKey) {
         var caps = canonicalSection("capabilities");
@@ -66,6 +70,63 @@ Item {
         // 完成/失败由 operationFinished 统一收尾（reload 或 toast）。
         var r = backend.factoryResetAsync();
         if (!r || r.ok !== true) root.notifyResult(r);
+    }
+
+    function beginFullBackup() {
+        // 保存对话框：沿用导出配置的 currentFolder/currentFile 逻辑，
+        // 默认文件名来自 backend.suggestBackupPath()。
+        var name = "";
+        if (typeof backend.suggestBackupPath === "function")
+            name = String(backend.suggestBackupPath() || "");
+        if (!name)
+            name = qsTr("完整备份") + ".json";
+        var folder = backupFileDialog.currentFolder ? backupFileDialog.currentFolder.toString() : "";
+        var prefix = "file:///";
+        if (folder.indexOf("file:///") === 0 && folder.length > 8)
+            prefix = folder.replace(/\/+$/, "") + "/";
+        backupFileDialog.currentFile = prefix + encodeURIComponent(name);
+        backupFileDialog.open();
+    }
+
+    function beginFullRestore(fileUrl) {
+        if (!fileUrl)
+            return;
+        pendingRestorePath = String(fileUrl);
+        fullRestoreConfirmDialog.open();
+    }
+
+    function runFullBackup(fileUrl) {
+        if (!fileUrl)
+            return;
+        // 旧后端没有异步入口时退回同步 API（会阻塞到备份完成，行为与旧版一致）。
+        if (typeof backend.backupAsync === "function") {
+            var pending = backend.backupAsync(fileUrl);
+            if (!pending || pending.ok !== true)
+                root.notifyResult(pending);
+            return;
+        }
+        if (typeof backend.backup !== "function")
+            return;
+        var legacy = backend.backup(fileUrl);
+        if (!legacy || legacy.ok !== true)
+            root.notifyResult(legacy);
+    }
+
+    function runFullRestore(fileUrl) {
+        if (!fileUrl)
+            return;
+        // 旧后端没有异步入口时退回同步 API（含 pre-restore 与回滚校验）。
+        if (typeof backend.restoreAsync === "function") {
+            var pending = backend.restoreAsync(fileUrl);
+            if (!pending || pending.ok !== true)
+                root.notifyResult(pending);
+            return;
+        }
+        if (typeof backend.restore !== "function")
+            return;
+        var legacy = backend.restore(fileUrl);
+        if (!legacy || legacy.ok !== true)
+            root.notifyResult(legacy);
     }
 
     function openCreate() {
@@ -130,8 +191,9 @@ Item {
         function onProfilesChanged() { root.reload(); }
         function onUpdated() { root.reload(); }
         function onOperationFinished(op, result) {
-            if (op !== "factoryReset")
+            if (op !== "factoryReset" && op !== "backup" && op !== "restore")
                 return;
+            // 成功提示已由 backend.message 的全局 toast 展示；失败时保持当前页。
             if (result && result.ok === true) root.reload();
             else root.notifyResult(result);
         }
@@ -446,6 +508,69 @@ Item {
         }
 
         Rectangle {
+            objectName: "fullBackupCard"
+            Layout.fillWidth: true
+            visible: root.fullBackupEnabled
+            implicitHeight: fullBackupCol.implicitHeight + 28
+            radius: 8
+            // 普通卡片样式：背景透明，只保留细边框（与恢复出厂一致）。
+            color: "transparent"
+            border.color: HusTheme.Primary.colorBorder
+            border.width: 1
+
+            ColumnLayout {
+                id: fullBackupCol
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 14
+                spacing: 8
+
+                HusText {
+                    text: qsTr("完整备份与还原")
+                    font.bold: true
+                    font.pixelSize: 13
+                    color: HusTheme.Primary.colorTextPrimary
+                }
+                HusText {
+                    Layout.fillWidth: true
+                    text: qsTr("把键盘当前的全部配置备份为 JSON 文件，或用备份文件完整还原键盘。还原会覆盖当前键盘的全部配置；校准数据无法备份，不会被还原。")
+                    color: HusTheme.Primary.colorTextTertiary
+                    font.pixelSize: 11
+                    wrapMode: Text.WordWrap
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    HusButton {
+                        id: fullBackupButton
+                        objectName: "fullBackupButton"
+                        focusPolicy: Qt.NoFocus
+                        text: qsTr("完整备份")
+                        sizeHint: "small"
+                        type: HusButton.Type_Primary
+                        enabled: root.deviceReady()
+                        onClicked: root.beginFullBackup()
+                    }
+                    HusButton {
+                        id: fullRestoreButton
+                        objectName: "fullRestoreButton"
+                        focusPolicy: Qt.NoFocus
+                        text: qsTr("完整还原")
+                        sizeHint: "small"
+                        enabled: root.deviceReady()
+                        colorText: "#ffffff"
+                        colorBg: fullRestoreButton.active ? root.factoryRedActive
+                                 : (fullRestoreButton.hovered ? root.factoryRedHover : root.factoryRed)
+                        borderBg: HusBorder { color: "transparent" }
+                        onClicked: fullRestoreFileDialog.open()
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+            }
+        }
+
+        Rectangle {
             objectName: "factoryResetCard"
             Layout.fillWidth: true
             visible: root.factoryResetEnabled
@@ -721,5 +846,42 @@ Item {
             if (r && r.ok === true) backend.showToast(qsTr("已导出配置"));
             else root.notifyResult(r);
         }
+    }
+
+    LModal {
+        id: fullRestoreConfirmDialog
+        objectName: "fullRestoreConfirmDialog"
+        modal: true
+        tone: "danger"
+        colorIcon: root.factoryRed
+        title: qsTr("完整还原")
+        description: qsTr("将用备份文件覆盖当前键盘的全部配置（键位、灯效、宏、性能、高级键等）；校准数据无法备份，也不会被还原。操作不可撤销，继续？")
+        confirmText: qsTr("还原")
+        cancelText: qsTr("取消")
+        onConfirm: {
+            var path = root.pendingRestorePath;
+            root.dismissForWork(fullRestoreConfirmDialog);
+            Qt.callLater(function() { root.runFullRestore(path); });
+        }
+        onCancel: close()
+    }
+
+    FileDialog {
+        id: backupFileDialog
+        objectName: "fullBackupDialog"
+        title: qsTr("完整备份")
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "json"
+        nameFilters: [qsTr("备份 (*.json)")]
+        onAccepted: root.runFullBackup(selectedFile.toString())
+    }
+
+    FileDialog {
+        id: fullRestoreFileDialog
+        objectName: "fullRestoreDialog"
+        title: qsTr("完整还原")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [qsTr("备份 (*.json)"), qsTr("所有文件 (*)")]
+        onAccepted: root.beginFullRestore(selectedFile.toString())
     }
 }
