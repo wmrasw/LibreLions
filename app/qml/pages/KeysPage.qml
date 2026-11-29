@@ -280,6 +280,8 @@ Item {
     property string fShaftName: ""
     property real fShaftTotal: 4.0
     property bool bottomOpt: false
+    // 行程/性能批量写的后台"应用中"状态（旧后端同步 fallback 不置位）。
+    property bool applyingTravel: false
     property bool showKeyValues: false
     property var shaftOptions: []
 
@@ -317,9 +319,30 @@ Item {
         return -1;
     }
 
+    // 行程/性能批量写优先异步：新后端提供 *Async（后台写入，立即返回
+    // {pending:true}），完成/失败由 operationFinished("travelBatch") 复位
+    // applyingTravel；旧后端没有 *Async 时回退同步槽，行为/消息与之前一致。
+    function startTravelBatch(pending) {
+        if (pending && pending.ok === true) {
+            root.applyingTravel = true;
+            return true;
+        }
+        // 请求当场被拒绝（已有操作进行中 / 线程不可用）：提示并复位。
+        root.applyingTravel = false;
+        if (pending && pending.message)
+            backend.showToast(pending.message);
+        return false;
+    }
+
     function writeTravel() {
         if (!root.hasTravel || root.selectedIndices.length === 0) return;
         var tt = root.fRtOn ? (root.fContinuous ? 2 : 1) : 0;
+        if (typeof backend.applyKeyManyAsync === "function") {
+            root.startTravelBatch(backend.applyKeyManyAsync(
+                root.selectedIndices, root.fAct, root.fPrt, root.fRrt,
+                root.fPdz, root.fRdz, tt));
+            return;
+        }
         backend.applyKeyMany(root.selectedIndices, root.fAct, root.fPrt, root.fRrt,
                              root.fPdz, root.fRdz, tt);
     }
@@ -339,6 +362,10 @@ Item {
     }
 
     function doApplyTravelAll() {
+        if (typeof backend.applyActuationAllAsync === "function") {
+            root.startTravelBatch(backend.applyActuationAllAsync(root.fAct));
+            return;
+        }
         backend.applyActuationAll(root.fAct);
     }
 
@@ -349,6 +376,10 @@ Item {
 
     function doApplyRtAll() {
         var tt = root.fRtOn ? (root.fContinuous ? 2 : 1) : 0;
+        if (typeof backend.applyRtAllAsync === "function") {
+            root.startTravelBatch(backend.applyRtAllAsync(tt, root.fPrt, root.fRrt));
+            return;
+        }
         backend.applyRtAll(tt, root.fPrt, root.fRrt);
     }
 
@@ -358,6 +389,10 @@ Item {
     }
 
     function doApplyDeadzoneAll() {
+        if (typeof backend.applyDeadzoneAllAsync === "function") {
+            root.startTravelBatch(backend.applyDeadzoneAllAsync(root.fPdz, root.fRdz));
+            return;
+        }
         backend.applyDeadzoneAll(root.fPdz, root.fRdz);
     }
 
@@ -377,6 +412,18 @@ Item {
                     previewSwitch.checked = false;
                 root.resetPreviewData();
             }
+        }
+    }
+
+    // 后台行程/性能批量写结束（成功/失败）后复位本地"应用中"状态：结果
+    // 消息与 canonical（成功回读后 apply）都由 backend 完成，这里只收尾。
+    Connections {
+        // 旧后端没有该信号时 target 置空，避免 QML 对不存在的信号产生告警。
+        target: typeof backend.operationFinished !== "undefined" ? backend : null
+        function onOperationFinished(op, result) {
+            if (op !== "travelBatch")
+                return;
+            root.applyingTravel = false;
         }
     }
 
@@ -798,12 +845,23 @@ Item {
                         focusPolicy: Qt.NoFocus
                         text: root.selectionCount() > 1 ? (qsTr("应用轴体（") + root.selectionCount() + qsTr(" 键）")) : qsTr("应用轴体")
                         sizeHint: "small"
-                        enabled: root.selectionCount() > 0
+                        enabled: root.selectionCount() > 0 && !root.applyingTravel
                         onClicked: {
-                            if (root.selectionCount() > 1)
+                            if (root.selectionCount() > 1) {
+                                if (typeof backend.applyShaftManyAsync === "function") {
+                                    root.startTravelBatch(backend.applyShaftManyAsync(
+                                        root.selectedIndices, root.fShaft));
+                                    return;
+                                }
                                 backend.applyShaftMany(root.selectedIndices, root.fShaft);
-                            else
+                            } else {
+                                if (typeof backend.applyShaftAsync === "function") {
+                                    root.startTravelBatch(backend.applyShaftAsync(
+                                        root.selectedIdx, root.fShaft));
+                                    return;
+                                }
                                 backend.applyShaft(root.selectedIdx, root.fShaft);
+                            }
                         }
                     }
                 }
@@ -820,10 +878,15 @@ Item {
                     }
                     HusSwitch {
                         focusPolicy: Qt.NoFocus
+                        enabled: !root.applyingTravel
                         checked: root.bottomOpt
                         onCheckedChanged: {
                             if (checked !== root.bottomOpt) {
                                 root.bottomOpt = checked;
+                                if (typeof backend.setBottomOptimizeAsync === "function") {
+                                    root.startTravelBatch(backend.setBottomOptimizeAsync(checked));
+                                    return;
+                                }
                                 backend.setBottomOptimize(checked);
                             }
                         }
@@ -837,7 +900,7 @@ Item {
                     HusButton {
                         focusPolicy: Qt.NoFocus
                         text: root.selectionCount() > 1 ? (qsTr("写入触发/RT 参数（") + root.selectionCount() + qsTr(" 键）")) : qsTr("写入触发/RT 参数")
-                        enabled: root.selectionCount() > 0
+                        enabled: root.selectionCount() > 0 && !root.applyingTravel
                         onClicked: root.beginWriteTravel()
                     }
                     Item { Layout.fillWidth: true }
@@ -852,21 +915,21 @@ Item {
                         focusPolicy: Qt.NoFocus
                         text: qsTr("行程应用到全部")
                         sizeHint: "small"
-                        enabled: root.selectedKey !== null
+                        enabled: root.selectedKey !== null && !root.applyingTravel
                         onClicked: root.beginApplyTravelAll()
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
                         text: qsTr("RT 应用到全部")
                         sizeHint: "small"
-                        enabled: root.selectedKey !== null
+                        enabled: root.selectedKey !== null && !root.applyingTravel
                         onClicked: root.beginApplyRtAll()
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
                         text: qsTr("死区应用到全部")
                         sizeHint: "small"
-                        enabled: root.selectedKey !== null
+                        enabled: root.selectedKey !== null && !root.applyingTravel
                         onClicked: root.beginApplyDeadzoneAll()
                     }
                 }

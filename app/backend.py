@@ -585,6 +585,62 @@ def _advanced_bind_failure_text(result: dict) -> str:
     return (T(fmt) % message) if fmt else message
 
 
+#: Failure message formats of the travel/performance batch write slots, keyed
+#: by the _travel_batch_work() action token.  These are the exact strings the
+#: synchronous travel slots used before the async split, so both paths (and the
+#: existing translations) keep one wording.
+_TRAVEL_BATCH_FAILURE_FORMATS = {
+    "keyMany": "多键行程写入失败：%s",
+    "actuationAll": "全局行程写入失败：%s",
+    "rtAll": "全局 RT 写入失败：%s",
+    "deadzoneAll": "全局死区写入失败：%s",
+    "shaft": "键 %d 轴体写入失败：%s",
+    "shaftMany": "多键轴体写入失败：%s",
+    "bottomOptimize": "断触优化写入失败：%s",
+}
+
+
+def _travel_batch_success_text(result: dict) -> str:
+    """User/toast text for one successful travelBatch worker result."""
+    action = str(result.get("action") or "")
+    count = int(result.get("count") or 0)
+    if action == "keyMany":
+        return T("已写入 %d 个选中按键") % count
+    if action == "actuationAll":
+        return T("已把行程写入全部 %d 键") % count
+    if action == "rtAll":
+        text = T("已把 RT 设置（按下 %.2f / 抬起 %.2f mm）写入全部 %%d 键") % (
+            float(result.get("press_rt") or 0.0),
+            float(result.get("release_rt") or 0.0))
+        return text % count
+    if action == "deadzoneAll":
+        text = T("已把死区设置（触发 %.2f / 重置 %.2f mm）写入全部 %%d 键") % (
+            float(result.get("press_deadzone") or 0.0),
+            float(result.get("release_deadzone") or 0.0))
+        return text % count
+    if action == "shaft":
+        return T("键 %d 轴体已写入（编码 %d）") % (
+            int(result.get("index") or 0), int(result.get("shaft_type") or 0))
+    if action == "shaftMany":
+        return T("已把轴体写入 %d 个选中按键") % count
+    if action == "bottomOptimize":
+        return T("断触优化已%s") % (
+            T("开启") if result.get("on") else T("关闭"))
+    return str(result.get("message") or "")
+
+
+def _travel_batch_failure_text(result: dict) -> str:
+    """User/toast text for one failed travelBatch worker result."""
+    action = str(result.get("action") or "")
+    message = str(result.get("message") or T("未知错误"))
+    fmt = _TRAVEL_BATCH_FAILURE_FORMATS.get(action)
+    if fmt is None:
+        return message
+    if action == "shaft":
+        return T(fmt) % (int(result.get("index") or 0), message)
+    return T(fmt) % message
+
+
 def _write_json_atomic(path: str, payload) -> None:
     """Write JSON through a temp file + os.replace so profiles survive crashes."""
     tmp = path + ".tmp"
@@ -802,6 +858,28 @@ class _HidOpWorker(QObject):
         self._run("advancedBind", lambda: self._backend._advanced_bind_work(
             args, self._report), {"action": action})
 
+    @Slot("QVariantList")
+    def runTravelBatch(self, args) -> None:
+        """Run one travel/performance batch write in the background.
+
+        Args are [action, ...] exactly like the matching synchronous travel
+        slot.  _travel_batch_work() is QObject-free; the read-back snapshot
+        travels in the queued finished() payload and is applied by the owner
+        thread in _finish_long_op().  The action (plus the key index for the
+        single-shaft failure text) is passed as result metadata so a raised
+        failure keeps the same per-action message prefix.
+        """
+        args = list(args or [])
+        action = str(args[0]) if args else ""
+        extra = {"action": action}
+        if action == "shaft" and len(args) > 1:
+            try:
+                extra["index"] = int(args[1])
+            except (TypeError, ValueError):
+                pass
+        self._run("travelBatch", lambda: self._backend._travel_batch_work(
+            args, self._report), extra)
+
     @Slot(str)
     def runReadState(self, path) -> None:
         """Run one background device-state read for the async read slice.
@@ -854,6 +932,7 @@ class Backend(QObject):
     perkeyManyRequested = Signal("QVariantList")  # 请求队列（main -> worker）
     fillPerkeyRequested = Signal("QVariantList")  # 请求队列（main -> worker）
     advancedBindRequested = Signal("QVariantList")  # 高级键绑定（main -> worker）
+    travelBatchRequested = Signal("QVariantList")  # 行程/性能批量写（main -> worker）
     readStateRequested = Signal(str)          # 状态读请求（main -> worker, path）
 
     def __init__(self) -> None:
@@ -2208,9 +2287,10 @@ class Backend(QObject):
         # 正在应用修改… even for a pure device read.
         skip = {'_on_io', '_action_label', '_apply_io',
                 '_device_session', '_open_hal_session',
-                # The shared advanced-bind body sits between the session and
-                # the public bind* slot; keep the slot's caption (正在应用修改…).
-                '_advanced_bind_work'}
+                # The shared advanced-bind / travel-batch bodies sit between
+                # the session and the public slot; keep the slot's caption
+                # (正在应用修改…).
+                '_advanced_bind_work', '_travel_batch_work'}
         while frame is not None:
             if os.path.abspath(frame.f_code.co_filename) == os.path.abspath(__file__):
                 name = frame.f_code.co_name
@@ -2335,8 +2415,9 @@ class Backend(QObject):
             # write ops keep their feature-specific captions.
             self._busy_text = (T("正在应用性能设置…") if op == "applyPerf"
                                else T("正在恢复出厂设置…") if op == "factoryReset"
-                               else T("正在应用修改…") if op == "advancedBind"
-                               else self._busy_label_for(op))
+                               else (T("正在应用修改…")
+                                     if op in ("advancedBind", "travelBatch")
+                                     else self._busy_label_for(op)))
             self._busy = True
             self._busy_since = time.monotonic()
             self.busyChanged.emit()
@@ -2385,6 +2466,8 @@ class Backend(QObject):
                 worker.runFillPerkey, Qt.ConnectionType.QueuedConnection)
             self.advancedBindRequested.connect(
                 worker.runAdvancedBind, Qt.ConnectionType.QueuedConnection)
+            self.travelBatchRequested.connect(
+                worker.runTravelBatch, Qt.ConnectionType.QueuedConnection)
             self.readStateRequested.connect(
                 worker.runReadState, Qt.ConnectionType.QueuedConnection)
             worker.stageChanged.connect(
@@ -2431,6 +2514,8 @@ class Backend(QObject):
                 self.macroWriteRequested.emit(list(args))
             elif op == "advancedBind":
                 self.advancedBindRequested.emit(list(args))
+            elif op == "travelBatch":
+                self.travelBatchRequested.emit(list(args))
             elif op == "setPerkeyMany":
                 self.perkeyManyRequested.emit(list(args))
             elif op == "fillPerkey":
@@ -2636,6 +2721,10 @@ class Backend(QObject):
                 # One shared message table for MT/DKS/TGL/pair/macro; the
                 # action travels with the worker payload (also on failures).
                 text = _advanced_bind_success_text(result)
+            elif op == "travelBatch":
+                # One shared message table for the travel/performance batch
+                # writes; the action travels with the worker payload.
+                text = _travel_batch_success_text(result)
             elif op == "setPerkeyMany":
                 text = T("已把 %d 个选中键设为 #%02X%02X%02X") % (
                     int(result.get("count") or 0), int(result.get("r") or 0),
@@ -2658,6 +2747,8 @@ class Backend(QObject):
             self._clear_canonical_macros()
         if op == "advancedBind":
             text = _advanced_bind_failure_text(result)
+        elif op == "travelBatch":
+            text = _travel_batch_failure_text(result)
         else:
             prefix = (T("性能设置失败") if op == "applyPerf"
                       else T("灯效写入失败") if op == "applyLight"
@@ -5077,52 +5168,48 @@ class Backend(QObject):
 
     @Slot(int, int, result="QVariantMap")
     def applyShaft(self, index, shaft_type) -> dict:
+        """Synchronous single-key shaft write (internal/CLI; QML async)."""
         guard = self._feature_guard("travel.shaft")
         if guard:
             return guard
         try:
-            if not (0 <= shaft_type <= 31):
-                raise ValueError(T("轴体编码超出范围"))
-            provider = self._feature_provider("travel")
-            with self._device_session() as kb:
-                kb.start()
-                result = provider.apply_shaft(kb, int(index), int(shaft_type))
-                kb.stop()
-            if not result.ok:
-                raise RuntimeError(result.message)
-            data = result.data or {}
-            if bytes(data.get("back") or b"") != bytes(data.get("target") or b""):
-                raise RuntimeError(T("回读校验不一致"))
-            self._info = self._read_state()
-            self.updated.emit()
-            self._say(T("键 %d 轴体已写入（编码 %d）") % (index, shaft_type))
-            return {"ok": True}
+            result = self._travel_batch_work(
+                ["shaft", index, shaft_type], self._set_busy_stage)
+            return self._finish_long_op("travelBatch", result)
         except Exception as exc:  # noqa: BLE001
             self._say(T("键 %d 轴体写入失败：%s") % (index, exc))
             return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, result="QVariantMap")
+    def applyShaftAsync(self, index, shaft_type) -> dict:
+        """Start the single-key shaft write in the background; returns pending."""
+        guard = self._feature_guard("travel.shaft")
+        if guard:
+            return guard
+        return self._start_async_op(
+            "travelBatch", ("shaft", int(index), int(shaft_type)))
+
     @Slot(bool, result="QVariantMap")
     def setBottomOptimize(self, on) -> dict:
+        """Synchronous bottom-out optimization toggle (internal/CLI; QML async)."""
         guard = self._feature_guard("performance.bottom_optimize")
         if guard:
             return guard
         try:
-            provider = self._feature_provider("performance")
-            with self._device_session() as kb:
-                kb.start()
-                result = provider.set_bottom_optimize(kb, bool(on))
-                kb.stop()
-            if not result.ok:
-                raise RuntimeError(result.message)
-            back = bytes((result.data or {}).get("back") or b"")
-            if ((back[7] >> 1) & 1) != (1 if on else 0):
-                raise RuntimeError(T("断触优化回读校验不一致"))
-            self._info = self._read_state()
-            self.updated.emit()
-            self._say(T("断触优化已%s") % (T("开启") if on else T("关闭")))
-            return {"ok": True}
+            result = self._travel_batch_work(
+                ["bottomOptimize", on], self._set_busy_stage)
+            return self._finish_long_op("travelBatch", result)
         except Exception as exc:  # noqa: BLE001
             self._say(T("断触优化写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
+
+    @Slot(bool, result="QVariantMap")
+    def setBottomOptimizeAsync(self, on) -> dict:
+        """Start the bottom-out optimization toggle in the background."""
+        guard = self._feature_guard("performance.bottom_optimize")
+        if guard:
+            return guard
+        return self._start_async_op("travelBatch", ("bottomOptimize", bool(on)))
     @Slot(result="QVariantList")
     def shaftItems(self):
         return [
@@ -5137,9 +5224,17 @@ class Backend(QObject):
         ]
 
     def _layout_indices(self):
-        if not self._info or not self._info.get("ok"):
-            self._info = self._read_state()
-        return sorted({int(item["idx"]) for item in self._info.get("layout", [])
+        """Physical layout indexes used by the "apply to all keys" writes.
+
+        Worker-safe: a valid cached state is only read; otherwise one read-only
+        snapshot resolves the layout (the caller's write snapshot refreshes the
+        owner-thread state afterwards, so no QObject state is mutated here).
+        """
+        info = self._info if isinstance(self._info, dict) else {}
+        if not info.get("ok"):
+            snapshot = self._read_state_data()
+            info = snapshot.get("info") or {}
+        return sorted({int(item["idx"]) for item in info.get("layout", [])
                        if 0 <= int(item["idx"]) < 128})
 
     def _normalize_indices(self, indices):
@@ -5154,21 +5249,15 @@ class Backend(QObject):
             raise RuntimeError(T("没有选择按键"))
         return out
 
-    def _bulk_travel(self, operation, message):
-        """Backend orchestration for the "apply to all keys" travel writes.
+    def _bulk_travel_indices(self, indexes, operation):
+        """Worker-safe bulk travel write + read-back verification.
 
-        Phase 1: resolves the physical layout indexes (backend state), opens the
-        session and delegates the travel bytes/patch/chunk write to
-        operation(provider, session, indexes).  Read-back verification, state
-        refresh and the user message stay here.
+        Opens the session and delegates the travel bytes/patch/chunk write to
+        operation(provider, session, indexes) - the same provider logic the
+        synchronous slots always used.  Provider refusals, read-back mismatches
+        and device errors are raised; the changed-key count is returned for the
+        success message.
         """
-        indexes = self._layout_indices()
-        if not indexes:
-            raise RuntimeError(T("没有可写入的物理按键"))
-        return self._bulk_travel_indices(indexes, operation, message)
-
-    def _bulk_travel_indices(self, indexes, operation, message):
-        """Bulk travel write for an explicit index list (see _bulk_travel)."""
         provider = self._feature_provider("travel")
         with self._device_session() as kb:
             kb.start()
@@ -5180,103 +5269,270 @@ class Backend(QObject):
         changed = data.get("changed") or {}
         back = bytes(data.get("back") or b"")
         for idx, new in changed.items():
-            if back[idx * 8:idx * 8 + 8] != new:
+            if bytes(back[idx * 8:idx * 8 + 8]) != bytes(new):
                 raise RuntimeError(T("写入回读不一致（键 %d）") % idx)
-        self._info = self._read_state()
-        self.updated.emit()
-        self._say(message % len(changed))
-        return {"ok": True, "count": len(changed)}
+        return len(changed)
+
+    def _travel_batch_work(self, args, stage=None) -> dict:
+        """Blocking travel/performance batch write + read-back, worker-safe.
+
+        args = [action, ...] with the same trailing parameters as the matching
+        synchronous slot:
+
+        * "keyMany"        (indices, actuation, press_rt, release_rt,
+                            press_deadzone, release_deadzone, trigger_type)
+        * "actuationAll"   (actuation)
+        * "rtAll"          (trigger_type, press_rt, release_rt)
+        * "deadzoneAll"    (press_deadzone, release_deadzone)
+        * "shaft"          (index, shaft_type)
+        * "shaftMany"      (indices, shaft_type)
+        * "bottomOptimize" (enabled)
+
+        Validation, provider write bytes and read-back verification mirror the
+        synchronous slots exactly; every failure is raised so _HidOpWorker
+        reports it through finished().  The read-back state snapshot travels
+        back for the owner thread (_finish_long_op): no QObject state is
+        touched here.
+        """
+        if not args:
+            raise ValueError("travelBatch action required")
+        action = str(args[0])
+        extra = {}
+        if action == "keyMany":
+            if len(args) != 8:
+                raise ValueError("keyMany expects 8 arguments")
+            indices, act, prt, rrt, pdz, rdz, trigger_type = args[1:]
+            targets = self._normalize_indices(indices)
+            trigger = None if int(trigger_type) < 0 else int(trigger_type)
+            params = {"actuation": act, "press_rt": prt, "release_rt": rrt,
+                      "press_deadzone": pdz, "release_deadzone": rdz,
+                      "trigger_type": trigger}
+            if stage is not None:
+                stage(T("正在写入设备…"))
+            extra["count"] = self._bulk_travel_indices(
+                targets, lambda provider, kb, indexes:
+                provider.write_travel_many(kb, indexes, params))
+        elif action == "actuationAll":
+            if len(args) != 2:
+                raise ValueError("actuationAll expects 2 arguments")
+            act = args[1]
+            indexes = self._layout_indices()
+            if not indexes:
+                raise RuntimeError(T("没有可写入的物理按键"))
+            if stage is not None:
+                stage(T("正在写入设备…"))
+            extra["count"] = self._bulk_travel_indices(
+                indexes, lambda provider, kb, ix:
+                provider.apply_actuation_all(kb, act, ix))
+            extra["actuation"] = act
+        elif action == "rtAll":
+            if len(args) != 4:
+                raise ValueError("rtAll expects 4 arguments")
+            trigger_type, press_rt, release_rt = args[1:]
+            trigger_type = int(trigger_type)
+            if trigger_type not in (0, 1, 2):
+                raise ValueError(T("全局 RT 状态必须是 0/1/2"))
+            indexes = self._layout_indices()
+            if not indexes:
+                raise RuntimeError(T("没有可写入的物理按键"))
+            if stage is not None:
+                stage(T("正在写入设备…"))
+            extra["count"] = self._bulk_travel_indices(
+                indexes, lambda provider, kb, ix:
+                provider.apply_rt_all(kb, trigger_type, press_rt,
+                                      release_rt, ix))
+            extra.update({"trigger_type": trigger_type,
+                          "press_rt": press_rt, "release_rt": release_rt})
+        elif action == "deadzoneAll":
+            if len(args) != 3:
+                raise ValueError("deadzoneAll expects 3 arguments")
+            press_deadzone, release_deadzone = args[1:]
+            indexes = self._layout_indices()
+            if not indexes:
+                raise RuntimeError(T("没有可写入的物理按键"))
+            if stage is not None:
+                stage(T("正在写入设备…"))
+            extra["count"] = self._bulk_travel_indices(
+                indexes, lambda provider, kb, ix:
+                provider.apply_deadzone_all(kb, press_deadzone,
+                                            release_deadzone, ix))
+            extra.update({"press_deadzone": press_deadzone,
+                          "release_deadzone": release_deadzone})
+        elif action == "shaft":
+            if len(args) != 3:
+                raise ValueError("shaft expects 3 arguments")
+            index, shaft_type = int(args[1]), int(args[2])
+            if not (0 <= shaft_type <= 31):
+                raise ValueError(T("轴体编码超出范围"))
+            provider = self._feature_provider("travel")
+            if stage is not None:
+                stage(T("正在写入设备…"))
+            with self._device_session() as kb:
+                kb.start()
+                result = provider.apply_shaft(kb, index, shaft_type)
+                kb.stop()
+            if not result.ok:
+                raise RuntimeError(result.message)
+            data = result.data or {}
+            if bytes(data.get("back") or b"") != bytes(data.get("target") or b""):
+                raise RuntimeError(T("回读校验不一致"))
+            extra.update({"index": index, "shaft_type": shaft_type})
+        elif action == "shaftMany":
+            if len(args) != 3:
+                raise ValueError("shaftMany expects 3 arguments")
+            indices, shaft_type = args[1], int(args[2])
+            if not (0 <= shaft_type <= 31):
+                raise ValueError(T("轴体编码超出范围"))
+            targets = self._normalize_indices(indices)
+            if stage is not None:
+                stage(T("正在写入设备…"))
+            extra["count"] = self._bulk_travel_indices(
+                targets, lambda provider, kb, ix:
+                provider.apply_shaft_many(kb, ix, shaft_type))
+            extra["shaft_type"] = shaft_type
+        elif action == "bottomOptimize":
+            if len(args) != 2:
+                raise ValueError("bottomOptimize expects 2 arguments")
+            on = bool(args[1])
+            provider = self._feature_provider("performance")
+            if stage is not None:
+                stage(T("正在写入设备…"))
+            with self._device_session() as kb:
+                kb.start()
+                result = provider.set_bottom_optimize(kb, on)
+                kb.stop()
+            if not result.ok:
+                raise RuntimeError(result.message)
+            back = bytes((result.data or {}).get("back") or b"")
+            if ((back[7] >> 1) & 1) != (1 if on else 0):
+                raise RuntimeError(T("断触优化回读校验不一致"))
+            extra["on"] = on
+        else:
+            raise ValueError("unknown travelBatch action: %s" % action)
+        if stage is not None:
+            stage(T("正在读取设备状态…"))
+        result = {"ok": True, "action": action,
+                  "state": self._read_state_data()}
+        result.update(extra)
+        return result
 
     @Slot(float, result="QVariantMap")
     def applyActuationAll(self, act) -> dict:
+        """Synchronous travel-all apply (internal/CLI compatibility; QML async)."""
         guard = self._feature_guard("travel.bulk")
         if guard:
             return guard
         try:
-            def operation(provider, kb, indexes):
-                return provider.apply_actuation_all(kb, act, indexes)
-            return self._bulk_travel(operation, T("已把行程写入全部 %d 键"))
+            result = self._travel_batch_work(
+                ["actuationAll", act], self._set_busy_stage)
+            return self._finish_long_op("travelBatch", result)
         except Exception as exc:  # noqa: BLE001
             self._say(T("全局行程写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
+    @Slot(float, result="QVariantMap")
+    def applyActuationAllAsync(self, act) -> dict:
+        """Start the travel-all write in the background; returns pending at once."""
+        guard = self._feature_guard("travel.bulk")
+        if guard:
+            return guard
+        return self._start_async_op("travelBatch", ("actuationAll", act))
+
     @Slot(int, float, float, result="QVariantMap")
     def applyRtAll(self, trigger_type, press_rt, release_rt) -> dict:
+        """Synchronous travel-all RT apply (internal/CLI compatibility; QML async)."""
         guard = self._feature_guard("travel.bulk")
         if guard:
             return guard
         try:
-            if trigger_type not in (0, 1, 2):
-                raise ValueError(T("全局 RT 状态必须是 0/1/2"))
-
-            def operation(provider, kb, indexes):
-                return provider.apply_rt_all(kb, trigger_type, press_rt,
-                                             release_rt, indexes)
-
-            msg = T("已把 RT 设置（按下 %.2f / 抬起 %.2f mm）写入全部 %%d 键") % (press_rt, release_rt)
-            return self._bulk_travel(operation, msg)
+            result = self._travel_batch_work(
+                ["rtAll", trigger_type, press_rt, release_rt],
+                self._set_busy_stage)
+            return self._finish_long_op("travelBatch", result)
         except Exception as exc:  # noqa: BLE001
             self._say(T("全局 RT 写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
+    @Slot(int, float, float, result="QVariantMap")
+    def applyRtAllAsync(self, trigger_type, press_rt, release_rt) -> dict:
+        """Start the travel-all RT write in the background; returns pending."""
+        guard = self._feature_guard("travel.bulk")
+        if guard:
+            return guard
+        return self._start_async_op(
+            "travelBatch", ("rtAll", int(trigger_type), press_rt, release_rt))
+
     @Slot(float, float, result="QVariantMap")
     def applyDeadzoneAll(self, press_deadzone, release_deadzone) -> dict:
+        """Synchronous travel-all deadzone (internal/CLI; QML async)."""
         guard = self._feature_guard("travel.bulk")
         if guard:
             return guard
         try:
-            def operation(provider, kb, indexes):
-                return provider.apply_deadzone_all(kb, press_deadzone,
-                                                   release_deadzone, indexes)
-
-            msg = T("已把死区设置（触发 %.2f / 重置 %.2f mm）写入全部 %%d 键") % (
-                press_deadzone, release_deadzone)
-            return self._bulk_travel(operation, msg)
+            result = self._travel_batch_work(
+                ["deadzoneAll", press_deadzone, release_deadzone],
+                self._set_busy_stage)
+            return self._finish_long_op("travelBatch", result)
         except Exception as exc:  # noqa: BLE001
             self._say(T("全局死区写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
+    @Slot(float, float, result="QVariantMap")
+    def applyDeadzoneAllAsync(self, press_deadzone, release_deadzone) -> dict:
+        """Start the travel-all deadzone write in the background; returns pending."""
+        guard = self._feature_guard("travel.bulk")
+        if guard:
+            return guard
+        return self._start_async_op(
+            "travelBatch", ("deadzoneAll", press_deadzone, release_deadzone))
+
     @Slot("QVariantList", float, float, float, float, float, int, result="QVariantMap")
     def applyKeyMany(self, indices, act, prt, rrt, pdz, rdz, trigger_type) -> dict:
+        """Synchronous multi-key travel write (internal/CLI; QML async)."""
         guard = self._feature_guard("travel.trigger")
         if guard:
             return guard
         try:
-            targets = self._normalize_indices(indices)
-            if trigger_type < 0:
-                trigger_type = None
-
-            def operation(provider, kb, indexes):
-                return provider.write_travel_many(kb, indexes, {
-                    "actuation": act, "press_rt": prt, "release_rt": rrt,
-                    "press_deadzone": pdz, "release_deadzone": rdz,
-                    "trigger_type": trigger_type,
-                })
-
-            return self._bulk_travel_indices(targets, operation,
-                                             T("已写入 %d 个选中按键"))
+            result = self._travel_batch_work(
+                ["keyMany", indices, act, prt, rrt, pdz, rdz, trigger_type],
+                self._set_busy_stage)
+            return self._finish_long_op("travelBatch", result)
         except Exception as exc:  # noqa: BLE001
             self._say(T("多键行程写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
 
+    @Slot("QVariantList", float, float, float, float, float, int, result="QVariantMap")
+    def applyKeyManyAsync(self, indices, act, prt, rrt, pdz, rdz,
+                          trigger_type) -> dict:
+        """Start the multi-key travel write in the background; returns pending."""
+        guard = self._feature_guard("travel.trigger")
+        if guard:
+            return guard
+        return self._start_async_op("travelBatch", (
+            "keyMany", indices, act, prt, rrt, pdz, rdz, trigger_type))
+
     @Slot("QVariantList", int, result="QVariantMap")
     def applyShaftMany(self, indices, shaft_type) -> dict:
+        """Synchronous multi-key shaft write (internal/CLI compatibility; QML async)."""
         guard = self._feature_guard("travel.shaft")
         if guard:
             return guard
         try:
-            if not (0 <= shaft_type <= 31):
-                raise ValueError(T("轴体编码超出范围"))
-            targets = self._normalize_indices(indices)
-
-            def operation(provider, kb, indexes):
-                return provider.apply_shaft_many(kb, indexes, shaft_type)
-
-            return self._bulk_travel_indices(targets, operation,
-                                             T("已把轴体写入 %d 个选中按键"))
+            result = self._travel_batch_work(
+                ["shaftMany", indices, shaft_type], self._set_busy_stage)
+            return self._finish_long_op("travelBatch", result)
         except Exception as exc:  # noqa: BLE001
             self._say(T("多键轴体写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
+
+    @Slot("QVariantList", int, result="QVariantMap")
+    def applyShaftManyAsync(self, indices, shaft_type) -> dict:
+        """Start the multi-key shaft write in the background; returns pending."""
+        guard = self._feature_guard("travel.shaft")
+        if guard:
+            return guard
+        return self._start_async_op(
+            "travelBatch", ("shaftMany", indices, int(shaft_type)))
     @Slot(result=int)
     def loadThemeMode(self) -> int:
         return load_theme_mode()
