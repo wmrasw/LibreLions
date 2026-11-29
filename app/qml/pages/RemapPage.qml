@@ -188,8 +188,12 @@ Item {
         if (!visible) {
             selectedIdx = -1;
             refreshSelected();
-        } else if (remapKeyGrid) {
-            remapKeyGrid.contentY = 0;
+        } else {
+            // 重新进入页面时回到默认编辑上下文：普通层 + 键盘按键页签。
+            currentLayer = 0;
+            selectTab(0);
+            if (remapKeyGrid)
+                remapKeyGrid.contentY = 0;
         }
     }
     Component.onCompleted: {

@@ -727,6 +727,8 @@ Item {
             refreshSelected();
             orphanCheckTimer.stop();
         } else {
+            // 重新进入页面时回到普通层；选中键在离开页面时已清空。
+            currentLayer = 0;
             if (advancedPanelFlick)
                 advancedPanelFlick.contentY = 0;
             scheduleOrphanCheck();
