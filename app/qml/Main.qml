@@ -38,7 +38,9 @@ HusWindow {
     property var pendingAppearanceAction: null
 
     captionBar.visible: Qt.platform.os === "windows" || Qt.platform.os === "linux"
-    captionBar.height: captionBar.visible ? 40 : 0
+    // 略高于旧 40px：自绘标题栏内是 28px 品牌图标 + 文字 + 窗口按钮，
+    // 44px 给上下留出约 8px，避免视觉拥挤。
+    captionBar.height: captionBar.visible ? 44 : 0
     captionBar.color: HusTheme.Primary.colorBgContainer
     captionBar.showWinIcon: false
     captionBar.showWinTitle: false
