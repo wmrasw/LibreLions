@@ -30,7 +30,7 @@
 | 项目 | 当前值 |
 |---|---|
 | [n68.py](n68.py) | 3156 行，仅 Python 标准库（ctypes Win32 HID）；29 个 CLI 子命令、CMD 表 27 项；NANO68 家族白名单；按物理设备跨进程锁 |
-| [app/backend.py](app/backend.py) | 5837 行；Backend 119 @Slot / 35 Signal / 13 @Property + 内部 `_HidOpWorker` 2 @Slot / 2 Signal；canonicalState/capabilitiesSource Property；直接 n68 引用 31 行→14 行（实际调用 27→8） |
+| [app/backend.py](app/backend.py) | 5843 行；Backend 119 @Slot / 35 Signal / 13 @Property + 内部 `_HidOpWorker` 2 @Slot / 2 Signal；canonicalState/capabilitiesSource Property；直接 n68 引用 31 行→14 行（实际调用 27→8） |
 | [app/devices/](app/devices/) | HAL + features 4554 行（features/nano68 2687：api 717、catalogs 483、providers 1942、local_store 97）；adapter 暴露 family_metadata/device_uid 等平台边界 |
 | [app/qml/](app/qml/) | 24 个 `.qml`，12159 行（Main 994 + 11 页 8336 + 12 组件 2809；另有 2 个 qmldir 20 行）；10 个配置页面 + Main + DeviceLanding canonical-only |
 | [app/main.py](app/main.py) | 329 行：单实例锁、QTranslator/语言切换自动重启、`--selftest`/`--shots`/`--shots-dark`、teardown_qml |
@@ -38,7 +38,7 @@
 | i18n | zh_CN/en_US；[app/i18n.py](app/i18n.py) 431 行；TS 4558 行/814 条 0 unfinished；QM 99244 字节 |
 | GUI/设备 | PySide6 6.11+（本机 6.12）+ PyHuskarUI 0.7；仅 Windows；基础 NANO68 `373B:1064`/固件 1.10 单真机，Pro/Plus 无真机 |
 
-本次动态验证结果：449 项离线 check 全 PASS（0 FAIL/0 SKIP；本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished））；17 项 i18n 全 PASS；visual 44 图/14 组亮暗对全 PASS；单真机 selftest 与浅/暗截图均 0 QML warning。**2026-11-29 单真机 async 矩阵**：基础 NANO68 上完成同值 async 矩阵与 10 项真实写+回滚矩阵（非空宏保存/读回、改键/读回、MT 绑定/读回、行程改键/读回、fillPerkey/读回、bottomOptimize 翻转、backupAsync、restoreAsync、非法亮度失败、坏备份失败）；每项后恢复基线并校验，最终指纹 8091c5c8…b7c，设备确认回到原状态；不含 Pro/Plus、双设备。另做校准只读/监控生命周期：cal status 无按键无 reports；startCalMonitor 两次 + stop 后 monitor 关闭、指纹不变；随后经用户明确同意完成**完整校准**（UI 全绿/保存成功/背光恢复；cal status --seconds 30 采样 14 键全部 calibrated(cnt=0xFF)，最大行程约 3.76mm；关闭 GUI 后 selftest 0 QML warning；指纹仍 8091c5c8…b50b7c）。校准仅本机 base NANO68，不代表 Pro/Plus/双设备；校准数据不可读取/备份/枚举。**注意**：测试是自定义 check 脚本而不是 pytest，无覆盖率统计；visual 是结构 smoke 而非像素 golden（见 §6）。本轮另新增 async read busy 回归 `async device switch clears busy before completion signal`（fake adapter + 等待信号，断言回调时 busy=False），总检查 449。
+本次动态验证结果：449 项离线 check 全 PASS（0 FAIL/0 SKIP；本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished））；17 项 i18n 全 PASS；visual 44 图/14 组亮暗对全 PASS；单真机 selftest 与浅/暗截图均 0 QML warning。**2026-11-29 单真机 async 矩阵**：基础 NANO68 上完成同值 async 矩阵与 10 项真实写+回滚矩阵（非空宏保存/读回、改键/读回、MT 绑定/读回、行程改键/读回、fillPerkey/读回、bottomOptimize 翻转、backupAsync、restoreAsync、非法亮度失败、坏备份失败）；每项后恢复基线并校验，最终指纹 8091c5c8…b7c，设备确认回到原状态；不含 Pro/Plus、双设备。另做校准只读/监控生命周期：cal status 无按键无 reports；startCalMonitor 两次 + stop 后 monitor 关闭、指纹不变；随后经用户明确同意完成**完整校准**（UI 全绿/保存成功/背光恢复；cal status --seconds 30 采样 14 键全部 calibrated(cnt=0xFF)，最大行程约 3.76mm；关闭 GUI 后 selftest 0 QML warning；指纹仍 8091c5c8…b50b7c）。校准仅本机 base NANO68，不代表 Pro/Plus/双设备；校准数据不可读取/备份/枚举。**注意**：测试是自定义 check 脚本而不是 pytest，无覆盖率统计；visual 是结构 smoke 而非像素 golden（见 §6）。本轮另新增 async read busy 回归 `async device switch clears busy before completion signal`（fake adapter + 等待信号，断言回调时 busy=False），总检查 449；高级键首开 orphanReport 只读检查已通过 `_quiet_io` 静默（不触发全局遮罩，仍正常读/失败返回，无新增测试数）。
 
 ## 3. 验证通过的事实
 
@@ -56,7 +56,7 @@
 - **limits 数据驱动**：keys=68、matrixKeys=128、macroSlots=10、macroBytes=0x400、层数 4；灯效语义数组 `mainForcedFullColor=[1,5]`、`mainNoSpeed=[2,3]`、`sideSpectrum=[1]`、`sideUsesSpeed=[0,1,3]`、`sideUsesColor=[0,2,3]`；QML 的层名/槽数/矩阵/灯效语义/滑杆范围已去硬编码。
 - **QML canonical-only**：10 个配置页面（Lighting/Remap/Advanced/Keys/Performance/PerKey/Calibration/Test/Macro/Config）+ [Main.qml](app/qml/Main.qml) + [DeviceLanding.qml](app/qml/components/DeviceLanding.qml) 只消费 `backend.canonicalState`；无 `property var dev` / `window.dev` / `backend.current()` 消费；静态守卫 `QML bridge has no flat dev consumer`；canonical 缺失时只回退 NANO68 常量。
 - **backend.current()** 扁平接口保留，但只供 backend 测试/CLI，不是 QML 契约；backend 直接 n68 引用已由 **31 行→14 行（实际调用 27→8）**：身份/卡片元数据走 Nano68Adapter（default_name/family_metadata/family_pids/device_uid/legacy_device_uid），本地 dump/pre-restore 走 features/nano68/local_store.py；剩余 seam：无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退。
-- **async read 切片**：backend 新增 `deviceSwitchFinished`/`refreshFinished` 信号与 `selectDeviceAsync(str)`/`refreshAsync()`，复用 `_HidOpWorker` 单 QThread（worker 仅调用 QObject-free `_read_state_data(path)`，主线程 `_apply_read_state`/`_set_active_path`/信号）；DeviceLanding 卡片点击优先 async（旧后端同步 fallback，ok 才进入），Main/Lighting/Performance 刷新按钮优先 `refreshAsync`（旧后端 fallback）；同步 `selectDevice()`/`refresh()` 保留；这是第一段异步读。**async read busy 修复**：只读完成路径先 `_release_async_busy(immediate=True)` 立即清 `_busy`，再 emit `deviceSwitchFinished`/`refreshFinished`；长写仍保留最短 busy 动画（避免首次进入高级键页时短暂显示「正在读取设备配置…」遮罩）；回归 `async device switch clears busy before completion signal`（fake adapter + 等待信号，断言回调时 busy=False）。
+- **async read 切片**：backend 新增 `deviceSwitchFinished`/`refreshFinished` 信号与 `selectDeviceAsync(str)`/`refreshAsync()`，复用 `_HidOpWorker` 单 QThread（worker 仅调用 QObject-free `_read_state_data(path)`，主线程 `_apply_read_state`/`_set_active_path`/信号）；DeviceLanding 卡片点击优先 async（旧后端同步 fallback，ok 才进入），Main/Lighting/Performance 刷新按钮优先 `refreshAsync`（旧后端 fallback）；同步 `selectDevice()`/`refresh()` 保留；这是第一段异步读。**async read busy 修复**：只读完成路径先 `_release_async_busy(immediate=True)` 立即清 `_busy`，再 emit `deviceSwitchFinished`/`refreshFinished`；长写仍保留最短 busy 动画（避免首次进入高级键页时短暂显示「正在读取设备配置…」遮罩）；回归 `async device switch clears busy before completion signal`（fake adapter + 等待信号，断言回调时 busy=False）。**高级键首开 orphan 检查已静默**：AdvancedPage 首次打开 `scheduleOrphanCheck` 在 canonical.slots 有占用时（本机 MT used=1）350ms 后调用只读 `orphanReport()`；该方法现在保存/恢复 `_quiet_io`，整个只读检查期间 `_quiet_io=True`，不触发全局 BusyOverlay，不再显示「正在与设备通讯」遮罩（仍正常读 HID、失败正常返回，可能短暂耗时但无遮罩）；`cleanOrphanSlots` 是写操作，不静默。这是 async read 修复之外的第二来源，不是回退；无新增测试数（仍 449）。
 - **lighting 异步写切片**：`applyLightAsync` + `applyLightRequested` 信号复用同一 worker，新增 QObject-free `_apply_light_work`（校验→provider apply_lighting→回读→`_read_state_data` snapshot），主线程 `_finish_long_op` 应用并 emit `operationFinished`；LightingPage 直接「应用灯效」优先 `applyLightAsync`，完成信号后清 dirty；未保存离开的 `savePending()` 仍用同步 `applyLight`；旧后端 fallback；同步 `applyLight()` 保留内部/CLI。**其他普通写仍未异步化**，启动 initial refresh、backup/restore 仍同步。
 - **remap 异步写切片**：`setKeyAsync`/`resetKeyAsync` + `remapRequested` 复用同一 worker，新增 QObject-free `_remap_work`（校验→provider write_key/reset_key→回读→`_read_state_data` snapshot），主线程 `_finish_long_op` 应用 + `updated` + `operationFinished`；RemapPage 应用改键/危险确认/恢复默认键值优先 async（旧后端 fallback 同步）；同步 `setKey()`/`resetKey()` 保留。
 - **macro 异步写切片**：`writeMacroAsync` + `macroWriteRequested` 复用同一 worker，新增 QObject-free `_write_macro_work`（读宏区→合并→写→回读校验→canonical macros），主线程 `_finish_long_op` 更新 canonical macros + `operationFinished`；MacroPage「保存宏」优先 async，成功后以 canonical.macros 更新步骤基线；未保存离开 savePending 仍同步 `writeMacro`；旧后端 fallback；同步 `writeMacro()` 保留。
@@ -108,7 +108,7 @@
 - **文档漂移：本轮已重写解决**。AUDIT/ROADMAP 改为只描述当前状态，删除旧版逐版本章节、旧测试数/旧行数与已修复问题段落，不再引用已下线的历史文档；README/PROJECT/HANDOFF/MULTIDEVICE 本轮同步重写。建议加自动守卫防再次漂移（ROADMAP P1-6）。
 - **协议未知项**：func[11]/func[13] 在本机型无可见效果；calibraCntMax 单位未解（不影响使用）；0xA8 开始校准未捕获应答、0xA9 结束应答含义部分未定；0xAA GetCalibration 固件未实现；AppDefine 字段未逐项解析；配置档 1 区域全 0。当前不写入/不影响功能。
 - **功能缺口（非阻塞）**：组合键改键、按键搜索、层复制/清空、配置档按应用自动切换、宏/键盘测试页增强、英文截图。
-- **代码卫生**：n68.py 单文件承担协议/CLI/存储/锁（3156 行）；backend 5837 行仍含旧 shim/编排；无 lint/类型检查/CI；[SettingsPage.qml](app/qml/pages/SettingsPage.qml) 的 `githubUrl` 硬编码待确认。
+- **代码卫生**：n68.py 单文件承担协议/CLI/存储/锁（3156 行）；backend 5843 行仍含旧 shim/编排；无 lint/类型检查/CI；[SettingsPage.qml](app/qml/pages/SettingsPage.qml) 的 `githubUrl` 硬编码待确认。
 
 ## 6. 测试覆盖不足
 
@@ -141,7 +141,7 @@
 
 ## 9. 发布就绪度
 
-- **已具备**：版本统一 v1.116.0；449 + 17 + visual 44/14 全 PASS；单真机 selftest 0 QML warning；离线运行、日志本地不上传；LICENSE/NOTICE/THIRD_PARTY_NOTICES 与 9 份许可证文本齐全，关于页有 LGPL 声明/许可窗口；i18n zh/en；文档按当前状态重写；首次配置页加载遮罩已修复（async read 完成前 immediate 清 busy，回归覆盖）。
+- **已具备**：版本统一 v1.116.0；449 + 17 + visual 44/14 全 PASS；单真机 selftest 0 QML warning；离线运行、日志本地不上传；LICENSE/NOTICE/THIRD_PARTY_NOTICES 与 9 份许可证文本齐全，关于页有 LGPL 声明/许可窗口；i18n zh/en；文档按当前状态重写；首次配置页加载遮罩已修复（两处来源：async read 完成前 immediate 清 busy 回归覆盖；高级键首开 orphanReport 只读检查 `_quiet_io` 静默）。
 - **未具备**：无打包（用户明确暂缓）、无 CI、无代码签名、无自动更新；无 clean-machine 安装验证；仅 Windows；无固件升级；无诊断导出；[SettingsPage.qml](app/qml/pages/SettingsPage.qml) 的 GitHub URL 待确认；Pro/Plus 仍实验性。
 - **若将来发布，最小阻塞项**：PyInstaller `--onedir` 打包 + LGPL 合规（可替换 Qt/PySide6 库、携带许可文本）、CI 与签名、干净 Windows 安装验证、版本/更新说明定稿；不要宣称固件升级或多型号全功能。
 
