@@ -3411,6 +3411,10 @@ class Backend(QObject):
         guard = self._feature_guard("advanced")
         if guard:
             return guard
+        # This is an automatic background check on page entry, not a user
+        # operation: do not flash the full-screen busy mask for its HID read.
+        previous_quiet = self._quiet_io
+        self._quiet_io = True
         try:
             provider = self._feature_provider("advanced")
             with self._device_session() as kb:
@@ -3425,6 +3429,8 @@ class Backend(QObject):
         except Exception as exc:  # noqa: BLE001
             logger.warning("孤儿槽位检测失败：{}", exc)
             return {"ok": False, "message": str(exc)}
+        finally:
+            self._quiet_io = previous_quiet
 
     @Slot(result="QVariantMap")
     def cleanOrphanSlots(self) -> dict:
