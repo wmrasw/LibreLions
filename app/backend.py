@@ -722,6 +722,11 @@ class _HidOpWorker(QObject):
         self._run("remap", lambda: self._backend._remap_work(
             list(args or []), self._report))
 
+    @Slot("QVariantList")
+    def runWriteMacro(self, args) -> None:
+        self._run("writeMacro", lambda: self._backend._write_macro_work(
+            list(args or []), self._report))
+
     @Slot(str)
     def runReadState(self, path) -> None:
         """Run one background device-state read for the async read slice.
@@ -770,6 +775,7 @@ class Backend(QObject):
     factoryResetRequested = Signal()          # 请求队列（main -> worker）
     applyLightRequested = Signal("QVariantList")  # 请求队列（main -> worker）
     remapRequested = Signal("QVariantList")       # 请求队列（main -> worker）
+    macroWriteRequested = Signal("QVariantList")  # 请求队列（main -> worker）
     readStateRequested = Signal(str)          # 状态读请求（main -> worker, path）
 
     def __init__(self) -> None:
@@ -2289,6 +2295,8 @@ class Backend(QObject):
                 worker.runApplyLight, Qt.ConnectionType.QueuedConnection)
             self.remapRequested.connect(
                 worker.runRemap, Qt.ConnectionType.QueuedConnection)
+            self.macroWriteRequested.connect(
+                worker.runWriteMacro, Qt.ConnectionType.QueuedConnection)
             self.readStateRequested.connect(
                 worker.runReadState, Qt.ConnectionType.QueuedConnection)
             worker.stageChanged.connect(
@@ -2331,6 +2339,8 @@ class Backend(QObject):
                 self.applyLightRequested.emit(list(args))
             elif op == "remap":
                 self.remapRequested.emit(list(args))
+            elif op == "writeMacro":
+                self.macroWriteRequested.emit(list(args))
             else:
                 raise ValueError(T("未知后台操作：%s") % op)
         except Exception as exc:  # noqa: BLE001
@@ -2521,15 +2531,25 @@ class Backend(QObject):
                     text = T("已改键：%s") % str(result.get("decoded") or "?")
                 else:
                     text = T("已恢复出厂键值")
+            elif op == "writeMacro":
+                self._set_canonical_macros(result.pop("macros", []) or [])
+                if result.get("skipped"):
+                    text = T("宏 M%d 本来就是空的，未写入设备") % int(result.get("number") or 0)
+                else:
+                    text = T("宏 M%d 已保存（%d 步）") % (
+                        int(result.get("number") or 0), int(result.get("steps") or 0))
             else:
                 text = T("已恢复出厂设置（配置备份：%s）") % result.get("saved")
             self._say(text)
             result["message"] = text
             return result
+        if op == "writeMacro":
+            self._clear_canonical_macros()
         prefix = (T("性能设置失败") if op == "applyPerf"
                   else T("灯效写入失败") if op == "applyLight"
                   else T("改键失败") if op == "remap" and result.get("action") == "setKey"
                   else T("恢复失败") if op == "remap"
+                  else T("保存宏失败") if op == "writeMacro"
                   else T("恢复出厂设置失败"))
         text = "%s：%s" % (prefix, result.get("message") or T("未知错误"))
         logger.warning("{}", text)
@@ -4022,56 +4042,66 @@ class Backend(QObject):
         finally:
             self._quiet_io = False
 
+    def _write_macro_work(self, args, stage=None) -> dict:
+        """Blocking macro write/read-back, safe for the worker thread."""
+        if len(args) != 2:
+            raise ValueError("writeMacro expects 2 arguments")
+        number = int(args[0])
+        spec = args[1]
+        if not (1 <= number <= 10):
+            raise ValueError(T("宏编号必须在 1..10"))
+        provider = self._feature_provider("macros")
+        steps = provider.steps_from_spec(spec)
+        with self._device_session() as kb:
+            kb.start()
+            area = provider.read_area(kb)
+            kb.stop()
+        macros = provider.parse_area(area)
+        if not steps and not macros[number - 1]:
+            return {"ok": True, "skipped": True, "number": number,
+                    "steps": 0,
+                    "macros": canonical_macros(provider.project_macros(macros))}
+        macros[number - 1] = steps
+        new_area = provider.build_area(macros)
+        if stage is not None:
+            stage(T("正在写入宏…"))
+        with self._device_session() as kb:
+            kb.start()
+            provider.write_area(kb, new_area)
+            kb.stop()
+        time.sleep(0.3)
+        if stage is not None:
+            stage(T("正在回读校验宏…"))
+        with self._device_session() as kb:
+            kb.start()
+            back_area = provider.read_area(kb)
+            kb.stop()
+        provider.verify_area(back_area, number, steps)
+        return {"ok": True, "number": number, "steps": len(steps),
+                "macros": canonical_macros(
+                    provider.project_macros(provider.parse_area(back_area)))}
+
     @Slot(int, str, result="QVariantMap")
     def writeMacro(self, number, spec) -> dict:
-        """Save one macro. Phase 1: protocol steps in Nano68MacroProvider.
-
-        The three-session orchestration (read area -> merge -> write area ->
-        settle -> read-back) deliberately stays here: it is the pre-migration
-        device flow and the backend owns the session boundary/settle policy.
-        """
+        """Synchronous macro save (internal/CLI compatibility; QML async)."""
         guard = self._feature_guard("macros")
         if guard:
             return guard
         try:
-            if not (1 <= number <= 10):
-                raise ValueError(T("宏编号必须在 1..10"))
-            provider = self._feature_provider("macros")
-            steps = provider.steps_from_spec(spec)
-            with self._device_session() as kb:
-                kb.start()
-                area = provider.read_area(kb)
-                kb.stop()
-            macros = provider.parse_area(area)
-            if not steps and not macros[number - 1]:
-                # 已经是空宏：不写设备，避免无意义地重排整个宏区头部
-                # 这次读取已经拿到设备宏区，顺便刷新 canonical.macros。
-                self._set_canonical_macros(canonical_macros(
-                    provider.project_macros(macros)))
-                self._say(T("宏 M%d 本来就是空的，未写入设备") % number)
-                return {"ok": True, "skipped": True}
-            macros[number - 1] = steps
-            new_area = provider.build_area(macros)
-            with self._device_session() as kb:
-                kb.start()
-                provider.write_area(kb, new_area)
-                kb.stop()
-            time.sleep(0.3)
-            with self._device_session() as kb:
-                kb.start()
-                back_area = provider.read_area(kb)
-                kb.stop()
-            provider.verify_area(back_area, number, steps)
-            # 用刚校验过的回读宏区刷新 canonical.macros（零额外设备 I/O）。
-            self._set_canonical_macros(canonical_macros(
-                provider.project_macros(provider.parse_area(back_area))))
-            self._say(T("宏 M%d 已保存（%d 步）") % (number, len(steps)))
-            return {"ok": True}
+            result = self._write_macro_work([number, spec], self._set_busy_stage)
+            return self._finish_long_op("writeMacro", result)
         except Exception as exc:  # noqa: BLE001
-            # 写宏的最终设备状态未知：清掉旧投影，避免把旧宏当成新宏展示。
             self._clear_canonical_macros()
             self._say(T("保存宏失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
+
+    @Slot(int, str, result="QVariantMap")
+    def writeMacroAsync(self, number, spec) -> dict:
+        """Start one macro save in the background; returns pending at once."""
+        guard = self._feature_guard("macros")
+        if guard:
+            return guard
+        return self._start_async_op("writeMacro", (int(number), spec))
 
     @Slot(int, result="QVariantMap")
     def clearMacro(self, number) -> dict:

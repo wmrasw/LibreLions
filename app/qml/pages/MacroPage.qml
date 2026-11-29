@@ -320,9 +320,28 @@ Item {
             cancelStepDrag();
     }
 
-    function saveMacro() {
+    property bool applyingMacro: false
+
+    function saveMacro(syncMode) {
         if (root.recording)
             root.stopRecord();
+        // 未保存离开必须同步保存：调用方要立刻拿到成功/失败决定是否跳转。
+        if (!syncMode && typeof backend.writeMacroAsync === "function") {
+            root.applyingMacro = true;
+            var pending = null;
+            try {
+                pending = backend.writeMacroAsync(selectedMacro, root.buildSpec());
+            } catch (err) {
+                pending = null;
+            }
+            if (!pending || pending.ok !== true) {
+                root.applyingMacro = false;
+                if (pending && pending.message)
+                    backend.showToast(pending.message);
+                return false;
+            }
+            return true;
+        }
         var res = backend.writeMacro(selectedMacro, root.buildSpec());
         if (res && res.ok === true) {
             var saved = root.cloneSteps(root.steps);
@@ -340,7 +359,7 @@ Item {
 
     function savePending() {
         root.prepareLeave();
-        return root.saveMacro();
+        return root.saveMacro(true);
     }
 
     function discardPending() {
@@ -444,6 +463,23 @@ Item {
         if (root.visible && !macroLoaded && !root.macrosLoading) loadMacros();
     }
 
+    Connections {
+        target: backend
+        function onOperationFinished(op, result) {
+            if (op !== "writeMacro")
+                return;
+            root.applyingMacro = false;
+            if (result && result.ok === true) {
+                var list = root.canonicalMacros();
+                if (!list && !root.loadMacros())
+                    return;
+                if (list)
+                    root.applyMacros(list);
+                root.deviceSteps = root.cloneSteps(root.steps);
+                root.dirty = false;
+            }
+        }
+    }
 
     Timer {
         id: dragAutoScrollTimer
@@ -594,8 +630,8 @@ Item {
                     HusButton {
                         focusPolicy: Qt.NoFocus
                         text: qsTr("保存宏")
-                        enabled: !root.recording
-                        onClicked: root.saveMacro()
+                        enabled: !root.recording && !root.applyingMacro && !backend.busy
+                        onClicked: root.saveMacro(false)
                     }
                     HusButton {
                         focusPolicy: Qt.NoFocus
