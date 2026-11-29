@@ -469,7 +469,7 @@ keymap 条目（3 字节）与数据块：
 
 ### 16.1 实现状态入口
 
-本报告不再维护命令/页面逐项状态表（旧表已过时）。当前 CLI 子命令、GUI 页面、CanonicalState/QML 架构与测试事实以 **README.md / PROJECT.md** 为准：GUI 为 PySide6 + QML（24 个 QML 文件；10 个配置页面 + Main + DeviceLanding canonical-only；CanonicalState 含 lazy macros 段，能力来源为 model-aware 静态 profile/source、非设备上报）；离线测试 441 项、i18n 17 项、visual 44 图 / 14 组亮暗对均通过（自定义 check，非 pytest）。
+本报告不再维护命令/页面逐项状态表（旧表已过时）。当前 CLI 子命令、GUI 页面、CanonicalState/QML 架构与测试事实以 **README.md / PROJECT.md** 为准：GUI 为 PySide6 + QML（24 个 QML 文件；10 个配置页面 + Main + DeviceLanding canonical-only；CanonicalState 含 lazy macros 段，能力来源为 model-aware 静态 profile/source、非设备上报）；离线测试 443 项（测试基线由 441 增至 443）、i18n 17 项、visual 44 图 / 14 组亮暗对均通过（自定义 check，非 pytest）。
 
 ### 16.2 安全设计（当前仍有效）
 

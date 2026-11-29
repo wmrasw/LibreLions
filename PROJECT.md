@@ -15,7 +15,7 @@
 - **GUI**：PySide6（Qt for Python）6.11+，本机实测 6.12；PyHuskarUI 0.7（Ant Design for QML）+ HuskarUI；QML 自绘 68 键键盘图。
 - **驱动核心**：[n68.py](n68.py) 3156 行，仅 Python 标准库（ctypes 调用 Win32 HID）；CLI 29 个子命令、CMD 表 27 项；按物理设备的跨进程命名互斥锁；NANO68 家族白名单。
 - **i18n**：Qt 标准 qsTr/QTranslator/lupdate/lrelease；[app/i18n.py](app/i18n.py)（431 行）提供 `T()` 与 QML i18n 桥；当前仅 zh_CN / en_US。
-- **测试**：[tests/run_tests.py](tests/run_tests.py) 5930 行 441 项离线 check（自定义 checks，不是 pytest）；[tests/i18n_check.py](tests/i18n_check.py) 157 行 17 项；[tests/visual_check.py](tests/visual_check.py) 186 行做 44 图/14 组亮暗对结构检查。
+- **测试**：[tests/run_tests.py](tests/run_tests.py) 5950 行 443 项离线 check（自定义 checks，不是 pytest）；[tests/i18n_check.py](tests/i18n_check.py) 157 行 17 项；[tests/visual_check.py](tests/visual_check.py) 186 行做 44 图/14 组亮暗对结构检查。
 
 ## 目录与关键文件
 
@@ -23,8 +23,8 @@
 nano68/
 ├─ app/                    PySide6 + QML GUI
 │  ├─ main.py              入口/版本/单实例锁/QTranslator/主题/--selftest/--shots（329 行）
-│  ├─ backend.py           QML ↔ 驱动桥（4607 行；89 @Slot / 25 Signal / 13 @Property）
-│  ├─ devices/             HAL + NANO68 features/providers（4410 行）
+│  ├─ backend.py           QML ↔ 驱动桥（4737 行；89 @Slot / 25 Signal / 13 @Property）
+│  ├─ devices/             HAL + NANO68 features/providers（4554 行）
 │  ├─ qml/                 24 个 QML（Main 977 + 11 页 7835 + 12 组件 2743 + 2 qmldir 20 = 11575 行）
 │  ├─ layout.json          68 键物理布局（16×5 单位，底行 SPACE 7u 等）
 │  ├─ theme_bridge.py      强调色桥接与持久化（88 行）
@@ -43,7 +43,7 @@ nano68/
 ```
 
 - 关键入口：图形界面 [app/main.py](app/main.py)、[run_app.py](run_app.py)、[start.bat](start.bat)；依赖安装 [install.bat](install.bat)；CLI 见 `python n68.py -h`。
-- 设备发现/身份/会话边界：[app/devices/](app/devices/)（descriptor、base、nano68_adapter、registry、fake_adapter）。
+- 设备发现/身份/会话/平台数据边界：[app/devices/](app/devices/)（descriptor、base、nano68_adapter、registry、fake_adapter）+ [features/nano68/local_store.py](app/devices/features/nano68/local_store.py)（dump/指纹/pre-restore）；adapter 暴露 default_name/family_metadata/family_pids/device_uid/legacy_device_uid。
 - NANO68 功能实现：[app/devices/features/nano68/](app/devices/features/nano68/)（features facade、providers、catalogs）与 [app/devices/features/api.py](app/devices/features/api.py)（CanonicalState/DeviceCapabilities）。
 
 ## 架构与数据流
@@ -65,7 +65,7 @@ NANO68 键盘
 
 - **QML 契约**：QML 设备状态全部 canonical-only。10 个页面（Lighting/PerKey/Remap/Keys/Performance/Advanced/Macro/Calibration/Config/Test）+ [Main.qml](app/qml/Main.qml) + [DeviceLanding.qml](app/qml/components/DeviceLanding.qml) 只消费 `backend.canonicalState` 的 nested 视图，无 `property var dev` / `window.dev` / `backend.current()` 消费；[tests/run_tests.py](tests/run_tests.py) 有静态守卫 `QML bridge has no flat dev consumer`。canonical 缺失时只回退 NANO68 常量，QML 层已无 flat dev 数据源。
 - **backend 边界**：state provider 先构建 [CanonicalState](app/devices/features/api.py)（`to_dict()` 为 nested 视图，`to_qml()` 生成兼容旧 `info_map` 的扁平投影供 backend 内部/测试使用）；`_apply_read_state` 把最新 nested canonical 写入 `@Property("QVariantMap", notify=updated) canonicalState`，无 active/无状态时为空。`backend.current()` 扁平接口仍在，只供 backend 测试/CLI，不再是 QML 契约。
-- **仍在 backend 的 n68 直接引用（31 处）**：identity/family（`family_info`、`is_family_pid`、`NANO68_FAMILY`、VID/legacy uid）、legacy first-device fallback（`_open_hal_session` 空路径时 `n68.Nano68()`）、`_device_hid` raw Hid fallback、本地 dump/restore/pre-restore（`load_dump`/`save_pre_restore`/`config_fingerprint`）、io observer（`set_io_observer`）等；功能域代码已迁到 providers，backend 保留编排/策略。
+- **backend 的 n68 边界（已部分收尾）**：直接引用由 **31 行→14 行（实际调用 27→8）**；身份/卡片元数据/本地 dump/pre-restore 已改走 [Nano68Adapter](app/devices/nano68_adapter.py)（`default_name`/`family_metadata`/`family_pids`/`device_uid`/`legacy_device_uid`）与 [local_store.py](app/devices/features/nano68/local_store.py)（`load_dump`/`config_fingerprint`/`save_pre_restore`/`migrate`/`prune`/`is_family_dump`）。**仍保留的 seam（不是 0）**：无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 的安全回退；这些是下一步/测试兼容 seam。
 - **写入安全**：所有写操作先读当前值 → 写入 → 回读校验，失败用消息提示；高级键绑定（MT/DKS/TGL/PAIR）失败自动回滚旧 keymap、槽位与 travel，回滚失败清理无引用孤儿槽位；restore 做 VID/PID 校验并自动回滚，写前保存 pre-restore 快照（保留最近 10 份）。
 - **线程**：普通短读写仍在 GUI 主线程同步（单次约 0.3–1s）；applyPerf / factoryReset 走单 QThread + worker，QML 调 `applyPerfAsync`/`factoryResetAsync` 立即返回，`operationFinished` 统一收尾；backup/restore 仍同步且 GUI 暂无入口。n68 observer 经队列信号回主线程。
 - **设备锁**：n68 按物理设备生成 Windows named mutex（serial 优先；无 serial 用 path 的 sha1），不同键盘可并行、同一把串行；默认 4s 超时，GUI 进程设 `N68_DEVICE_LOCK_TIMEOUT=1.0`。官方网页驱动/其它 HID 工具不经过该锁，无法自动检测。
@@ -89,7 +89,7 @@ NANO68 键盘
 ## 测试与验证
 
 ```bat
-python tests/run_tests.py          :: 441 项离线 check（无需设备）
+python tests/run_tests.py          :: 443 项离线 check（无需设备）
 python tests/i18n_check.py         :: 17 项 i18n 检查
 python tests/visual_check.py       :: 44 图 / 14 组亮暗对结构检查（需已有截图）
 python -m app --selftest           :: 单真机只读自检（截图到 docs/ui-main.png）；需设备
@@ -98,7 +98,7 @@ python -m app --shots-dark         :: 暗色 14 页截图（*-dark.png）；需�
 python tools/build_i18n.py         :: 重建 .ts/.qm（--extract / --compile 可分开）
 ```
 
-- 当前结果：run_tests **441 PASS**；i18n_check **17 PASS**；visual_check **44 图/14 对 PASS**；单真机 selftest **0 QML warning**；`--shots` / `--shots-dark` 各 14 页 **0 warning**。
+- 当前结果：run_tests **443 PASS**（测试基线由 441 增至 443：新增 adapter platform metadata、local_store family guard）；i18n_check **17 PASS**；visual_check **44 图/14 对 PASS**；单真机 selftest **0 QML warning**；`--shots` / `--shots-dark` 各 14 页 **0 warning**。
 - 测试性质：自定义 check（不是 pytest）；覆盖离线协议/后端逻辑、HAL/多设备/锁/UID/选择、CanonicalState golden（含 lazy macros 投影）、QML 静态守卫与 fake harness（含 Remap/Advanced 重进 reset）、7 文档版本/链接守卫；QML 行为覆盖仍有限。visual 是结构 smoke（尺寸/非空白/亮暗差异），不是像素级 golden。
 - 设备锁有同线程重入、跨进程争用超时、子进程退出后可获取 3 项离线回归；async 自动化覆盖限于 fake harness，真机端到端未验证。多设备仅单真机 + fake/patched 验证，双设备时序未验证。
 
