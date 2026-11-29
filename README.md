@@ -454,7 +454,7 @@ python n68.py bind-macro 9 1 --apply
   - 分发包携带 `LICENSE`、`licenses/`、`THIRD_PARTY_NOTICES.md`，并保留应用内「关于 / 开源许可声明」可见；
   - 不添加限制用户修改/替换 Qt/PySide6 库或反向调试这些修改的条款；
   - 动态链接 PySide6/Qt（本项目从 LGPL-3.0 / GPL-2.0 / GPL-3.0 中选择 LGPL-3.0），不使用 GPL-only 的 Qt 模块。
-- 许可证速查：代码 Apache-2.0；文档 CC BY 4.0；PySide6/Qt LGPL-3.0；PyHuskarUI Apache-2.0；HuskarUI MIT；loguru MIT；colorama BSD-3-Clause；win32-setctime MIT；Python 标准库 PSF License。完整清单与全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `licenses/`。
+- 许可证速查：代码 Apache-2.0；文档 CC BY 4.0；PySide6/Qt LGPL-3.0；PyHuskarUI Apache-2.0；HuskarUI MIT；loguru MIT；colorama BSD-3-Clause；win32-setctime MIT；Python 标准库 PSF License。构建工具 Nuitka 为 AGPL-3.0 + Nuitka Runtime Library Exception 1.0（仅构建用，不随应用运行时展示；编译产物按 Apache-2.0 分发）。完整清单与全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `licenses/`。
 - 本项目为非官方工具，与 Madlions（美加狮）无关联；不随项目分发官方固件、官方网页驱动代码或官方产品图。
 
 ## 13. 当前状态（v1.116.4）

@@ -5,7 +5,7 @@ LibreLions 代码以 **Apache License 2.0** 发布（见 `LICENSE`）。
 
 本项目为**非官方**第三方工具，与美加狮（Madlions）无关联，未分发其固件或官方网页驱动代码。
 
-应用内「软件设置 → 关于 LibreLions → 开源许可声明」窗口会完整展示以下第三方项目的许可证文本，文本直接读取本仓库 `LICENSE`、`licenses/` 与 `docs/` 下的文件，离线可用，与本文列出的文件一一对应。
+应用内「软件设置 → 关于 LibreLions → 开源许可声明」窗口会完整展示以下**运行时**第三方项目的许可证文本，文本直接读取本仓库 `LICENSE`、`licenses/` 与 `docs/` 下的文件，离线可用，与本文列出的文件一一对应。构建/打包工具单列于第 9 节，不属于应用运行时依赖，因此不在应用内许可窗口展示。
 
 ---
 
@@ -68,4 +68,17 @@ Qt 许可说明：<https://www.qt.io/qt-licensing>
 ## 8. 字体
 
 - 界面使用系统字体（Microsoft YaHei UI / Segoe UI），未捆绑字体文件。
+
+## 9. 构建/打包工具（不属于运行时依赖，不在应用内许可窗口展示）
+
+### Nuitka — AGPL-3.0 + Runtime Library Exception 1.0
+
+- 版本：`4.4`（本机构建环境）
+- 用途：把 LibreLions Python/QML 程序编译为 Windows standalone 可执行文件
+- 许可证：GNU Affero General Public License v3，附 **Nuitka Runtime Library Exception 1.0**
+- 许可证全文：`licenses/Nuitka-AGPL-3.0.txt`
+- Runtime Exception 全文：`licenses/Nuitka-Runtime-Exception.txt`
+- NOTICE：`licenses/Nuitka-NOTICE.txt`
+- 项目主页：<https://nuitka.net/>
+- 说明：Nuitka Runtime Library Exception 允许把 Nuitka 编译产生的 Target Code 按使用者选择的条款分发；LibreLions 仍按 Apache-2.0 发布，不因使用 Nuitka 而变成 AGPL。便携包只包含编译产物，不包含 Nuitka 编译器本身。
 

@@ -42,7 +42,13 @@ Copy-Item -Recurse build/nuitka/LibreLions.dist "$env:TEMP/LibreLionsTest"
 - `app/translations/*.qm`
 - `pyhuskarui` package data (QML/resources/shaders)
 - `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `licenses/**`
+  - including `licenses/Nuitka-AGPL-3.0.txt`,
+    `licenses/Nuitka-Runtime-Exception.txt`, `licenses/Nuitka-NOTICE.txt`
 - `docs/LICENSE-CC-BY-4.0.txt`
+
+Nuitka is a build tool, not a runtime dependency. Its license files ship in
+`licenses/` for transparency, but the in-app license viewer intentionally does
+not list Nuitka (see `THIRD_PARTY_NOTICES.md` §9).
 
 The packaged app keeps user data under `%LOCALAPPDATA%\LibreLions`, so the
 portable zip is no-install but not data-portable.
