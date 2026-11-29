@@ -11,7 +11,8 @@ import HuskarUI.Basic
  *   - 0 台：保持原有「未找到兼容的键盘」空状态；
  *   - 1 台：沿用原有 480x410 居中大卡（观感与旧版一致）；
  *   - 多台：响应式 Flow（宽时 2 列、窄时 1 列）+ 超出高度时纵向滚动。
- * 点击卡片：非 active 先 backend.selectDevice(id)，返回 ok 后再 enterRequested()；
+ * 点击卡片：非 active 优先 backend.selectDeviceAsync(id)（后台读，ok 的
+ * deviceSwitchFinished 通知才进入），旧后端 fallback 同步 selectDevice(id)；
  * 已是 active 直接进入；backend.busy / 切换进行中时禁用。
  */
 Item {
@@ -46,8 +47,10 @@ Item {
     readonly property int connectedCount: root.connectedDeviceCount()
     readonly property bool anyConnected: root.connectedCount > 0
 
-    // 正在 selectDevice 的设备 id（"" = 空闲）；用于禁用点击并给该卡显示"正在切换…"。
+    // 正在切换的设备 id（"" = 空闲）；用于禁用点击并给该卡显示"正在切换…"。
     property string switchingId: ""
+    // 异步切换目标卡片：deviceSwitchFinished 成功后才用它进入配置页。
+    property var pendingSwitchDevice: null
 
     // 实验性型号提示：勾选「不再提示」后持久化，角标不受影响。
     property string pendingExperimentalKey: ""
@@ -163,6 +166,19 @@ Item {
         return dev;
     }
 
+    function cardForId(id) {
+        // 异步切换完成后按 activeDeviceId 取最新卡（USB 重枚举可能改变 path）。
+        var wanted = id === undefined || id === null ? "" : String(id);
+        if (wanted === "")
+            return null;
+        var items = backend.devices || [];
+        for (var i = 0; i < items.length; i++) {
+            if (root.deviceId(items[i]) === wanted)
+                return items[i];
+        }
+        return null;
+    }
+
     function deviceUid(dev) {
         if (dev && dev.uid !== undefined && dev.uid !== null && String(dev.uid) !== "")
             return String(dev.uid);
@@ -268,11 +284,32 @@ Item {
             root.requestEnter(dev);
             return;
         }
-        if (typeof backend.selectDevice !== "function") {
+        if (typeof backend.selectDevice !== "function"
+                && typeof backend.selectDeviceAsync !== "function") {
             // 兼容尚未接入多设备 API 的中间态：单设备直接进入。
             root.enterRequested();
             return;
         }
+        // 新后端：后台读；只有 deviceSwitchFinished({ok: true}) 才进入配置页。
+        if (typeof backend.selectDeviceAsync === "function") {
+            root.switchingId = id;
+            root.pendingSwitchDevice = dev;
+            var pending = null;
+            try {
+                pending = backend.selectDeviceAsync(id);
+            } catch (err) {
+                pending = null;
+            }
+            if (!pending || pending.ok !== true) {
+                // 请求被拒（忙碌/监控/卡片已消失）：当场收尾并提示。
+                root.switchingId = "";
+                root.pendingSwitchDevice = null;
+                if (pending && pending.message)
+                    backend.showToast(pending.message);
+            }
+            return;
+        }
+        // 旧后端：保持原有同步切换契约。
         root.switchingId = id;
         var result = null;
         try {
@@ -285,6 +322,35 @@ Item {
             root.requestEnter(dev);
         else if (result && result.message)
             backend.showToast(result.message);
+    }
+
+    // 异步读切片：设备切换的完成通知（只有支持 selectDeviceAsync 的后端会发）。
+    // ok 才进入配置页；失败恢复旧 active 并提示，切换指示同时清除。
+    Connections {
+        // 旧后端没有该信号时 target 置空，避免 QML 对不存在的信号产生告警。
+        target: typeof backend.deviceSwitchFinished !== "undefined" ? backend : null
+        function onDeviceSwitchFinished(result) {
+            if (root.switchingId === "")
+                return;
+            var wanted = root.switchingId;
+            var resultTarget = (result && result.target !== undefined
+                                && result.target !== null)
+                    ? String(result.target) : "";
+            if (resultTarget !== "" && resultTarget !== wanted)
+                return;
+            var dev = root.pendingSwitchDevice;
+            root.switchingId = "";
+            root.pendingSwitchDevice = null;
+            if (result && result.ok === true) {
+                var activeId = (result.activeDeviceId !== undefined
+                                && result.activeDeviceId !== null)
+                        ? String(result.activeDeviceId) : "";
+                var card = activeId !== "" ? root.cardForId(activeId) : null;
+                root.requestEnter(card || dev);
+            } else if (result && result.message) {
+                backend.showToast(result.message);
+            }
+        }
     }
 
     Rectangle {

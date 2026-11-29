@@ -75,8 +75,40 @@ Item {
             debIndex = Math.max(0, Math.min(2, debounce));
     }
 
+    // 从设备重新读取：新后端后台读（不冻界面），旧后端退化为同步 refresh()。
+    // 成功提示由 backend.message 统一 toast；这里只处理请求被当场拒绝。
+    property bool refreshing: false
+
+    function refreshFromDevice() {
+        if (typeof backend.refreshAsync === "function") {
+            root.refreshing = true;
+            var pending = null;
+            try {
+                pending = backend.refreshAsync();
+            } catch (err) {
+                pending = null;
+            }
+            if (!pending || pending.ok !== true) {
+                root.refreshing = false;
+                if (pending && pending.message)
+                    backend.showToast(pending.message);
+            }
+            return;
+        }
+        backend.refresh();
+    }
+
     onCanonicalChanged: syncFromCanonical()
     Component.onCompleted: syncFromCanonical()
+
+    // 异步后台读完成（成功/失败）后复位刷新按钮状态。
+    Connections {
+        // 旧后端没有该信号时 target 置空，避免 QML 对不存在的信号产生告警。
+        target: typeof backend.refreshFinished !== "undefined" ? backend : null
+        function onRefreshFinished(result) {
+            root.refreshing = false;
+        }
+    }
 
     Flickable {
         id: pageFlick
@@ -157,7 +189,8 @@ Item {
                         HusButton {
                             focusPolicy: Qt.NoFocus
                             text: qsTr("重新读取")
-                            onClicked: backend.refresh()
+                            enabled: !root.refreshing && !backend.busy
+                            onClicked: root.refreshFromDevice()
                         }
                         Item { Layout.fillWidth: true }
                         HusText {

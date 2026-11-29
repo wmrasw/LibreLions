@@ -712,6 +712,18 @@ class _HidOpWorker(QObject):
     def runFactoryReset(self) -> None:
         self._run("factoryReset", lambda: self._backend._factory_reset_work(self._report))
 
+    @Slot(str)
+    def runReadState(self, path) -> None:
+        """Run one background device-state read for the async read slice.
+
+        The worker only reads: _read_state_work() is QObject-free and mutates no
+        Backend field.  The snapshot travels in the queued finished() payload
+        and is applied by the owner thread (_finish_read_state), so no QObject
+        or QML-visible state is ever touched here.
+        """
+        self._run("readState", lambda: self._backend._read_state_work(
+            str(path or "")))
+
 
 class Backend(QObject):
     updated = Signal()
@@ -737,10 +749,16 @@ class Backend(QObject):
     # 后台长操作（applyPerf/factoryReset）生命周期，QML 可监听以刷新/提示。
     operationStarted = Signal(str)
     operationFinished = Signal(str, "QVariantMap")
+    # 异步读切片（设备选择 / 用户刷新）：worker 只读，主线程应用后各发一次
+    # 完成通知。QML 监听 deviceSwitchFinished 决定是否进入配置页（ok 才进入），
+    # refreshFinished 用于刷新按钮的进行中状态；两者与同步槽的返回值契约无关。
+    deviceSwitchFinished = Signal("QVariantMap")
+    refreshFinished = Signal("QVariantMap")
     # 线程间唯一通道：worker 线程只 emit 这些信号，由队列连接回到主线程处理。
     ioActivityChanged = Signal(bool)          # HID 会话开始/结束（worker -> main）
     applyPerfRequested = Signal(int, int)     # 请求队列（main -> worker）
     factoryResetRequested = Signal()          # 请求队列（main -> worker）
+    readStateRequested = Signal(str)          # 状态读请求（main -> worker, path）
 
     def __init__(self) -> None:
         super().__init__()
@@ -824,6 +842,12 @@ class Backend(QObject):
         self._async_op = ""
         self._async_thread = None
         self._async_worker = None
+        # 异步读切片在途请求（字段只在主线程读写）：op 是 selectDevice/refresh，
+        # target 是请求读取的 HID path，previous 是切换前 active 绑定快照（失败
+        # 回滚用）。worker 永不读写这些字段。
+        self._read_op = ""
+        self._read_target = ""
+        self._read_previous = None
         self._shutdown_started = False
         self.ioActivityChanged.connect(self._on_io_queued, Qt.ConnectionType.QueuedConnection)
         # Legacy platform seam (retained for tests/CLI, which patch
@@ -2207,8 +2231,12 @@ class Backend(QObject):
         """Main thread: keep the full-screen busy mask on for a pending async op."""
         self._busy_depth += 1
         if self._busy_depth == 1:
+            # Read-slice ops reuse the same pure label classifier as the sync
+            # paths (selectDevice/refresh -> 正在读取设备配置…); the two long
+            # write ops keep their feature-specific captions.
             self._busy_text = (T("正在应用性能设置…") if op == "applyPerf"
-                               else T("正在恢复出厂设置…"))
+                               else T("正在恢复出厂设置…") if op == "factoryReset"
+                               else self._busy_label_for(op))
             self._busy = True
             self._busy_since = time.monotonic()
             self.busyChanged.emit()
@@ -2245,6 +2273,8 @@ class Backend(QObject):
                 worker.runApplyPerf, Qt.ConnectionType.QueuedConnection)
             self.factoryResetRequested.connect(
                 worker.runFactoryReset, Qt.ConnectionType.QueuedConnection)
+            self.readStateRequested.connect(
+                worker.runReadState, Qt.ConnectionType.QueuedConnection)
             worker.stageChanged.connect(
                 self._on_async_stage, Qt.ConnectionType.QueuedConnection)
             worker.finished.connect(
@@ -2292,6 +2322,167 @@ class Backend(QObject):
                     "message": T("启动后台操作失败：%s") % exc}
         return {"ok": True, "pending": True, "op": op}
 
+    def _start_read_op(self, op: str, path: str, previous=None) -> dict:
+        """Main thread: arm one background state read and return at once.
+
+        Used by selectDeviceAsync/refreshAsync.  Only the request is queued:
+        the worker reads the pinned *path* into a snapshot and the owner thread
+        commits it in _finish_read_state() (deviceSwitchFinished /
+        refreshFinished).  Validation mirrors _start_async_op so a read can
+        never overlap another device operation or a real-time monitor.
+        """
+        if self._async_op:
+            return {"ok": False, "pending": False, "op": op,
+                    "message": T("已有设备操作进行中，请稍候")}
+        if self._long_op_active:
+            return {"ok": False, "pending": False, "op": op,
+                    "message": T("已有设备操作进行中，请稍候")}
+        if self._mon_active or self._recording or self._calibrating:
+            return {"ok": False, "pending": False, "op": op,
+                    "message": T("实时监控或录制进行中，请先停止后再操作")}
+        if not self._ensure_worker():
+            return {"ok": False, "pending": False, "op": op,
+                    "message": T("后台设备线程不可用，请重启程序")}
+        self._async_op = "readState"
+        self._long_op_active = True
+        self._read_op = op
+        self._read_target = str(path or "")
+        self._read_previous = dict(previous) if isinstance(previous, dict) else None
+        self._hold_async_busy(op)
+        try:
+            self.readStateRequested.emit(self._read_target)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("后台读取请求启动失败：{}", exc)
+            self._async_op = ""
+            self._long_op_active = False
+            self._read_op = ""
+            self._read_target = ""
+            self._read_previous = None
+            self._release_async_busy()
+            return {"ok": False, "pending": False, "op": op,
+                    "message": T("启动后台操作失败：%s") % exc}
+        return {"ok": True, "pending": True, "op": op,
+                "activeDeviceId": self._device_path}
+
+    def _finish_read_state(self, raw) -> None:
+        """Main thread: apply one worker read snapshot and emit its completion.
+
+        The read request kind (_read_op) decides the apply policy; the pending
+        fields are consumed first so a late/duplicate worker result can never
+        be applied twice.  Busy/long-op state is always released, even when the
+        apply raises, so the UI can never wedge on a failed completion.
+        """
+        op = self._read_op
+        target = self._read_target
+        previous = self._read_previous
+        self._read_op = ""
+        self._read_target = ""
+        self._read_previous = None
+        try:
+            result = dict(raw or {})
+            if op == "selectDevice":
+                final = self._finish_select_device_read(previous, target, result)
+            elif op == "refresh":
+                final = self._finish_refresh_read(result)
+            else:
+                final = {"ok": False, "message": T("后台操作收尾失败：%s")
+                         % T("未知错误")}
+        except Exception as exc:  # noqa: BLE001 - completion must never wedge busy
+            logger.opt(exception=True).error("后台读取收尾失败：{}", exc)
+            final = {"ok": False, "op": op,
+                     "message": T("后台操作收尾失败：%s") % exc}
+        finally:
+            self._async_op = ""
+            self._long_op_active = False
+            self._release_async_busy()
+        if op == "selectDevice":
+            self.deviceSwitchFinished.emit(final)
+        elif op == "refresh":
+            self.refreshFinished.emit(final)
+
+    def _finish_select_device_read(self, previous, target: str, raw: dict) -> dict:
+        """Owner thread: commit or roll back one selectDeviceAsync read.
+
+        The active binding is only switched after the worker read succeeded, so
+        a failed switch never leaves the UI on a half-selected keyboard.  A
+        read that raises recovers exactly like the synchronous selectDevice()
+        (restore the previous keyboard when still enumerated, otherwise clear
+        the binding; never auto-select another keyboard).
+        """
+        target = str(target or "")
+        previous = previous if isinstance(previous, dict) else {}
+        snapshot = raw.get("snapshot")
+        error_text = str(raw.get("message") or "")
+        if isinstance(snapshot, dict):
+            if target != self._device_path:
+                self._set_active_path(target)
+            self._apply_read_state(snapshot)
+            self._mark_device_seen()
+            self.updated.emit()
+            self.profilesChanged.emit()
+            info = self._info if isinstance(self._info, dict) else {}
+            ok = bool(info.get("ok"))
+            if ok:
+                message = T("已连接 NANO68（固件 %s）") % info.get("version")
+            else:
+                message = str(info.get("error") or info.get("message")
+                              or error_text or T("未知错误"))
+            return {"ok": ok, "op": "selectDevice", "target": target,
+                    "activeDeviceId": self._device_path,
+                    "deviceCount": self.deviceCount, "message": message}
+        # The read raised in the worker: roll back the optimistic switch state.
+        text = error_text or T("未知错误")
+        try:
+            restored = self._recover_failed_device_switch(previous, target, text)
+        except Exception as exc:  # noqa: BLE001 - recovery is best effort
+            logger.opt(exception=True).warning("切换失败后的恢复流程异常：{}", exc)
+            restored = ""
+        if restored and str(previous.get("path") or "") == target:
+            # Failed re-read of the already-active keyboard: keep it bound but
+            # expose the failure so the home page can retry the read.
+            self._info = {"ok": False, "error": text}
+        self.updated.emit()
+        self.profilesChanged.emit()
+        return {"ok": False, "op": "selectDevice", "target": target,
+                "activeDeviceId": self._device_path,
+                "deviceCount": self.deviceCount,
+                "message": T("连接失败：%s") % text}
+
+    def _finish_refresh_read(self, raw: dict) -> dict:
+        """Owner thread: apply or reject one refreshAsync read.
+
+        Success applies the snapshot and emits the usual signals (plus the
+        connected message the synchronous refresh() already shows).  A failed
+        read keeps the previous device state and only reports a message: one
+        failed manual refresh must not make a working keyboard look gone.
+        """
+        snapshot = raw.get("snapshot")
+        error_text = str(raw.get("message") or "")
+        if isinstance(snapshot, dict):
+            self._apply_read_state(snapshot)
+            info = self._info if isinstance(self._info, dict) else {}
+            ok = bool(info.get("ok"))
+            self.updated.emit()
+            self.profilesChanged.emit()
+            if ok:
+                self._say(T("已连接 NANO68（固件 %s）") % info.get("version"))
+                return {"ok": True, "op": "refresh",
+                        "activeDeviceId": self._device_path,
+                        "deviceCount": self.deviceCount}
+            message = str(info.get("error") or info.get("message")
+                          or error_text or T("未知错误"))
+            self._say(T("连接失败：%s") % message)
+            return {"ok": False, "op": "refresh", "message": message,
+                    "activeDeviceId": self._device_path,
+                    "deviceCount": self.deviceCount}
+        text = error_text or T("未知错误")
+        message = (T("未找到兼容的键盘") if "not found" in text.lower()
+                   else T("连接失败：%s") % text)
+        self._say(message)
+        return {"ok": False, "op": "refresh", "message": message,
+                "activeDeviceId": self._device_path,
+                "deviceCount": self.deviceCount}
+
     def _finish_long_op(self, op: str, raw: dict) -> dict:
         """Main thread: apply worker read-back state, message, and normalize result."""
         result = dict(raw or {})
@@ -2319,6 +2510,16 @@ class Backend(QObject):
     def _on_async_finished(self, op: str, result) -> None:
         """Main thread: worker result -> _info update -> message -> release busy."""
         if not self._async_op:
+            return
+        if op == "readState":
+            if self._read_op:
+                self._finish_read_state(result)
+            else:
+                # A read result without a pending request must still release
+                # the busy/long-op state instead of wedging the UI.
+                self._async_op = ""
+                self._long_op_active = False
+                self._release_async_busy()
             return
         try:
             final = self._finish_long_op(op, dict(result or {}))
@@ -2353,6 +2554,9 @@ class Backend(QObject):
                 logger.warning("退出时仍有后台设备操作在途：{}", self._async_op)
             self._async_op = ""
             self._long_op_active = False
+            self._read_op = ""
+            self._read_target = ""
+            self._read_previous = None
             self._busy_depth = 0
             self._busy = False
             self._busy_hide_timer.stop()
@@ -2561,6 +2765,26 @@ class Backend(QObject):
         self._canonical_state = new_canonical
         self._mark_device_seen()
         self._rebuild_cards()
+
+    def _read_state_work(self, path: str) -> dict:
+        """Worker thread: read one device snapshot without touching QObject state.
+
+        Called by _HidOpWorker.runReadState.  The returned envelope travels in
+        the worker's queued finished() payload; the owner thread applies the
+        nested snapshot with _apply_read_state() and emits the completion
+        signal.  Nothing here reads or writes QObject/QML-visible state, so the
+        worker boundary is exactly the _read_state_data() contract.
+        """
+        snapshot = self._read_state_data(path)
+        info = snapshot.get("info")
+        info = info if isinstance(info, dict) else {}
+        return {
+            "ok": True,
+            "path": str(path or ""),
+            "snapshot": snapshot,
+            "message": ("" if info.get("ok")
+                        else str(info.get("error") or info.get("message") or "")),
+        }
 
     def _read_state(self, path=None) -> dict:
         snapshot = self._read_state_data(path)
@@ -3077,6 +3301,90 @@ class Backend(QObject):
             else:
                 self._say(T("连接失败：%s") % text)
         return self._info
+
+    @Slot(str, result="QVariantMap")
+    def selectDeviceAsync(self, device_id) -> dict:
+        """Start selecting one enumerated device in the background; return at once.
+
+        Same validation as the synchronous selectDevice() (refused while another
+        device operation/worker/monitor owns the device, the card must exist and
+        be connected, no device is ever auto-selected), plus the same card/active
+        path refresh.  The active binding is NOT switched here: the target path
+        is pinned for a background read and only a successful read commits it on
+        the owner thread.  Completion is reported once by
+        deviceSwitchFinished ({ok, target, activeDeviceId, deviceCount,
+        message}); a rejected request returns {ok: False, message} and emits no
+        completion signal.  The synchronous selectDevice() contract is kept
+        unchanged for tests/CLI/QML fallback.
+        """
+        target = str(device_id or "")
+        if not target:
+            return self._device_switch_summary(False, T("设备未连接"))
+        if not self._can_scan_devices():
+            return self._device_switch_summary(False, T("已有设备操作进行中，请稍候"))
+        if self._device_path and self._device_path not in self._present_paths:
+            # The previously active path may have re-enumerated: follow the
+            # same keyboard by identity so this is a re-read, not a switch that
+            # would clear uid/name/profile state.
+            self._refresh_active_path()
+        card = next((item for item in self._devices if item.get("id") == target), None)
+        if card is None or not card.get("connected"):
+            self._scan_devices(probe=True)
+            if self._device_path and self._device_path not in self._present_paths:
+                self._refresh_active_path()
+            card = next((item for item in self._devices if item.get("id") == target), None)
+        if card is None or not card.get("connected"):
+            return self._device_switch_summary(False, T("未找到兼容的键盘"))
+        previous = self._snapshot_active_binding()
+        return self._start_read_op("selectDevice", target, previous)
+
+    @Slot(result="QVariantMap")
+    def refreshAsync(self) -> dict:
+        """Start a background state refresh of the active device; return at once.
+
+        The pre-read enumeration/identity follow matches the synchronous
+        refresh() (a re-enumerated active path is followed by identity, a
+        vanished binding is cleared instead of failing over to another
+        keyboard).  With no active device this returns {ok: False} immediately
+        and never reads an arbitrary keyboard (mirrors sync refresh; updated is
+        emitted, no completion signal).  Completion is reported once by
+        refreshFinished ({ok, activeDeviceId, deviceCount, message}) and the
+        usual updated/profilesChanged signals; a failed read keeps the previous
+        device state and only posts a message (the QML toast path stays the
+        backend message, exactly like the sync refresh).
+        """
+        if self._async_op:
+            return {"ok": False, "pending": False, "op": "refresh",
+                    "message": T("已有设备操作进行中，请稍候")}
+        if self._long_op_active:
+            return {"ok": False, "pending": False, "op": "refresh",
+                    "message": T("已有设备操作进行中，请稍候")}
+        if self._mon_active or self._recording or self._calibrating:
+            return {"ok": False, "pending": False, "op": "refresh",
+                    "message": T("实时监控或录制进行中，请先停止后再操作")}
+        try:
+            self._scan_devices(probe=True)
+            if self._device_path and self._device_path not in self._present_paths:
+                if not self._refresh_active_path():
+                    self._clear_active_binding()
+                    self.profilesChanged.emit()
+                    self.updated.emit()
+        except Exception as exc:  # noqa: BLE001 - enumeration is best effort
+            logger.warning("后台刷新前的设备枚举失败：{}", exc)
+            return {"ok": False, "pending": False, "op": "refresh",
+                    "activeDeviceId": self._device_path,
+                    "deviceCount": self.deviceCount,
+                    "message": T("连接失败：%s") % exc}
+        if not self._device_path:
+            # Do not open the first enumerated device as a fallback: the home
+            # page keeps the choice.  The QML caller toasts the message.
+            self._info = {"ok": False}
+            self.updated.emit()
+            return {"ok": False, "pending": False, "op": "refresh",
+                    "activeDeviceId": "", "deviceCount": self.deviceCount,
+                    "message": ("" if self.deviceCount
+                                else T("未找到兼容的键盘"))}
+        return self._start_read_op("refresh", self._device_path)
 
     @Slot(int, int, int, int, int, int, bool, int, int, int, int, int, int, bool, result="QVariantMap")
     def applyLight(self, mode, brightness, speed, r, g, b, full_color,

@@ -5930,7 +5930,7 @@ for _doc_name in _doc_files:
     _doc_text = _doc_path.read_text(encoding="utf-8")
     if "v1.115.0" not in _doc_text:
         _doc_errors.append("version " + _doc_name)
-    if _doc_name != "REPORT.md" and "443" not in _doc_text:
+    if _doc_name != "REPORT.md" and "444" not in _doc_text:
         _doc_errors.append("test-count " + _doc_name)
     for _stale in ("REVIEW.md", "工作树可能", "尚未提交", "HANDOFF §5"):
         if _stale in _doc_text:
@@ -5942,6 +5942,31 @@ for _doc_name in _doc_files:
         if not (_doc_path.parent / _target).exists():
             _doc_errors.append("link:%s:%s" % (_doc_name, _target))
 check("documentation current/version/link guard", not _doc_errors)
+
+# Async read slice contract: the backend exposes async entry points, and the
+# QML cards/refresh buttons prefer them with a sync fallback for older backends.
+_async_bridge_errors = []
+try:
+    import app.backend as _async_backend  # noqa: E402
+except Exception as _async_exc:  # noqa: BLE001 - optional Qt dependency
+    _async_bridge_errors.append("backend import: %s" % _async_exc)
+else:
+    for _name in ("selectDeviceAsync", "refreshAsync"):
+        if not hasattr(_async_backend.Backend, _name):
+            _async_bridge_errors.append("missing Backend." + _name)
+    for _signal in ("deviceSwitchFinished", "refreshFinished"):
+        if not hasattr(_async_backend.Backend, _signal):
+            _async_bridge_errors.append("missing signal " + _signal)
+    for _rel, _tokens in (
+            ("app/qml/components/DeviceLanding.qml", ("selectDeviceAsync", "deviceSwitchFinished")),
+            ("app/qml/Main.qml", ("refreshAsync",)),
+            ("app/qml/pages/LightingPage.qml", ("refreshAsync",)),
+            ("app/qml/pages/PerformancePage.qml", ("refreshAsync",))):
+        _text = (_QmlPath(ROOT) / _rel).read_text(encoding="utf-8")
+        for _token in _tokens:
+            if _token not in _text:
+                _async_bridge_errors.append("%s:%s" % (_rel, _token))
+check("async read bridge exposed", not _async_bridge_errors)
 
 print()
 if FAILS:

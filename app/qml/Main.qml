@@ -347,6 +347,23 @@ HusWindow {
             backend.refreshDevices();
     }
 
+    // 顶部刷新：新后端走后台读（不冻界面），旧后端退化为同步 refresh()。
+    // 成功提示/失败原因由 backend.message 统一 toast；这里只提示请求被拒。
+    function refreshActiveDevice() {
+        if (typeof backend.refreshAsync === "function") {
+            var pending = null;
+            try {
+                pending = backend.refreshAsync();
+            } catch (err) {
+                pending = null;
+            }
+            if (pending && pending.ok !== true && pending.message)
+                window.showToast(pending.message);
+            return;
+        }
+        backend.refresh();
+    }
+
     function openSettings() {
         if (testOpen)
             closeTest();
@@ -751,7 +768,7 @@ HusWindow {
                     HusButton {
                         focusPolicy: Qt.NoFocus
                         text: qsTr("刷新")
-                        onClicked: backend.refresh()
+                        onClicked: window.refreshActiveDevice()
                     }
                 }
 
