@@ -5951,7 +5951,7 @@ try:
 except Exception as _async_exc:  # noqa: BLE001 - optional Qt dependency
     _async_bridge_errors.append("backend import: %s" % _async_exc)
 else:
-    for _name in ("selectDeviceAsync", "refreshAsync"):
+    for _name in ("selectDeviceAsync", "refreshAsync", "applyLightAsync"):
         if not hasattr(_async_backend.Backend, _name):
             _async_bridge_errors.append("missing Backend." + _name)
     for _signal in ("deviceSwitchFinished", "refreshFinished"):
@@ -5960,7 +5960,7 @@ else:
     for _rel, _tokens in (
             ("app/qml/components/DeviceLanding.qml", ("selectDeviceAsync", "deviceSwitchFinished")),
             ("app/qml/Main.qml", ("refreshAsync",)),
-            ("app/qml/pages/LightingPage.qml", ("refreshAsync",)),
+            ("app/qml/pages/LightingPage.qml", ("refreshAsync", "applyLightAsync")),
             ("app/qml/pages/PerformancePage.qml", ("refreshAsync",))):
         _text = (_QmlPath(ROOT) / _rel).read_text(encoding="utf-8")
         for _token in _tokens:

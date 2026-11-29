@@ -259,13 +259,43 @@ Item {
         backend.refresh();
     }
 
-    function applyAll() {
-        var res = backend.applyLight(modeIndex === root.offIndex ? 255 : modeIndex, brightness, speed,
-                                     colorR, colorG, colorB, root.fullColor || root.mainForcedFullColor,
-                                     sideIndex, sideBrightness, sideSpeed, sideR, sideG, sideB,
-                                     root.sideFullColor || root.sideSpectrum);
+    property bool applyingLighting: false
+
+    function applyLightArgs() {
+        return [modeIndex === root.offIndex ? 255 : modeIndex, brightness, speed,
+                colorR, colorG, colorB, root.fullColor || root.mainForcedFullColor,
+                sideIndex, sideBrightness, sideSpeed, sideR, sideG, sideB,
+                root.sideFullColor || root.sideSpectrum];
+    }
+
+    function applyAll(syncMode) {
+        // 未保存离开必须同步保存：调用方要立刻拿到 true/false 才能决定是否跳转。
+        if (!syncMode && typeof backend.applyLightAsync === "function") {
+            root.applyingLighting = true;
+            var pending = null;
+            try {
+                var args = root.applyLightArgs();
+                pending = backend.applyLightAsync(args[0], args[1], args[2], args[3],
+                                                  args[4], args[5], args[6], args[7],
+                                                  args[8], args[9], args[10], args[11],
+                                                  args[12], args[13], args[14]);
+            } catch (err) {
+                pending = null;
+            }
+            if (!pending || pending.ok !== true) {
+                root.applyingLighting = false;
+                if (pending && pending.message)
+                    backend.showToast(pending.message);
+                return false;
+            }
+            return true;  // 异步完成后再清 dirty
+        }
+        var syncArgs = root.applyLightArgs();
+        var res = backend.applyLight(syncArgs[0], syncArgs[1], syncArgs[2], syncArgs[3],
+                                     syncArgs[4], syncArgs[5], syncArgs[6], syncArgs[7],
+                                     syncArgs[8], syncArgs[9], syncArgs[10], syncArgs[11],
+                                     syncArgs[12], syncArgs[13], syncArgs[14]);
         if (res && res.ok === true) {
-            // applyLight 同步写设备并回读；成功后等 dev 刷新即可视为已保存。
             root.deviceSnapshot = root.formSnapshot();
             root.dirty = false;
             return true;
@@ -274,7 +304,7 @@ Item {
     }
 
     function savePending() {
-        return root.applyAll();
+        return root.applyAll(true);
     }
 
     function discardPending() {
@@ -290,6 +320,15 @@ Item {
         target: typeof backend.refreshFinished !== "undefined" ? backend : null
         function onRefreshFinished(result) {
             root.refreshing = false;
+        }
+        function onOperationFinished(op, result) {
+            if (op !== "applyLight")
+                return;
+            root.applyingLighting = false;
+            if (result && result.ok === true) {
+                root.deviceSnapshot = root.formSnapshot();
+                root.dirty = false;
+            }
         }
     }
 
@@ -678,7 +717,8 @@ Item {
                     focusPolicy: Qt.NoFocus
                     text: qsTr("应用灯效")
                     type: HusButton.Type_Primary
-                    onClicked: root.applyAll()
+                    enabled: !root.refreshing && !root.applyingLighting && !backend.busy
+                    onClicked: root.applyAll(false)
                 }
                 HusButton {
                     focusPolicy: Qt.NoFocus

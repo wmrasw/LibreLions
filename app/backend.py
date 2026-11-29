@@ -712,6 +712,11 @@ class _HidOpWorker(QObject):
     def runFactoryReset(self) -> None:
         self._run("factoryReset", lambda: self._backend._factory_reset_work(self._report))
 
+    @Slot("QVariantList")
+    def runApplyLight(self, args) -> None:
+        self._run("applyLight", lambda: self._backend._apply_light_work(
+            list(args or []), self._report))
+
     @Slot(str)
     def runReadState(self, path) -> None:
         """Run one background device-state read for the async read slice.
@@ -758,6 +763,7 @@ class Backend(QObject):
     ioActivityChanged = Signal(bool)          # HID 会话开始/结束（worker -> main）
     applyPerfRequested = Signal(int, int)     # 请求队列（main -> worker）
     factoryResetRequested = Signal()          # 请求队列（main -> worker）
+    applyLightRequested = Signal("QVariantList")  # 请求队列（main -> worker）
     readStateRequested = Signal(str)          # 状态读请求（main -> worker, path）
 
     def __init__(self) -> None:
@@ -2273,6 +2279,8 @@ class Backend(QObject):
                 worker.runApplyPerf, Qt.ConnectionType.QueuedConnection)
             self.factoryResetRequested.connect(
                 worker.runFactoryReset, Qt.ConnectionType.QueuedConnection)
+            self.applyLightRequested.connect(
+                worker.runApplyLight, Qt.ConnectionType.QueuedConnection)
             self.readStateRequested.connect(
                 worker.runReadState, Qt.ConnectionType.QueuedConnection)
             worker.stageChanged.connect(
@@ -2311,6 +2319,8 @@ class Backend(QObject):
                 self.applyPerfRequested.emit(int(args[0]), int(args[1]))
             elif op == "factoryReset":
                 self.factoryResetRequested.emit()
+            elif op == "applyLight":
+                self.applyLightRequested.emit(list(args))
             else:
                 raise ValueError(T("未知后台操作：%s") % op)
         except Exception as exc:  # noqa: BLE001
@@ -2494,12 +2504,16 @@ class Backend(QObject):
             self.updated.emit()
             if op == "applyPerf":
                 text = T("性能设置已应用（轮询率 %s）") % nano68_catalogs.rate_name(result.get("rate"))
+            elif op == "applyLight":
+                text = T("灯效已应用")
             else:
                 text = T("已恢复出厂设置（配置备份：%s）") % result.get("saved")
             self._say(text)
             result["message"] = text
             return result
-        prefix = T("性能设置失败") if op == "applyPerf" else T("恢复出厂设置失败")
+        prefix = (T("性能设置失败") if op == "applyPerf"
+                  else T("灯效写入失败") if op == "applyLight"
+                  else T("恢复出厂设置失败"))
         text = "%s：%s" % (prefix, result.get("message") or T("未知错误"))
         logger.warning("{}", text)
         self._say(text)
@@ -3386,50 +3400,80 @@ class Backend(QObject):
                                 else T("未找到兼容的键盘"))}
         return self._start_read_op("refresh", self._device_path)
 
+    def _apply_light_work(self, args, stage=None) -> dict:
+        """Blocking lighting write/read-back, safe for the worker thread.
+
+        Validation + provider bytes stay here; no QObject mutation or message
+        emission.  The returned state snapshot is applied by the owner thread
+        through _finish_long_op().
+        """
+        if len(args) != 14:
+            raise ValueError("applyLight expects 14 arguments")
+        (mode, brightness, speed, r, g, b, full_color,
+         side_mode, side_brightness, side_speed, sr, sg, sb,
+         side_full_color) = [int(v) if i != 6 and i != 13 else bool(v)
+                             for i, v in enumerate(args)]
+        if not (0 <= brightness <= 100 and 0 <= side_brightness <= 100):
+            raise ValueError(T("亮度必须在 0..100"))
+        if not (0 <= speed <= 4 and 0 <= side_speed <= 4):
+            raise ValueError(T("速度必须在 0..4"))
+        if mode not in list(range(0x17)) + [0xFF]:
+            raise ValueError(T("无效的灯效模式"))
+        if side_mode not in range(5):
+            raise ValueError(T("无效的箱灯模式"))
+        if stage is not None:
+            stage(T("正在写入灯效…"))
+        spec = {
+            "mode": mode, "brightness": brightness, "speed": speed,
+            "color": [r, g, b], "full_color": bool(full_color),
+            "side_mode": side_mode, "side_brightness": side_brightness,
+            "side_speed": side_speed,
+            "side_color": [sr, sg, sb],
+            "side_full_color": bool(side_full_color),
+        }
+        provider = self._feature_provider("lighting")
+        with self._device_session() as kb:
+            kb.start()
+            result = provider.apply_lighting(kb, spec)
+            kb.stop()
+        if not result.ok:
+            raise RuntimeError(result.message)
+        data = result.data or {}
+        if bytes(data.get("back") or b"") != bytes(data.get("target") or b""):
+            raise RuntimeError(T("回读校验不一致"))
+        if stage is not None:
+            stage(T("正在读取设备状态…"))
+        return {"ok": True, "state": self._read_state_data()}
+
     @Slot(int, int, int, int, int, int, bool, int, int, int, int, int, int, bool, result="QVariantMap")
     def applyLight(self, mode, brightness, speed, r, g, b, full_color,
                    side_mode, side_brightness, side_speed, sr, sg, sb, side_full_color) -> dict:
+        """Synchronous lighting apply (internal/CLI compatibility; QML async)."""
         guard = self._feature_guard("lighting")
         if guard:
             return guard
         try:
-            if not (0 <= brightness <= 100 and 0 <= side_brightness <= 100):
-                raise ValueError(T("亮度必须在 0..100"))
-            if not (0 <= speed <= 4 and 0 <= side_speed <= 4):
-                raise ValueError(T("速度必须在 0..4"))
-            if mode not in list(range(0x17)) + [0xFF]:
-                raise ValueError(T("无效的灯效模式"))
-            if side_mode not in range(5):
-                raise ValueError(T("无效的箱灯模式"))
-            # Phase 1: func-block byte assembly + write/settle/read live in
-            # Nano68LightingProvider; the backend keeps validation/read-back.
-            spec = {
-                "mode": int(mode), "brightness": int(brightness),
-                "speed": int(speed), "color": [int(r), int(g), int(b)],
-                "full_color": bool(full_color),
-                "side_mode": int(side_mode),
-                "side_brightness": int(side_brightness),
-                "side_speed": int(side_speed),
-                "side_color": [int(sr), int(sg), int(sb)],
-                "side_full_color": bool(side_full_color),
-            }
-            provider = self._feature_provider("lighting")
-            with self._device_session() as kb:
-                kb.start()
-                result = provider.apply_lighting(kb, spec)
-                kb.stop()
-            if not result.ok:
-                raise RuntimeError(result.message)
-            data = result.data or {}
-            if bytes(data.get("back") or b"") != bytes(data.get("target") or b""):
-                raise RuntimeError(T("回读校验不一致"))
-            self._info = self._read_state()
-            self.updated.emit()
-            self._say(T("灯效已应用"))
-            return {"ok": True, "message": T("灯效已应用")}
+            result = self._apply_light_work([
+                mode, brightness, speed, r, g, b, full_color,
+                side_mode, side_brightness, side_speed, sr, sg, sb,
+                side_full_color], self._set_busy_stage)
+            return self._finish_long_op("applyLight", result)
         except Exception as exc:  # noqa: BLE001
             self._say(T("灯效写入失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, int, int, int, int, bool, int, int, int, int, int, int, bool, result="QVariantMap")
+    def applyLightAsync(self, mode, brightness, speed, r, g, b, full_color,
+                        side_mode, side_brightness, side_speed, sr, sg, sb,
+                        side_full_color) -> dict:
+        """Start the lighting write in the background; returns pending at once."""
+        guard = self._feature_guard("lighting")
+        if guard:
+            return guard
+        return self._start_async_op("applyLight", (
+            mode, brightness, speed, r, g, b, full_color,
+            side_mode, side_brightness, side_speed, sr, sg, sb,
+            side_full_color))
     @Slot(int, float, float, float, float, float, int, result="QVariantMap")
     def applyKey(self, index, act, prt, rrt, pdz, rdz, trigger_type) -> dict:
         guard = self._feature_guard("travel.trigger")
