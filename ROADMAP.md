@@ -21,14 +21,14 @@
 7. 实验性 Pro/Plus 白名单（Pro 7 个 PID + Plus `0x1101`，保持可写；无真机验证，写入前必须备份；Ultra/LL 不在白名单）。
 8. 验证基线：444 主测试 + 17 i18n + visual 44 图/14 组亮暗对全 PASS（本轮新增 async bridge contract）；单真机 selftest 与浅/暗截图 0 QML warning。
 9. 产品基础：i18n zh_CN/en_US、亮/暗主题、本地配置档、日志只写本地不上传、完全离线；文档已按当前状态重写。
-10. 架构补充：backend 边界部分收尾（直接 n68 引用 31 行→14 行/实际调用 27→8，身份/卡片元数据/local dump/pre-restore 迁 adapter/local_store，余 seam 见 P1-1）；**async read 切片**（selectDeviceAsync/refreshAsync 复用单 QThread worker 只做只读状态读取，主线程 apply 并 emit deviceSwitchFinished/refreshFinished；旧后端同步 fallback，普通短写仍主线程同步）；model-aware 静态能力 profile/source（仍非设备上报）；7 文档版本/链接/测试数守卫（docs guard）。
+10. 架构补充：backend 边界部分收尾（直接 n68 引用 31 行→14 行/实际调用 27→8，身份/卡片元数据/local dump/pre-restore 迁 adapter/local_store，余 seam 见 P1-1）；**async read 切片 + lighting 异步写切片**（selectDeviceAsync/refreshAsync 复用单 QThread worker 做只读状态读取；applyLightAsync/applyLightRequested 把「直接应用灯效」写入后台化；主线程 apply 并 emit 完成信号；旧后端同步 fallback，其他普通写仍主线程同步）；model-aware 静态能力 profile/source（仍非设备上报）；7 文档版本/链接/测试数守卫（docs guard）。
 
 ## P1：无硬件可做（代码/测试/文档）
 
 | 编号 | 任务 | 验收标准 |
 |---|---|---|
 | P1-1 | **backend 边界收尾（部分完成，继续）**：直接引用已由 31 行→14 行（实际调用 27→8）；identity/卡片元数据/local dump/pre-restore 已迁 Nano68Adapter/local_store；继续收敛剩余 seam（无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退）；`current()` 仅测试/CLI；清理旧 shim | 不再直接调用 n68 协议实现（seam 除外）；444 测试与 CanonicalState golden 全通过；用户可见行为不变 |
-| P1-2 | **异步 I/O 收尾（部分完成：读路径）**：selectDeviceAsync/refreshAsync 已把设备切换/手动刷新的只读读取移入单 QThread；继续把普通短写移出主线程、启动 initial refresh 视需要异步化、backup/restore 补 GUI 入口并后台化；长操作可取消/有进度 | 主线程无长时间阻塞；失败回滚可见；UI 与截图回归通过 |
+| P1-2 | **异步 I/O 收尾（部分完成：读路径 + lighting 写切片）**：selectDeviceAsync/refreshAsync 已把设备切换/手动刷新读取移入单 QThread；applyLightAsync 已把直接应用灯效写入后台化（savePending 未保存离开仍同步）；继续把其他普通写移出主线程、启动 initial refresh 视需要异步化、backup/restore 补 GUI 入口并后台化；长操作可取消/有进度 | 主线程无长时间阻塞；失败回滚可见；UI 与截图回归通过 |
 
 已移入当前基线：macros 纳入 canonical（P1-2）、model-aware 能力来源（P1-3，仍非设备上报）、QML 重进行为测试（P1-5 首批）、文档一致性守卫（P1-6）。建议顺序：P1-1/P1-2 可并行，均不依赖真机；QML 行为/文档守卫后续继续扩展。
 

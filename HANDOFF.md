@@ -56,7 +56,7 @@ python tools/build_i18n.py        :: 重建 .ts/.qm（--extract / --compile 可�
 
 ## 5. 已知风险
 
-- **线程 / async read 切片**：新增 `selectDeviceAsync`/`refreshAsync`（复用单 QThread `_HidOpWorker`：worker 只做 QObject-free `_read_state_data(path)`，主线程 apply 并 emit `deviceSwitchFinished`/`refreshFinished`）；DeviceLanding 卡片点击优先 async（旧后端同步 fallback，ok 才进入），Main/Lighting/Performance 刷新按钮优先 `refreshAsync`（旧后端 fallback）。同步 `selectDevice()`/`refresh()` 保留；**普通短写仍 GUI 主线程同步**（0.3–1s）、启动 initial refresh 仍同步；applyPerf/factoryReset 仍后台化，backup/restore 仍同步且 GUI 暂无入口。
+- **线程 / async read 切片**：新增 `selectDeviceAsync`/`refreshAsync`（复用单 QThread `_HidOpWorker`：worker 只做 QObject-free `_read_state_data(path)`，主线程 apply 并 emit `deviceSwitchFinished`/`refreshFinished`）；DeviceLanding 卡片点击优先 async（旧后端同步 fallback，ok 才进入），Main/Lighting/Performance 刷新按钮优先 `refreshAsync`（旧后端 fallback）；**lighting 异步写切片**：`applyLightAsync`/`applyLightRequested`，worker `_apply_light_work`（校验/apply/回读/snapshot），主线程 `_finish_long_op` apply + `operationFinished`；LightingPage 应用按钮优先异步、完成清 dirty，未保存离开 savePending 仍同步 `applyLight`。同步 `selectDevice()`/`refresh()`/`applyLight()` 保留；**其他普通写仍 GUI 主线程同步**（0.3–1s）、启动 initial refresh 仍同步；applyPerf/factoryReset 仍后台化，backup/restore 仍同步且 GUI 暂无入口。
 - **设备锁边界**：锁只覆盖 LibreLions CLI/GUI，官方网页驱动/其它 HID 工具不参与；同键盘并发可能损坏读写。
 - **多设备**：GUI 仍单 active，不自动选设备、不自动 failover；active 拔出约 2 次 poll（≤5s）后清空并回首页，用户自己重选；无 serial 设备重枚举会换锁/换 uid；重复 serial 用路径限定 effective uid 隔离 profile/名称，但冲突出现/消失时身份会变化，历史共用数据无法拆分时保留（仅 warning）。
 - **实验性型号**：Pro（7 个 PID）+ Plus 0x1101 仅实验性白名单且**保持可写**，共用官方 bundle 的 Fire controller 证据、无真机验证；**写入前必须备份**；Ultra/LL 不在白名单；第二型号全功能未做（新 adapter + provider 都需补）。
@@ -72,7 +72,7 @@ python tools/build_i18n.py        :: 重建 .ts/.qm（--extract / --compile 可�
 2. **backend 边界（部分完成，继续收尾）**：直接引用已由 31 行→14 行（实际调用 27→8），身份/卡片元数据/local dump/pre-restore 已迁 adapter/local_store；剩余 seam：无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退；`current()` 仅测试/CLI。继续目标不变：backend 只留编排；保持 CanonicalState golden 与 444 项测试通过。
 3. **macros（本轮已完成）**：CanonicalState 增加 lazy `macros` 段，backend readMacros/readMacrosQuiet 成功后写入 canonical 并 emit updated、失败清空；writeMacro/clearMacro 用已校验回读刷新、bindMacro 不额外读；MacroPage 优先 canonical.macros（读取仍触发真实设备读，返回列表仅兜底）；state provider 不读宏。
 4. **capability（部分完成）**：已实现 model-aware 静态 profile/source（base=verified-base、Pro/Plus=bundle-evidence-experimental，按 HID path PID 解析）；仍非设备上报，下一步是设备可上报/动态探测，并补第二型号的 adapter + 全功能 provider。
-5. **async（部分完成：读路径）**：selectDeviceAsync/refreshAsync 已把「设备切换/手动刷新」的只读状态读取移入单 QThread；**普通短写仍在主线程同步**，启动 initial refresh 仍同步；下一步把普通短写/backup/restore 移出主线程并补 GUI backup/restore 入口，保留忙碌遮罩/设备锁/回读校验语义。
+5. **async（部分完成：读路径 + lighting 写切片）**：selectDeviceAsync/refreshAsync 已把设备切换/手动刷新读取移入单 QThread；applyLightAsync 已把「直接应用灯效」的写路径后台化（savePending 未保存离开仍同步）；**其他普通写仍在主线程同步**，启动 initial refresh 仍同步；下一步把其余普通写/backup/restore 移出主线程并补 GUI backup/restore 入口，保留忙碌遮罩/设备锁/回读校验语义。
 6. **发布（暂缓，先不改）**：等用户明确要求再做打包/CI/签名/自动更新决策；分发用 onedir + LGPL 可替换库，应用内许可声明保持可见，日志保持本地不上传。
 7. **文档/验证**：改 QML 后跑 444 + 17 + visual + selftest/shots；新增用户可见文案补 qsTr/T() 并重建 .ts/.qm；同步 README/PROJECT/HANDOFF 与 docs 截图。
 
@@ -81,9 +81,9 @@ python tools/build_i18n.py        :: 重建 .ts/.qm（--extract / --compile 可�
 | 路径 | 内容 |
 |---|---|
 | [app/main.py](app/main.py) | 入口（329 行）：版本/单实例锁/QTranslator/主题/语言切换自动重启/`--selftest`/`--shots`/teardown_qml |
-| [app/backend.py](app/backend.py) | QML ↔ 驱动桥（5045 行；92 @Slot/28 Signal/13 @Property，含 _HidOpWorker 2/2）：canonicalState、多设备门面、feature 守卫、异步 worker、本地 profile/备份策略、legacy n68 接触点 |
+| [app/backend.py](app/backend.py) | QML ↔ 驱动桥（5089 行；94 @Slot/29 Signal/13 @Property，含 _HidOpWorker 2/2）：canonicalState、多设备门面、feature 守卫、异步 worker、本地 profile/备份策略、legacy n68 接触点 |
 | [app/devices/](app/devices/) | HAL（4554 行）：descriptor/base/registry/nano68_adapter(257)/fake_adapter + features（api 717；nano68 2687，providers 1942/catalogs 483/local_store 97） |
-| [app/qml/](app/qml/) | 24 个 QML / 11724 行：Main 994、11 页 7901、12 组件 2809 |
+| [app/qml/](app/qml/) | 24 个 QML / 11764 行：Main 994、11 页 7941、12 组件 2809 |
 | [app/layout.json](app/layout.json) | 68 键物理布局（16×5 单位；底行 SPACE 7u、RAlt/@FN/RCtrl x10/11/12、方向键 x13/14/15） |
 | [app/i18n.py](app/i18n.py) / [app/ui_settings.py](app/ui_settings.py) / [app/theme_bridge.py](app/theme_bridge.py) | i18n 431 行；ui-settings 121 行；强调色桥 88 行 |
 | [app/translations/](app/translations/) | `librelions_en_US.ts`（794 条/4439 行）、`.qm`（96387 字节） |
