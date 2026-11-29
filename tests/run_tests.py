@@ -470,7 +470,13 @@ def _qml_capability_harness() -> int:
               and win.findChild(QObject, "finalResetLocalDataDialog") is not None
               and win.findChild(QObject, "experimentalDeviceDialog") is not None
               and win.findChild(QObject, "firmwareNoticeDialog") is not None
-              and win.findChild(QObject, "settingsInputBlocker") is not None)
+              and win.findChild(QObject, "settingsInputBlocker") is not None
+              and win.findChild(QObject, "fullBackupCard") is not None
+              and win.findChild(QObject, "fullBackupButton") is not None
+              and win.findChild(QObject, "fullRestoreButton") is not None
+              and win.findChild(QObject, "fullBackupDialog") is not None
+              and win.findChild(QObject, "fullRestoreDialog") is not None
+              and win.findChild(QObject, "fullRestoreConfirmDialog") is not None)
         check("QML NANO68-shaped caps keep all nav items",
               nav_keys() == ["remap", "lighting", "keys", "advanced", "macro",
                              "calibration", "config"])
