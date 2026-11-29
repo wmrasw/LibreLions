@@ -2453,11 +2453,20 @@ class Backend(QObject):
             self.busyTextChanged.emit()
         self._busy_hide_timer.stop()
 
-    def _release_async_busy(self) -> None:
+    def _release_async_busy(self, immediate: bool = False) -> None:
         if self._busy_depth > 0:
             self._busy_depth -= 1
         if self._busy_depth == 0:
-            self._busy_hide_timer.start(260)
+            if immediate:
+                # Read-only completion (device switch / refresh) must clear the
+                # mask before its finished signal, otherwise the QML page can
+                # open while the 0.5s minimum busy overlay is still covering it.
+                self._busy_hide_timer.stop()
+                if self._busy:
+                    self._busy = False
+                    self.busyChanged.emit()
+            else:
+                self._busy_hide_timer.start(260)
 
     @Slot(str)
     def _on_async_stage(self, text: str) -> None:
@@ -2640,7 +2649,9 @@ class Backend(QObject):
         finally:
             self._async_op = ""
             self._long_op_active = False
-            self._release_async_busy()
+            # Read-only operations have no post-op work for the user; clear the
+            # overlay now so the page opened by deviceSwitchFinished is unobscured.
+            self._release_async_busy(immediate=True)
         if op == "selectDevice":
             self.deviceSwitchFinished.emit(final)
         elif op == "refresh":

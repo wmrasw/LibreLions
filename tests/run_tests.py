@@ -5781,6 +5781,20 @@ else:
                       and _restore_done[0] == "restore"
                       and _restore_done[1].get("ok") is True
                       and _async_backend.busy is False)
+                _switch_events = []
+                _async_backend.deviceSwitchFinished.connect(
+                    lambda result: _switch_events.append(
+                        (dict(result or {}), _async_backend.busy)))
+                _switch_pending = _async_backend.selectDeviceAsync(_e2e_path)
+                _switch_deadline = time.monotonic() + 10.0
+                while not _switch_events and time.monotonic() < _switch_deadline:
+                    QCoreApplication.processEvents()
+                    time.sleep(0.01)
+                check("async device switch clears busy before completion signal",
+                      _switch_pending.get("pending") is True
+                      and bool(_switch_events)
+                      and _switch_events[0][0].get("ok") is True
+                      and _switch_events[0][1] is False)
             finally:
                 _close_backend(_async_backend)
                 _shutil.rmtree(_async_json, ignore_errors=True)
@@ -6003,7 +6017,7 @@ for _doc_name in _doc_files:
     _doc_text = _doc_path.read_text(encoding="utf-8")
     if "v1.116.0" not in _doc_text:
         _doc_errors.append("version " + _doc_name)
-    if _doc_name != "REPORT.md" and "448" not in _doc_text:
+    if _doc_name != "REPORT.md" and "449" not in _doc_text:
         _doc_errors.append("test-count " + _doc_name)
     for _stale in ("REVIEW.md", "工作树可能", "尚未提交", "HANDOFF §5"):
         if _stale in _doc_text:
