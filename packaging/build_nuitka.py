@@ -66,6 +66,7 @@ def main() -> int:
         "--include-data-file=THIRD_PARTY_NOTICES.md=THIRD_PARTY_NOTICES.md",
         "--include-data-file=docs/LICENSE-CC-BY-4.0.txt=docs/LICENSE-CC-BY-4.0.txt",
         "--windows-console-mode=disable",
+        "--windows-icon-from-ico=assets/app.ico",
         f"--company-name=LibreLions",
         f"--product-name=LibreLions",
         f"--file-version={version}",

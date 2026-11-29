@@ -13,7 +13,7 @@ import tempfile
 os.environ.setdefault("QT_QUICK_CONTROLS_STYLE", "Basic")
 
 from PySide6.QtCore import QCoreApplication, QEvent, QLockFile, QProcess, QTimer  # noqa: E402
-from PySide6.QtGui import QColor, QFont, QGuiApplication  # noqa: E402
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QIcon  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
 from loguru import logger  # noqa: E402
 from pyhuskarui.husapp import HusApp  # noqa: E402
@@ -116,6 +116,9 @@ def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -
     app.setApplicationDisplayName("LibreLions")
     app.setOrganizationName("LibreLions")
     app.setApplicationVersion("1.116.4")
+    icon_path = os.path.join(os.path.dirname(HERE), "assets", "app.ico")
+    if os.path.exists(icon_path):
+        app.setWindowIcon(QIcon(icon_path))
     # A confirmed "clear local data" in the previous process is executed here,
     # before logging opens any file under %LOCALAPPDATA%/LibreLions.
     reset_done = consume_reset_request()
