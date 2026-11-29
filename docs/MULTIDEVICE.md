@@ -74,7 +74,8 @@ HAL 当前统一的是 **discovery / identity / session** 边界：适配器负�
 - advanced bind 异步写切片：`bindMTAsync`/`bindDKSAsync`/`bindTGLAsync`/`bindPairAsync`/`bindMacroAsync` + `advancedBindRequested` 复用同一 worker，`_advanced_bind_work` 校验/写入/回读 snapshot，主线程 `_finish_long_op` apply snapshot + `updated` + `operationFinished`；AdvancedPage 分支优先 async（旧后端 fallback，冲突/危险确认不变，applyingBinding 防重入）；同步 bind* 保留。
 - perkey RGB 异步写切片：`setPerkeyManyAsync` + `perkeyManyRequested` 复用同一 worker，`_perkey_many_work` 校验/write_perkey_many/回读/snapshot，主线程 `_finish_long_op`；PerKeyPage `applyKey` 优先 async，成功后 operationFinished 再 syncModeAfterWrite。
 - fill/clear 批量异步：`fillPerkeyAsync` + `fillPerkeyRequested` 复用同一 worker，`_fill_perkey_work` 做全部键写入/回读/快照，`_finish_long_op` op=fillPerkey；PerKeyPage `fillAll`/`clearAll`（确认后）优先 async，成功后 operationFinished 再 syncModeAfterWrite；同步 `fillPerkey()` 保留。
-- travel/perf 批量异步：`travelBatchRequested` + `_travel_batch_work`，7 个 apply*Async（applyKeyManyAsync/applyActuationAllAsync/applyRtAllAsync/applyDeadzoneAllAsync/applyShaftAsync/applyShaftManyAsync/setBottomOptimizeAsync）；KeysPage 批量写入/全部应用/轴体/断触优化优先 async（旧后端 fallback，applyingTravel/operationFinished 复位）；同步 7 槽保留；**仍同步：initial refresh、backup/restore**。
+- travel/perf 批量异步：`travelBatchRequested` + `_travel_batch_work`，7 个 apply*Async（applyKeyManyAsync/applyActuationAllAsync/applyRtAllAsync/applyDeadzoneAllAsync/applyShaftAsync/applyShaftManyAsync/setBottomOptimizeAsync）；KeysPage 批量写入/全部应用/轴体/断触优化优先 async（旧后端 fallback，applyingTravel/operationFinished 复位）；同步 7 槽保留。
+- 完整备份/还原：`backupAsync`/`restoreAsync` + `_backup_work`/`_restore_work`，ConfigPage「完整备份与还原」卡片（SaveFile/OpenFile + 危险确认，全局 BusyOverlay）；同步 backup/restore 保留；**仍同步：initial refresh、校准 begin/save/monitor、少量辅助模式切换**。
 - backend 直接 n68 引用已由 **31 行→14 行（实际调用 27→8）**：身份/卡片元数据走 Nano68Adapter（default_name/family_metadata/family_pids/device_uid/legacy_device_uid），本地 dump/pre-restore 走 features/nano68/local_store.py（load_dump/config_fingerprint/save_pre_restore/migrate/prune/is_family_dump）。**仍保留 seam（不是 0）**：无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退。`backend.current()` 仅 backend 测试/CLI，**不是 QML 契约**。
 
 ## 7. 多设备首页与选择
@@ -104,7 +105,7 @@ HAL 当前统一的是 **discovery / identity / session** 边界：适配器负�
 - 无第二把真机 / 无 Pro/Plus 真机：双设备并发、热插拔时序、Pro/Plus 协议差异都只经过离线测试或 bundle 证据。
 - GUI 单 active，不自动选设备、不 failover；多键盘并发写入需应用层后续调度。
 - capabilities 是 **model-aware 静态声明**（base=`verified-base`、Pro/Plus=`bundle-evidence-experimental`，按 HID path PID 解析；`capabilitiesSource` additive），**不是设备上报**；QML 门控只对非 NANO68 fake 子集可见。
-- 普通短读写仍在 GUI 主线程（单次约 0.3-1s）；backup/restore GUI 暂无入口且仍同步。
+- 大部分配置写与完整 backup/restore 已异步化；仍同步：initial refresh、校准 begin/save/monitor、少量辅助模式切换；GUI backup/restore 已可用（ConfigPage 卡片）。
 - 仅 Windows；仅 zh_CN/en_US，切换语言自动重启到主页；无固件升级；无设备侧配置档；官方网页驱动不参与设备锁；日志只本地、不上传。
 - 重复 serial 的冲突身份会随设备出现/消失变化，历史共用数据无法拆分；无 serial 设备换口 UID 会变。
 - 产品化暂缓：无打包/CI/签名/自动更新（用户明确暂缓）。
@@ -112,7 +113,7 @@ HAL 当前统一的是 **discovery / identity / session** 边界：适配器负�
 
 ## 11. 测试与验证
 
-- `python tests/run_tests.py`：**444** 项离线 check（本轮 async bridge contract 扩展 setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async/setPerkeyManyAsync/fillPerkeyAsync/travel 7 个 *Async，测试数不变；自定义 checks，非 pytest），含 HAL、fake 多设备、选择/回滚/回主页、重复 serial 身份、per-device 锁、UID/迁移、CanonicalState/QML canonical-only、静态守卫 `QML bridge has no flat dev consumer`、CanonicalState lazy macros、model-aware 能力来源、Remap/Advanced 重进 reset、async bridge contract、7 文档版本/链接守卫、path 重枚举、同路径换机、断连卡 dismiss 等；全部 PASS。
+- `python tests/run_tests.py`：**444** 项离线 check（本轮 async bridge contract 扩展 setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async/setPerkeyManyAsync/fillPerkeyAsync/travel 7 个 *Async/backupAsync/restoreAsync，测试数不变；自定义 checks，非 pytest），含 HAL、fake 多设备、选择/回滚/回主页、重复 serial 身份、per-device 锁、UID/迁移、CanonicalState/QML canonical-only、静态守卫 `QML bridge has no flat dev consumer`、CanonicalState lazy macros、model-aware 能力来源、Remap/Advanced 重进 reset、async bridge contract、7 文档版本/链接守卫、path 重枚举、同路径换机、断连卡 dismiss 等；全部 PASS。
 - `python tests/i18n_check.py`：17 项 PASS。
 - `python tests/visual_check.py`：44 图 / 14 组亮暗对 PASS；这是结构 smoke（尺寸/非空白/差异），不是像素 golden。
 - 单真机 `python -m app --selftest`：0 QML warning；`--shots` / `--shots-dark`：14 页 0 warning。

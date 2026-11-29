@@ -469,7 +469,7 @@ keymap 条目（3 字节）与数据块：
 
 ### 16.1 实现状态入口
 
-本报告不再维护命令/页面逐项状态表（旧表已过时）。当前 CLI 子命令、GUI 页面、CanonicalState/QML 架构与测试事实以 **README.md / PROJECT.md** 为准：GUI 为 PySide6 + QML（24 个 QML 文件；10 个配置页面 + Main + DeviceLanding canonical-only；CanonicalState 含 lazy macros 段，能力来源为 model-aware 静态 profile/source、非设备上报；async read 切片：selectDeviceAsync/refreshAsync 复用单 QThread 做只读状态读取；lighting 异步写切片：applyLightAsync/applyLightRequested 复用同一 worker 做校验/apply/回读；remap 异步写切片：setKeyAsync/resetKeyAsync/remapRequested 复用同一 worker 做校验/写键/回读；macro 异步写切片：writeMacroAsync/macroWriteRequested 复用同一 worker 做读宏区/合并/写/回读；advanced bind 异步写切片：bind*Async/advancedBindRequested 复用同一 worker 做高级键五类绑定/回读；perkey RGB 异步写切片：setPerkeyManyAsync/perkeyManyRequested 复用同一 worker 做逐键 RGB 写/回读；fill/clear 批量异步：fillPerkeyAsync/fillPerkeyRequested 复用同一 worker 做全盘写入/回读；travel/perf 批量异步：travelBatchRequested 复用同一 worker 做行程/性能批量写/回读）；离线测试 444 项（本轮 async bridge contract 扩展 setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async/setPerkeyManyAsync/fillPerkeyAsync/travel 7 个 *Async，测试数不变）、i18n 17 项、visual 44 图 / 14 组亮暗对均通过（自定义 check，非 pytest）。
+本报告不再维护命令/页面逐项状态表（旧表已过时）。当前 CLI 子命令、GUI 页面、CanonicalState/QML 架构与测试事实以 **README.md / PROJECT.md** 为准：GUI 为 PySide6 + QML（24 个 QML 文件；10 个配置页面 + Main + DeviceLanding canonical-only；CanonicalState 含 lazy macros 段，能力来源为 model-aware 静态 profile/source、非设备上报；async read 切片：selectDeviceAsync/refreshAsync 复用单 QThread 做只读状态读取；lighting 异步写切片：applyLightAsync/applyLightRequested 复用同一 worker 做校验/apply/回读；remap 异步写切片：setKeyAsync/resetKeyAsync/remapRequested 复用同一 worker 做校验/写键/回读；macro 异步写切片：writeMacroAsync/macroWriteRequested 复用同一 worker 做读宏区/合并/写/回读；advanced bind 异步写切片：bind*Async/advancedBindRequested 复用同一 worker 做高级键五类绑定/回读；perkey RGB 异步写切片：setPerkeyManyAsync/perkeyManyRequested 复用同一 worker 做逐键 RGB 写/回读；fill/clear 批量异步：fillPerkeyAsync/fillPerkeyRequested 复用同一 worker 做全盘写入/回读；travel/perf 批量异步：travelBatchRequested 复用同一 worker 做行程/性能批量写/回读；完整备份/还原：backupAsync/restoreAsync 复用 worker 做备份/还原（ConfigPage 卡片））；离线测试 444 项（本轮 async bridge contract 扩展 setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async/setPerkeyManyAsync/fillPerkeyAsync/travel 7 个 *Async/backupAsync/restoreAsync，测试数不变）、i18n 17 项、visual 44 图 / 14 组亮暗对均通过（自定义 check，非 pytest）。
 
 ### 16.2 安全设计（当前仍有效）
 
@@ -477,7 +477,7 @@ keymap 条目（3 字节）与数据块：
 - 所有写命令写入后自动读回校验并打印 RESULT；高级键绑定失败自动回滚。
 - restore 只写 travel 块，要求备份中的 travel 块正好 0x400 字节。
 - restore-all：交互输入 yes（--yes 跳过）；写入前自动把当前状态保存为 pre-restore-<时间戳>.json；写入后重连并逐块回读；func 最后写（改轮询率会触发 USB 重枚举）。
-- dump 是只读操作；backup/restore 在 GUI 暂无入口，仍为同步 CLI/测试路径。
+- dump 是只读操作；backup/restore 在 GUI 已可用（ConfigPage「完整备份与还原」卡片，backupAsync/restoreAsync 后台；restore 保留 pre-restore/重连/校验/回滚），同步 CLI/测试路径仍保留。
 - 恢复出厂：CLI/GUI 均有显式入口（默认 dry-run / 两步确认），执行前自动完整备份；会清空全部配置并可能清除校准数据，不可撤销。
 - 固件刷写（bootloader PID 0x202B）不提供，也不进入 bootloader。
 - HID 读是独占的：同一时间只允许一个持有该键盘的进程；官方网页驱动/其它 HID 工具不经过 LibreLions 的按设备锁，无法自动检测。
