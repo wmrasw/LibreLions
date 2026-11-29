@@ -59,12 +59,15 @@ HusWindow {
 
             Item { width: 14; height: 1 }
 
-            HusAvatar {
-                size: 22
+            Image {
+                width: 28
+                height: 28
                 anchors.verticalCenter: parent.verticalCenter
-                imageSource: Qt.resolvedUrl("../../assets/app-icon.png")
-                imageMipmap: true
-                colorBg: "transparent"
+                source: Qt.resolvedUrl("../../assets/app-icon.png")
+                sourceSize: Qt.size(56, 56)
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                mipmap: true
             }
 
             HusText {
