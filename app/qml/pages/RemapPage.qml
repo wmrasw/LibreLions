@@ -167,6 +167,11 @@ Item {
     function doApplyRemap() {
         if (selectedIdx < 0 || pendingToken === "") return;
         var allow = backend.isFactoryResetToken(pendingToken);
+        // 新后端：后台写，忙碌遮罩保持动画；旧后端回退同步。
+        if (typeof backend.setKeyAsync === "function") {
+            backend.setKeyAsync(currentLayer, selectedIdx, pendingToken, allow);
+            return;
+        }
         backend.setKey(currentLayer, selectedIdx, pendingToken, allow);
     }
 
@@ -399,7 +404,12 @@ Item {
             var layer = root.currentLayer;
             var idx = root.selectedIdx;
             resetKeyConfirm.closeForWork();
-            Qt.callLater(function() { backend.resetKey(layer, idx); });
+            Qt.callLater(function() {
+                if (typeof backend.resetKeyAsync === "function")
+                    backend.resetKeyAsync(layer, idx);
+                else
+                    backend.resetKey(layer, idx);
+            });
         }
         onCancel: close()
     }

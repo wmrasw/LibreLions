@@ -717,6 +717,11 @@ class _HidOpWorker(QObject):
         self._run("applyLight", lambda: self._backend._apply_light_work(
             list(args or []), self._report))
 
+    @Slot("QVariantList")
+    def runRemap(self, args) -> None:
+        self._run("remap", lambda: self._backend._remap_work(
+            list(args or []), self._report))
+
     @Slot(str)
     def runReadState(self, path) -> None:
         """Run one background device-state read for the async read slice.
@@ -764,6 +769,7 @@ class Backend(QObject):
     applyPerfRequested = Signal(int, int)     # 请求队列（main -> worker）
     factoryResetRequested = Signal()          # 请求队列（main -> worker）
     applyLightRequested = Signal("QVariantList")  # 请求队列（main -> worker）
+    remapRequested = Signal("QVariantList")       # 请求队列（main -> worker）
     readStateRequested = Signal(str)          # 状态读请求（main -> worker, path）
 
     def __init__(self) -> None:
@@ -2281,6 +2287,8 @@ class Backend(QObject):
                 worker.runFactoryReset, Qt.ConnectionType.QueuedConnection)
             self.applyLightRequested.connect(
                 worker.runApplyLight, Qt.ConnectionType.QueuedConnection)
+            self.remapRequested.connect(
+                worker.runRemap, Qt.ConnectionType.QueuedConnection)
             self.readStateRequested.connect(
                 worker.runReadState, Qt.ConnectionType.QueuedConnection)
             worker.stageChanged.connect(
@@ -2321,6 +2329,8 @@ class Backend(QObject):
                 self.factoryResetRequested.emit()
             elif op == "applyLight":
                 self.applyLightRequested.emit(list(args))
+            elif op == "remap":
+                self.remapRequested.emit(list(args))
             else:
                 raise ValueError(T("未知后台操作：%s") % op)
         except Exception as exc:  # noqa: BLE001
@@ -2506,6 +2516,11 @@ class Backend(QObject):
                 text = T("性能设置已应用（轮询率 %s）") % nano68_catalogs.rate_name(result.get("rate"))
             elif op == "applyLight":
                 text = T("灯效已应用")
+            elif op == "remap":
+                if result.get("action") == "setKey":
+                    text = T("已改键：%s") % str(result.get("decoded") or "?")
+                else:
+                    text = T("已恢复出厂键值")
             else:
                 text = T("已恢复出厂设置（配置备份：%s）") % result.get("saved")
             self._say(text)
@@ -2513,6 +2528,8 @@ class Backend(QObject):
             return result
         prefix = (T("性能设置失败") if op == "applyPerf"
                   else T("灯效写入失败") if op == "applyLight"
+                  else T("改键失败") if op == "remap" and result.get("action") == "setKey"
+                  else T("恢复失败") if op == "remap"
                   else T("恢复出厂设置失败"))
         text = "%s：%s" % (prefix, result.get("message") or T("未知错误"))
         logger.warning("{}", text)
@@ -3587,30 +3604,80 @@ class Backend(QObject):
             return guard
         return self._start_async_op("applyPerf", (int(rate), int(debounce)))
 
-    @Slot(int, int, str, bool, result="QVariantMap")
-    def setKey(self, layer, index, token, allow_factory_fn=False) -> dict:
-        guard = self._feature_guard("remap")
-        if guard:
-            return guard
-        try:
-            entry = _entry_token(token, allow_factory_fn)
-            provider = self._feature_provider("remap")
+    def _remap_work(self, args, stage=None) -> dict:
+        """Blocking single-key remap/reset + read-back, worker-safe.
+
+        args = [action, ...] where action is "setKey" (layer,index,token,
+        allow_factory_fn) or "resetKey" (layer,index).  Returns the read-back
+        state snapshot for the owner thread; no QObject mutation.
+        """
+        if not args:
+            raise ValueError("remap action required")
+        action = str(args[0])
+        provider = self._feature_provider("remap")
+        decoded = ""
+        if action == "setKey":
+            if len(args) != 5:
+                raise ValueError("setKey expects 5 arguments")
+            layer, index = int(args[1]), int(args[2])
+            entry = _entry_token(str(args[3]), bool(args[4]))
+            if stage is not None:
+                stage(T("正在写入键位…"))
             with self._device_session() as kb:
                 kb.start()
-                result = provider.write_key(kb, int(layer), int(index), entry)
+                result = provider.write_key(kb, layer, index, entry)
                 kb.stop()
             if not result.ok:
                 raise RuntimeError(result.message)
             data = result.data or {}
             if bytes(data.get("back") or b"") != entry:
                 raise RuntimeError(T("回读校验不一致"))
-            self._info = self._read_state()
-            self.updated.emit()
-            self._say(T("已改键：%s") % nano68_catalogs.decode_action(entry))
-            return {"ok": True}
+            decoded = nano68_catalogs.decode_action(entry)
+        elif action == "resetKey":
+            if len(args) != 3:
+                raise ValueError("resetKey expects 3 arguments")
+            layer, index = int(args[1]), int(args[2])
+            if stage is not None:
+                stage(T("正在恢复默认键值…"))
+            with self._device_session() as kb:
+                kb.start()
+                result = provider.reset_key(kb, layer, index)
+                kb.stop()
+            if not result.ok:
+                raise RuntimeError(result.message)
+            data = result.data or {}
+            if bytes(data.get("back") or b"") != bytes(data.get("entry") or b""):
+                raise RuntimeError(T("回读校验不一致"))
+        else:
+            raise ValueError("unknown remap action: %s" % action)
+        if stage is not None:
+            stage(T("正在读取设备状态…"))
+        return {"ok": True, "state": self._read_state_data(),
+                "action": action, "decoded": decoded}
+
+    @Slot(int, int, str, bool, result="QVariantMap")
+    def setKey(self, layer, index, token, allow_factory_fn=False) -> dict:
+        """Synchronous single-key remap (internal/CLI compatibility; QML async)."""
+        guard = self._feature_guard("remap")
+        if guard:
+            return guard
+        try:
+            result = self._remap_work(
+                ["setKey", layer, index, token, allow_factory_fn],
+                self._set_busy_stage)
+            return self._finish_long_op("remap", result)
         except Exception as exc:  # noqa: BLE001
             self._say(T("改键失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, str, bool, result="QVariantMap")
+    def setKeyAsync(self, layer, index, token, allow_factory_fn=False) -> dict:
+        """Start one remap in the background; returns pending at once."""
+        guard = self._feature_guard("remap")
+        if guard:
+            return guard
+        return self._start_async_op("remap", (
+            "setKey", layer, index, token, bool(allow_factory_fn)))
     @Slot(int, "QVariantList", str, bool, result="QVariantMap")
     def setKeyMany(self, layer, indices, token, allow_factory_fn=False) -> dict:
         guard = self._feature_guard("remap.multi")
@@ -3669,27 +3736,25 @@ class Backend(QObject):
             return {"ok": False, "message": str(exc)}
     @Slot(int, int, result="QVariantMap")
     def resetKey(self, layer, index) -> dict:
+        """Synchronous key reset (internal/CLI compatibility; QML async)."""
         guard = self._feature_guard("remap")
         if guard:
             return guard
         try:
-            provider = self._feature_provider("remap")
-            with self._device_session() as kb:
-                kb.start()
-                result = provider.reset_key(kb, int(layer), int(index))
-                kb.stop()
-            if not result.ok:
-                raise RuntimeError(result.message)
-            data = result.data or {}
-            if bytes(data.get("back") or b"") != bytes(data.get("entry") or b""):
-                raise RuntimeError(T("回读校验不一致"))
-            self._info = self._read_state()
-            self.updated.emit()
-            self._say(T("已恢复出厂键值"))
-            return {"ok": True}
+            result = self._remap_work(["resetKey", layer, index],
+                                      self._set_busy_stage)
+            return self._finish_long_op("remap", result)
         except Exception as exc:  # noqa: BLE001
             self._say(T("恢复失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, result="QVariantMap")
+    def resetKeyAsync(self, layer, index) -> dict:
+        """Start one key reset in the background; returns pending at once."""
+        guard = self._feature_guard("remap")
+        if guard:
+            return guard
+        return self._start_async_op("remap", ("resetKey", layer, index))
     @Slot(result=str)
     def officialImageUrl(self) -> str:
         path = os.path.join(ROOT, "assets", "nano68-official.webp")
