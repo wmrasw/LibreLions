@@ -6036,7 +6036,7 @@ for _doc_name in _doc_files:
         _doc_errors.append("missing " + _doc_name)
         continue
     _doc_text = _doc_path.read_text(encoding="utf-8")
-    if "v1.116.1" not in _doc_text:
+    if "v1.116.2" not in _doc_text:
         _doc_errors.append("version " + _doc_name)
     if _doc_name != "REPORT.md" and "450" not in _doc_text:
         _doc_errors.append("test-count " + _doc_name)

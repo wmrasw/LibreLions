@@ -1,4 +1,4 @@
-# 多键盘与硬件抽象层（实验性，v1.116.1；删除重复的 ConfigPage 完整备份/还原卡片，本地配置覆盖完整 dump）
+# 多键盘与硬件抽象层（实验性，v1.116.2；Nuitka 打包语言重启/单实例原生提示已修，Inno/CI/签名/自动更新暂缓）
 
 > 状态：**实验性**。单台真机 + fake/patched 多设备离线测试已验证；没有第二把实体键盘，真机双设备并发/热插拔时序尚未验证；Pro/Plus 无真机验证。相关入口：README「多设备与硬件抽象层（HAL）」、PROJECT「架构与数据流」。
 >
@@ -75,7 +75,7 @@ HAL 当前统一的是 **discovery / identity / session** 边界：适配器负�
 - perkey RGB 异步写切片：`setPerkeyManyAsync` + `perkeyManyRequested` 复用同一 worker，`_perkey_many_work` 校验/write_perkey_many/回读/snapshot，主线程 `_finish_long_op`；PerKeyPage `applyKey` 优先 async，成功后 operationFinished 再 syncModeAfterWrite。
 - fill/clear 批量异步：`fillPerkeyAsync` + `fillPerkeyRequested` 复用同一 worker，`_fill_perkey_work` 做全部键写入/回读/快照，`_finish_long_op` op=fillPerkey；PerKeyPage `fillAll`/`clearAll`（确认后）优先 async，成功后 operationFinished 再 syncModeAfterWrite；同步 `fillPerkey()` 保留。
 - travel/perf 批量异步：`travelBatchRequested` + `_travel_batch_work`，7 个 apply*Async（applyKeyManyAsync/applyActuationAllAsync/applyRtAllAsync/applyDeadzoneAllAsync/applyShaftAsync/applyShaftManyAsync/setBottomOptimizeAsync）；KeysPage 批量写入/全部应用/轴体/断触优化优先 async（旧后端 fallback，applyingTravel/operationFinished 复位）；同步 7 槽保留。
-- 完整备份/还原入口调整：v1.116.0 的 ConfigPage「完整备份/还原」卡片在 v1.116.1 已删除（与本地配置重复）；本地配置新建/保存当前/导入/导出/应用覆盖完整 dump（应用即 restore(path)）；后端 `backupAsync`/`restoreAsync` 保留给测试/未来但无 QML 入口；同步 backup/restore 保留；**仍同步：initial refresh、校准 begin/save/monitor、少量辅助模式切换**。
+- 完整备份/还原入口调整：v1.116.0 的 ConfigPage「完整备份/还原」卡片在 v1.116.2 已删除（与本地配置重复）；本地配置新建/保存当前/导入/导出/应用覆盖完整 dump（应用即 restore(path)）；后端 `backupAsync`/`restoreAsync` 保留给测试/未来但无 QML 入口；同步 backup/restore 保留；**仍同步：initial refresh、校准 begin/save/monitor、少量辅助模式切换**。
 - backend 直接 n68 引用已由 **31 行→14 行（实际调用 27→8）**：身份/卡片元数据走 Nano68Adapter（default_name/family_metadata/family_pids/device_uid/legacy_device_uid），本地 dump/pre-restore 走 features/nano68/local_store.py（load_dump/config_fingerprint/save_pre_restore/migrate/prune/is_family_dump）。**仍保留 seam（不是 0）**：无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退。`backend.current()` 仅 backend 测试/CLI，**不是 QML 契约**。
 
 ## 7. 多设备首页与选择
@@ -108,7 +108,7 @@ HAL 当前统一的是 **discovery / identity / session** 边界：适配器负�
 - 大部分配置写已异步化；仍同步：initial refresh、校准 begin/save/monitor、少量辅助模式切换；完整 dump 的导入/导出/应用由本地配置覆盖（后端 backupAsync/restoreAsync 无 QML 入口）。
 - 仅 Windows；仅 zh_CN/en_US，切换语言自动重启到主页；无固件升级；无设备侧配置档；官方网页驱动不参与设备锁；日志只本地、不上传。
 - 重复 serial 的冲突身份会随设备出现/消失变化，历史共用数据无法拆分；无 serial 设备换口 UID 会变。
-- 产品化暂缓：无打包/CI/签名/自动更新（用户明确暂缓）。
+- 产品化：已用 Nuitka 4.4/Python 3.14/PySide6 6.12 构建 standalone + portable zip（本机验证）；Inno/CI/签名/自动更新仍暂缓。
 - 当前唯一真机为 2026-11-27 授权恢复出厂后的出厂默认配置；2026-11-29 经用户同意完成一次完整校准（本机 base NANO68，采样 14 键全部 calibrated；校准数据不可读/备份，Pro/Plus/双设备未验证）；完整备份/基线见 HANDOFF §3，未经用户同意不要 restore 旧备份。
 
 ## 11. 测试与验证

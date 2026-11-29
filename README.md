@@ -4,7 +4,7 @@
 
 - **非官方声明**：本项目为第三方开源工具，与美加狮（Madlions）无任何关联，未获厂商授权、赞助或背书；产品名称、型号与商标仅用于说明兼容性。
 - **协议来源**：由官方网页驱动（WebHID）的 bundle 逆向，并用实体键盘逐项验证；完整逆向记录、帧样本与历史勘误见 [REPORT.md](REPORT.md)。
-- **当前版本**：v1.116.1（2026-11-29）。
+- **当前版本**：v1.116.2（2026-11-29）。
 - **实测设备**：本项目只验证过一台 NANO68 基础型号——固件 1.10，构建串 `Apr  7 2025,18:22:58`。
 - **文档导航**：[PROJECT.md](PROJECT.md)（工程与架构）· [HANDOFF.md](HANDOFF.md)（交接与当前设备状态）· [AUDIT.md](AUDIT.md)（审计）· [ROADMAP.md](ROADMAP.md)（路线）· [REPORT.md](REPORT.md)（逆向记录）· [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)（多设备/HAL，实验性）。
 
@@ -26,7 +26,7 @@
 - **GUI**：PySide6 6.11+（Qt for Python）+ PyHuskarUI/QML。首次运行双击 `install.bat` 安装依赖（或执行 `pip install -r requirements.txt`）；启动双击 `start.bat`，或执行 `python run_app.py`。
 - **连接**：键盘用原装 USB 线直连，尽量不经 Hub；同一时间只允许一个驱动进程操作键盘（见 §2）。
 - **日志**：loguru 写到 `%LOCALAPPDATA%\LibreLions\logs\librelions.log`（1MB 轮转、保留 3 份；只保存在本机，不上传）。
-- **界面语言**：简体中文（默认）/ English。设置页切换语言会保存 `uiLanguage` 并**立即自动重启到主页**（不保留当前页；自动拉起失败时保留当前进程并提示手动重启）。CLI 仍为中文；backend 日志、非主 UI 兜底文案与动态数量文案仍为中文/简化形式。
+- **界面语言**：简体中文（默认）/ English。设置页切换语言会保存 `uiLanguage` 并**立即自动重启到主页**（不保留当前页；自动拉起失败时保留当前进程并提示手动重启）。Nuitka 打包版通过 `_is_frozen_runtime()`（识别 sys.frozen 或 globals().__compiled__）直接重启 LibreLions.exe，修复打包版切换语言提示「自动重启失败」。CLI 仍为中文；backend 日志、非主 UI 兜底文案与动态数量文案仍为中文/简化形式。
 - **自测与截图**（当前全部通过；均为自定义 check，不是 pytest）：
   - `python tests/run_tests.py`：**450** 项离线检查（无需设备；覆盖多设备/HAL/锁/UID/选择、功能抽象、CanonicalState/QML canonical-only、静态守卫、CanonicalState lazy macros、model-aware 能力来源、QML Remap/Advanced 重进 reset、async bridge contract（select/refresh/applyLightAsync/setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async/setPerkeyManyAsync/fillPerkeyAsync/travel 7 个 *Async/backupAsync/restoreAsync）、async device switch clears busy before completion signal、async failure busy 回归（5 个写接口非法参数→worker 失败/busy 释放）、7 文档版本/链接守卫；QML 行为覆盖仍有限）。
   - `python tests/i18n_check.py`：**17** 项 i18n 检查（语言隔离、翻译完整性、qsTr 覆盖、同语言 no-op、切换保留配色）。
@@ -51,7 +51,7 @@
 5. **restore-all 全量还原**：默认要求交互输入 `yes`，加 `--yes` / `-y` 可跳过；写入前自动把设备当前状态保存到 `%LOCALAPPDATA%\LibreLions\pre-restore\`（只保留最近 10 份）；写入后重新连接设备并逐块回读校验；func 块**最后写**（修改轮询率会触发 USB 重枚举，写到一半断开属正常，CLI 会自动重试重连）。
 6. **恢复出厂设置**：CLI `python n68.py factory-reset`（默认 dry-run，加 `--apply` 才发送 0xEE）与 GUI 配置页「恢复出厂设置」（两步确认、固定红色强调）都会在发送前自动保存完整配置备份。恢复出厂会清空键位、灯效、宏、性能、高级键等全部配置，并**可能清除校准数据**（固件不可读/不可备份），操作不可撤销。
 7. **不提供固件刷写**：不进入 bootloader（PID 0x202B），也不提供固件升级。FN 功能码 0x08「长按恢复出厂」只是一个可绑定的功能键（CLI 需 `--force`、GUI 需危险绑定确认），与整机恢复出厂命令不是一回事。
-8. **单进程与设备锁**：同一时间只允许一个驱动进程操作键盘。GUI 有单实例锁（重复启动直接拒绝）；CLI/GUI 之间还有**按物理设备**区分的 Windows 命名互斥锁（serial 优先，无 serial 用 path hash）：不同键盘可并行，同一把键盘串行。CLI 默认等待 4s 后报「设备正被另一个 LibreLions 进程占用」，GUI 为尽快失败把等待设为 1.0s。官方网页驱动与其它 HID 工具不经过该锁、无法自动检测，仍可能抢占设备，请手动关闭。
+8. **单进程与设备锁**：同一时间只允许一个驱动进程操作键盘。GUI 有单实例锁（重复启动直接拒绝；Windows 下第二实例用原生 MessageBoxW 提示「LibreLions 已经在运行 / 请先关闭现有窗口」，打包版无控制台也可见，源码运行同样生效。）；CLI/GUI 之间还有**按物理设备**区分的 Windows 命名互斥锁（serial 优先，无 serial 用 path hash）：不同键盘可并行，同一把键盘串行。CLI 默认等待 4s 后报「设备正被另一个 LibreLions 进程占用」，GUI 为尽快失败把等待设为 1.0s。官方网页驱动与其它 HID 工具不经过该锁、无法自动检测，仍可能抢占设备，请手动关闭。
 9. **校准数据不可读/不可备份**：改轴体后请重新校准（见 §6.10）。
 
 ### 当前设备状态（2026-11-27 起，重要）
@@ -439,7 +439,7 @@ python n68.py bind-macro 9 1 --apply
 - 无设备侧多配置档；不提供固件升级与固件刷写。
 - 校准数据固件不可读/不可备份；恢复出厂可能再次清除校准；2026-11-29 已完成一次完整校准（本机 base NANO68，采样 14 键全部 calibrated），校准数据仍不可读取/备份。
 - 无第二把真机、无 Pro/Plus 真机；Pro/Plus 写入风险自负（先备份）；Ultra/LL 未白名单。
-- 未打包发布；无 CI、代码签名与自动更新（用户明确暂缓）；日志只保存在本机、不上传（无遥测）。
+- 已用 Nuitka 构建 standalone + portable zip（本机验证）；正式发布流程（Inno 安装包/CI/代码签名/自动更新）仍暂缓；日志只保存在本机、不上传（无遥测）。
 - 视觉检查是结构 smoke（尺寸/非空白/亮暗差异），不是像素级 golden；QML 行为覆盖有限。
 - 键盘测试页只捕获窗口前台的本机按键；部分按键可能由硬件处理或改键后无法捕获。
 - 后台线程与设备锁的自动化覆盖主要基于 fake harness，尚未做真实设备端到端并发/断电测试。
@@ -447,22 +447,22 @@ python n68.py bind-macro 9 1 --apply
 
 ## 12. 发布与合规说明
 
-- **当前未打包发布**：用户明确暂缓打包；无 CI、无代码签名、无自动更新。日志只写本机、不上传（无遥测/网络上报）。
+- **当前状态**：已用 Nuitka 4.4 + Python 3.14 + PySide6 6.12 构建 standalone + portable zip（本机验证）；Inno 安装包/CI/代码签名/自动更新仍未做，正式发布流程仍暂缓。日志只写本机、不上传（无遥测/网络上报）。
 - 本地材料（`archive/`、`backups/`、`captures/`、`*.bin`、`pre-cal-*.json`、`.cal-session.json`、可选官方产品图等）已被 `.gitignore` 排除，不入库。
 - 若将来做二进制分发：
-  - 使用 PyInstaller `--onedir` 等保持共享库可替换的目录布局，不要用隐藏 Qt 库的单文件（onefile）打包；
+  - 使用 Nuitka standalone/portable 目录布局并保持共享库可替换；若改用 PyInstaller 用 `--onedir`，不要用隐藏 Qt 库的单文件（onefile）；
   - 分发包携带 `LICENSE`、`licenses/`、`THIRD_PARTY_NOTICES.md`，并保留应用内「关于 / 开源许可声明」可见；
   - 不添加限制用户修改/替换 Qt/PySide6 库或反向调试这些修改的条款；
   - 动态链接 PySide6/Qt（本项目从 LGPL-3.0 / GPL-2.0 / GPL-3.0 中选择 LGPL-3.0），不使用 GPL-only 的 Qt 模块。
 - 许可证速查：代码 Apache-2.0；文档 CC BY 4.0；PySide6/Qt LGPL-3.0；PyHuskarUI Apache-2.0；HuskarUI MIT；loguru MIT；colorama BSD-3-Clause；win32-setctime MIT；Python 标准库 PSF License。完整清单与全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `licenses/`。
 - 本项目为非官方工具，与 Madlions（美加狮）无关联；不随项目分发官方固件、官方网页驱动代码或官方产品图。
 
-## 13. 当前状态（v1.116.1）
+## 13. 当前状态（v1.116.2）
 
-- 版本 **v1.116.1**（2026-11-29）：删除 v1.116.0 中与本地配置重复的 ConfigPage「完整备份/还原」卡片；本地配置的导入/导出/应用覆盖完整 dump（应用即 `restore(path)`）；测试 **450 + i18n 17 + visual 44/14 全 PASS**（含 4 项动态 async、async read busy、async failure busy 回归）。
+- 版本 **v1.116.2**（2026-11-29）：修复 Nuitka 打包版切换语言提示「自动重启失败」（`_is_frozen_runtime()` 识别 sys.frozen / `__compiled__`，打包时直接重启 LibreLions.exe）；第二实例改为 Windows 原生 MessageBoxW 提示（打包无控制台也可见）；测试 **450 + i18n 17 + visual 44/14 全 PASS**。已用 Nuitka 4.4/Python 3.14/PySide6 6.12 构建 standalone + portable zip；Inno/CI/签名/自动更新仍未做。
 - 架构收尾：CanonicalState 已完整投影 + **lazy `macros` 段**（canonical-only，`to_dict` 输出、`to_qml` 不输出：`[{number, steps:[{down,key,keyName,token,delay}]}]`；backend readMacros/readMacrosQuiet 成功后写入 canonical 并 emit updated，失败清空；writeMacro/clearMacro 用已校验回读刷新，bindMacro 不额外读；MacroPage 优先 canonical.macros，读取时仍触发真实设备读，返回列表仅作旧/延迟兜底；state provider 不读宏）；**10 个配置页 + Main + DeviceLanding 全部 canonical-only**，不再消费旧扁平 dev；`backend.current()` 只保留给 backend 测试/CLI，不是 QML 契约。backend 边界部分收尾：直接 n68 引用 **31 行→14 行（实际调用 27→8）**；身份/卡片元数据/本地 dump/pre-restore 已迁 [Nano68Adapter](app/devices/nano68_adapter.py)/[local_store.py](app/devices/features/nano68/local_store.py)；仍保留无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退等 seam。**async read 切片**：backend 新增 `deviceSwitchFinished`/`refreshFinished` 信号与 `selectDeviceAsync(str)`/`refreshAsync()`，复用 `_HidOpWorker` 单 QThread（worker 只调用 QObject-free `_read_state_data(path)`，主线程 `_apply_read_state`/`_set_active_path`/信号）；**async read busy 修复**：只读完成路径先 `_release_async_busy(immediate=True)` 立即清 `_busy`，再 emit `deviceSwitchFinished`/`refreshFinished`；长写仍保留最短 busy 动画（避免首次进入高级键页时短暂显示「正在读取设备配置…」遮罩）；回归 `async device switch clears busy before completion signal`（fake adapter + 等待信号，断言回调时 busy=False）。**高级键首开 orphan 检查已静默**：AdvancedPage 首次打开 `scheduleOrphanCheck` 在 canonical.slots 有占用时（当时本机 MT used=1；清理后当前 0）350ms 后调用只读 `orphanReport()`；该方法现在保存/恢复 `_quiet_io`，整个只读检查期间 `_quiet_io=True`，不触发全局 BusyOverlay，不再显示「正在与设备通讯」遮罩（仍正常读 HID、失败正常返回，可能短暂耗时但无遮罩）；`cleanOrphanSlots` 是写操作，不静默。这是 async read 修复之外的第二来源，不是回退；无新增测试数（仍 450）。DeviceLanding 卡片点击优先 `selectDeviceAsync`（旧后端同步 fallback，完成信号 ok 才进入），Main/Lighting/Performance 刷新按钮优先 `refreshAsync`（旧后端 fallback）；**lighting + remap 异步写切片**：`applyLightAsync`/`applyLightRequested` 与 `setKeyAsync`/`resetKeyAsync`/`remapRequested` 复用同一 worker；`_apply_light_work` 与 `_remap_work` 做校验/apply/回读/snapshot，主线程 `_finish_long_op` 应用并 emit 完成信号（remap 额外 `updated`）；LightingPage「应用灯效」、RemapPage 应用改键/危险确认/恢复默认键值优先异步（旧后端 fallback）；**macro 异步写切片**：`writeMacroAsync` + `macroWriteRequested`，worker `_write_macro_work`（读宏区→合并→写→回读校验→canonical macros），主线程 `_finish_long_op` 更新 canonical macros + `operationFinished`；MacroPage「保存宏」优先异步，成功后以 canonical.macros 更新步骤基线（未保存离开 savePending 仍同步）；**advanced bind 异步写切片**：`bindMTAsync`/`bindDKSAsync`/`bindTGLAsync`/`bindPairAsync`/`bindMacroAsync` + `advancedBindRequested` 复用同一 worker，`_advanced_bind_work` 处理校验/写入/回读 snapshot；主线程 `_finish_long_op` apply snapshot + `updated` + `operationFinished`，消息与原同步一致；同步 bind* 保留并复用同一 work；AdvancedPage `doApplyBinding` 各分支优先 async（旧后端同步 fallback），冲突/危险确认流程不变，`applyingBinding` 防重入、`operationFinished` 复位；同步 `selectDevice()`/`refresh()`/`applyLight()`/`setKey()`/`resetKey()`/`writeMacro()`/bind* 保留；**perkey RGB 异步写切片**：`setPerkeyManyAsync` + `perkeyManyRequested` 复用同一 worker，新增 QObject-free `_perkey_many_work`（校验→provider write_perkey_many→回读→`_read_state_data` snapshot），主线程 `_finish_long_op`；PerKeyPage `applyKey` 优先 async，成功后 `operationFinished` 再 `syncModeAfterWrite`；旧后端 fallback；同步 `setPerkeyMany()` 保留；**fill/clear 批量异步写**：`fillPerkeyAsync` + `fillPerkeyRequested` 复用同一 worker，QObject-free `_fill_perkey_work`（全部键写入/回读/状态快照），`_finish_long_op` op=fillPerkey；PerKeyPage `fillAll`/`clearAll`（确认弹窗后）优先 async，成功后 `operationFinished` 再 `syncModeAfterWrite`；旧后端 fallback；同步 `fillPerkey()` 保留；**travel/perf 批量异步写**：`travelBatchRequested` + QObject-free `_travel_batch_work`；新增 async slots `applyKeyManyAsync`/`applyActuationAllAsync`/`applyRtAllAsync`/`applyDeadzoneAllAsync`/`applyShaftAsync`/`applyShaftManyAsync`/`setBottomOptimizeAsync`（7 个）；同步 7 槽保留并复用同一 work，命令/回读/文案不变；KeysPage 批量写入/全部应用/轴体/断触优化优先 async（旧后端 fallback），`applyingTravel`/`operationFinished` 复位，UI 结构不变；**完整备份/还原入口调整（v1.116.0→v1.116.1）**：v1.116.0 曾在 ConfigPage 加「完整备份与还原」卡片，v1.116.1 因与本地配置重复已删除（fullBackupCard、备份/还原按钮、fullBackupDialog/fullRestoreDialog/fullRestoreConfirmDialog、QML 的 backupAsync/restoreAsync 调用）；本地配置已覆盖新建/保存当前/导入/导出/应用，应用配置底层即 `restore(path)`，导入/导出/应用覆盖完整 dump；后端 `backupAsync(path)`/`restoreAsync(path)` + `backupRequested`/`restoreRequested` 保留给测试/未来，但无 QML 入口；同步 backup/restore 保留；仍同步：initial refresh、校准 begin/save/monitor、少量辅助模式切换。能力来源为 **model-aware 静态 profile/source**（base=`verified-base`，Pro/Plus=`bundle-evidence-experimental`），按 HID path PID 解析，`capabilitiesSource` Property + cards/current additive；仍是静态声明，不是设备上报。
 - 验证：450 项离线检查 / 17 项 i18n / 44 图 14 亮暗对全部 PASS（本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished））；单真机 `--selftest` 与 `--shots` / `--shots-dark`（14 页）均 0 QML warning。
-- 产品化：打包、CI、签名、自动更新暂缓；无设备侧配置档；无固件升级。
+- 产品化：已用 Nuitka 4.4 + Python 3.14 + PySide6 6.12 构建 standalone + portable zip（本机验证）；Inno 安装包/CI/代码签名/自动更新仍未做，正式发布流程仍暂缓。无设备侧配置档；无固件升级。
 - 逆向过程与逐版本细节不在 README 维护；需要时见 [REPORT.md](REPORT.md)、[AUDIT.md](AUDIT.md)、[ROADMAP.md](ROADMAP.md)、[HANDOFF.md](HANDOFF.md)。
 
 ## 14. 相关文档

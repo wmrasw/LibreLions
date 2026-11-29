@@ -4,6 +4,7 @@ Licensed under the Apache License, Version 2.0.
 """
 from __future__ import annotations
 
+import ctypes
 import os
 import sys
 import tempfile
@@ -53,24 +54,50 @@ def setup_theme(engine: QQmlApplicationEngine):
 _GUI_LOCK = None
 
 
+def _is_frozen_runtime() -> bool:
+    """True for PyInstaller/Nuitka-packaged executables.
+
+    PyInstaller sets sys.frozen; Nuitka exposes __compiled__ in the compiled
+    module globals instead (sys.frozen is not guaranteed).  The language
+    restart path must use the executable itself in both cases.
+    """
+    return bool(getattr(sys, "frozen", False)
+                or globals().get("__compiled__"))
+
+
+def _notify_already_running() -> None:
+    """Show a native, Qt-independent prompt for a second GUI instance."""
+    title = "LibreLions"
+    text = "LibreLions 已经在运行。\n\n请先关闭现有的 LibreLions 窗口。"
+    if sys.platform == "win32":
+        try:
+            # MB_ICONINFORMATION | MB_SETFOREGROUND
+            ctypes.windll.user32.MessageBoxW(0, text, title, 0x40 | 0x10000)
+            return
+        except Exception:  # noqa: BLE001 - fall back to stderr
+            pass
+    print(text, file=sys.stderr)
+
+
 def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -> int:
     global _GUI_LOCK
     lock_path = os.path.join(tempfile.gettempdir(), "LibreLions-NANO68.lock")
     _GUI_LOCK = QLockFile(lock_path)
     _GUI_LOCK.setStaleLockTime(30000)
     if not _GUI_LOCK.tryLock(100):
-        print("LibreLions 已在运行，请先关闭另一个实例。", file=sys.stderr)
+        _notify_already_running()
         return 1
     app = QGuiApplication(sys.argv)
     app.setApplicationName("LibreLions")
     app.setApplicationDisplayName("LibreLions")
     app.setOrganizationName("LibreLions")
-    app.setApplicationVersion("1.116.1")
+    app.setApplicationVersion("1.116.2")
     # A confirmed "clear local data" in the previous process is executed here,
     # before logging opens any file under %LOCALAPPDATA%/LibreLions.
     reset_done = consume_reset_request()
     log_path = setup_logging()
-    logger.info("version {}, log {}", app.applicationVersion(), log_path)
+    logger.info("version {}, log {}, packaged={}",
+                app.applicationVersion(), log_path, _is_frozen_runtime())
     if reset_done:
         logger.info("本地数据已按用户请求清空")
     app.setFont(QFont("Microsoft YaHei UI", 10))
@@ -98,7 +125,7 @@ def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -
                 unlocked = True
             except Exception:  # noqa: BLE001
                 pass
-        frozen = bool(getattr(sys, "frozen", False))
+        frozen = _is_frozen_runtime()
         if frozen:
             program = sys.executable
             args = []
