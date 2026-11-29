@@ -4057,7 +4057,13 @@ class Backend(QObject):
         return self._start_async_op("remap", ("resetKey", layer, index))
     @Slot(result=str)
     def officialImageUrl(self) -> str:
-        path = os.path.join(ROOT, "assets", "nano68-official.webp")
+        """Bundled NANO68 product art used by the device cards.
+
+        The old local-only ``nano68-official.webp`` was not redistributable;
+        the current asset is project-supplied, AI-generated art and is shipped
+        with the app (see assets/README.md).
+        """
+        path = os.path.join(ROOT, "assets", "nano68-product.png")
         return QUrl.fromLocalFile(path).toString() if os.path.exists(path) else ""
 
     @Slot(str)

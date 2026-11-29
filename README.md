@@ -16,7 +16,7 @@
 - 文档：CC BY 4.0，见 `docs/LICENSE-CC-BY-4.0.txt`。
 - 第三方组件：见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `licenses/`。PySide6 / Qt for Python 为 LGPL-3.0（PySide6 自身提供 LGPL-3.0 / GPL-2.0 / GPL-3.0 三种开源许可选项，本项目选择 **LGPL-3.0** 并按动态链接使用；Qt 库同样按 LGPL-3.0 使用）；PyHuskarUI 为 Apache-2.0；HuskarUI 为 MIT；loguru 为 MIT；colorama 为 BSD-3-Clause；win32-setctime 为 MIT；Python 标准库为 PSF License。
 - 应用内「软件设置 → 关于 LibreLions → 开源许可声明」离线展示上述许可证全文；二进制分发要求见 §12。
-- `assets/nano68-official.webp` 为用户本地可选的官方产品图，不随项目分发、不在上述许可范围内（说明见 `assets/README.md`）；删除该文件后界面自动回退到自绘键盘缩略图。
+- `assets/nano68-product.png` 为项目所有者提供的 ChatGPT 生成产品示意图，作为首页设备卡片图随项目/打包产物分发；无厂商官方版权或背书（说明见 `assets/README.md`）；旧本地 `nano68-official.webp` 已归档、不再使用、不随包分发。
 
 ## 1. 环境与准备
 

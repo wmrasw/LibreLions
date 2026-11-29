@@ -40,6 +40,7 @@ Copy-Item -Recurse build/nuitka/LibreLions.dist "$env:TEMP/LibreLionsTest"
 - `app/qml/**`
 - `app/layout.json`
 - `app/translations/*.qm`
+- `assets/nano68-product.png` and `assets/README.md`
 - `pyhuskarui` package data (QML/resources/shaders)
 - `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `licenses/**`
   - including `licenses/Nuitka-AGPL-3.0.txt`,

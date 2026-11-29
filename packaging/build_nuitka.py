@@ -59,6 +59,7 @@ def main() -> int:
         "--include-data-dir=app/qml=app/qml",
         "--include-data-file=app/layout.json=app/layout.json",
         "--include-data-dir=app/translations=app/translations",
+        "--include-data-dir=assets=assets",
         "--include-data-dir=licenses=licenses",
         "--include-data-file=LICENSE=LICENSE",
         "--include-data-file=NOTICE=NOTICE",

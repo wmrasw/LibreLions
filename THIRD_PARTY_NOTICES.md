@@ -82,3 +82,10 @@ Qt 许可说明：<https://www.qt.io/qt-licensing>
 - 项目主页：<https://nuitka.net/>
 - 说明：Nuitka Runtime Library Exception 允许把 Nuitka 编译产生的 Target Code 按使用者选择的条款分发；LibreLions 仍按 Apache-2.0 发布，不因使用 Nuitka 而变成 AGPL。便携包只包含编译产物，不包含 Nuitka 编译器本身。
 
+## 10. 项目图像资源
+
+- `assets/nano68-product.png`
+  - 来源：ChatGPT 生成，由项目所有者提供给 LibreLions；
+  - 无第三方版权声明，不属于厂商官方产品图，也不代表官方授权/背书；
+  - 用途：首页设备卡片的产品示意图，随源码和打包产物分发。
+
