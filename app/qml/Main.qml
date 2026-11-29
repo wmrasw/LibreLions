@@ -39,9 +39,7 @@ HusWindow {
     property var pendingAppearanceAction: null
 
     captionBar.visible: Qt.platform.os === "windows" || Qt.platform.os === "linux"
-    // 略高于旧 40px：自绘标题栏内是 28px 品牌图标 + 文字 + 窗口按钮，
-    // 44px 给上下留出约 8px，避免视觉拥挤。
-    captionBar.height: captionBar.visible ? 44 : 0
+    captionBar.height: captionBar.visible ? 40 : 0
     captionBar.color: HusTheme.Primary.colorBgContainer
     captionBar.showWinIcon: false
     captionBar.showWinTitle: false
@@ -66,6 +64,7 @@ HusWindow {
                 width: 28
                 height: 28
                 anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: 2
                 source: Qt.resolvedUrl("../../assets/app-icon.png")
                 sourceSize: Qt.size(56, 56)
                 fillMode: Image.PreserveAspectFit
@@ -75,6 +74,7 @@ HusWindow {
 
             HusText {
                 anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: 2
                 text: "LibreLions"
                 font.bold: true
                 font.pixelSize: 14
@@ -89,6 +89,7 @@ HusWindow {
                 height: 30
                 radius: 6
                 anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: 2
                 color: captionHomeHover.hovered ? HusTheme.Primary.colorFillSecondary
                                                  : HusTheme.Primary.colorFillTertiary
                 Behavior on color { ColorAnimation { duration: 100 } }
@@ -140,6 +141,36 @@ HusWindow {
         }
     }
 
+    // Keep the theme button on the same 2px-lower baseline as the other controls.
+    captionBar.winPresetButtonsDelegate: Component {
+        Row {
+            id: captionPresetRow
+            height: parent.height
+            layoutDirection: captionBar.mirrored ? Qt.RightToLeft : Qt.LeftToRight
+
+            function registerThemeButton() {
+                captionBar.addInteractionItem(captionThemeButton);
+            }
+
+            Component.onCompleted: registerThemeButton()
+            Connections {
+                target: captionBar
+                function onWindowAgentChanged() { captionPresetRow.registerThemeButton(); }
+            }
+
+            HusCaptionButton {
+                id: captionThemeButton
+                height: parent.height
+                visible: captionBar.showThemeButton
+                noDisabledState: true
+                iconSource: HusTheme.isDark ? HusIcon.MoonOutlined : HusIcon.SunOutlined
+                iconSize: 14
+                topPadding: 4
+                contentDescription: qsTr("明暗主题切换")
+                onClicked: captionBar.themeCallback()
+            }
+        }
+    }
     // Move the three caption buttons slightly inward: the stock delegate puts
     // the close button flush against the right edge.
     captionBar.winButtonsDelegate: Component {
@@ -169,6 +200,7 @@ HusWindow {
                 noDisabledState: true
                 iconSource: HusIcon.LineOutlined
                 iconSize: 14
+                topPadding: 4
                 contentDescription: qsTr("最小化")
                 onClicked: captionBar.minimizeCallback()
             }
@@ -179,6 +211,7 @@ HusWindow {
                 visible: captionBar.showMaximizeButton
                 noDisabledState: true
                 iconSize: 14
+                topPadding: 4
                 contentDescription: qsTr("最大化")
                 onClicked: captionBar.maximizeCallback()
                 contentItem: HusIconText {
@@ -196,6 +229,7 @@ HusWindow {
                 noDisabledState: true
                 iconSource: HusIcon.CloseOutlined
                 iconSize: 14
+                topPadding: 4
                 isError: true
                 contentDescription: qsTr("关闭")
                 onClicked: captionBar.closeCallback()
