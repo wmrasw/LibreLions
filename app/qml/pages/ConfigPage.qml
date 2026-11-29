@@ -7,17 +7,18 @@ import "../components"
 
 Item {
     id: root
-    property var dev: ({})
+    // Canonical-only page: device readiness / capabilities come from the nested
+    // CanonicalState view; the flat dev map is no longer read.  Local profiles
+    // and their file logic are unchanged (backend profile API).
     property var canonical: ({})
     function canonicalSection(name) {
         var value = root.canonical ? root.canonical[name] : null;
         return (value && typeof value === "object") ? value : null;
     }
+    // 设备是否就绪只读 canonical.status；空 canonical / 无设备为未就绪。
     function deviceReady() {
         var status = canonicalSection("status");
-        if (status && typeof status.ok === "boolean")
-            return status.ok === true;
-        return !!(root.dev && root.dev.ok === true);
+        return !!(status && status.ok === true);
     }
     property var profiles: []
     property string draftName: ""
@@ -30,12 +31,12 @@ Item {
     readonly property color factoryRedActive: "#C93C42"
 
     // Phase 0 能力门控：profiles 不可用隐藏本地配置区，factory_reset 不可用
-    // 隐藏恢复出厂区；旧后端无 capabilities 映射时全部保持可见（NANO68 不变）。
+    // 隐藏恢复出厂区；canonical.capabilities 缺失时全部保持可见（NANO68 不变）。
     readonly property bool profilesEnabled: featureEnabled("profiles")
     readonly property bool factoryResetEnabled: featureEnabled("factory_reset")
 
     function featureEnabled(capKey) {
-        var caps = (canonicalSection("capabilities")) || (root.dev ? root.dev.capabilities : null);
+        var caps = canonicalSection("capabilities");
         if (!caps || typeof caps !== "object")
             return true;
         var value = caps[capKey];
@@ -120,7 +121,8 @@ Item {
     }
 
     Component.onCompleted: reload()
-    onDevChanged: reload()
+    // 设备状态刷新由 backend.updated -> onUpdated 统一驱动（canonical 同源 notify），
+    // 不再监听扁平 dev 变化。
     onVisibleChanged: if (visible) { reload(); if (profileList) profileList.positionViewAtBeginning(); }
 
     Connections {

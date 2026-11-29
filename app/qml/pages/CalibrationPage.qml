@@ -5,22 +5,35 @@ import "../components"
 
 Item {
     id: root
-    property var dev: ({})
+    // Canonical-only page: every device fact (board/limits/status/layout) comes
+    // from the nested CanonicalState view.  The flat dev map is no longer read.
     property var canonical: ({})
-    // nested canonical 试点：优先 board/limits，旧 state 回退扁平 dev。
+    // 只读 nested canonical 段；空视图（无设备/旧后端）返回 null，各字段再回退
+    // NANO68 安全常量。
     function canonicalSection(name) {
         var value = root.canonical ? root.canonical[name] : null;
         return (value && typeof value === "object") ? value : null;
     }
+    readonly property bool deviceReady: {
+        var status = canonicalSection("status");
+        return !!(status && status.ok === true);
+    }
     readonly property int boardWidth: {
         var board = canonicalSection("board");
-        var value = board ? board.boardW : (root.dev ? root.dev.boardW : undefined);
+        var value = board ? board.boardW : undefined;
         return (typeof value === "number" && value > 0) ? Math.floor(value) : 16;
     }
     readonly property int boardHeight: {
         var board = canonicalSection("board");
-        var value = board ? board.boardH : (root.dev ? root.dev.boardH : undefined);
+        var value = board ? board.boardH : undefined;
         return (typeof value === "number" && value > 0) ? Math.floor(value) : 5;
+    }
+    // 键盘图布局条目只读 canonical.layout；无设备/空视图时为空布局。
+    readonly property var boardLayout: {
+        if (!root.deviceReady)
+            return [];
+        var value = root.canonical ? root.canonical.layout : null;
+        return (value && typeof value.length === "number") ? value : [];
     }
     property bool monitorOn: false
     property bool calibrating: false
@@ -28,8 +41,7 @@ Item {
     property var calStates: []
     readonly property int matrixKeyCount: {
         var limits = canonicalSection("limits");
-        var value = limits ? limits.matrixKeys
-                           : (root.dev && root.dev.limits ? root.dev.limits.matrixKeys : undefined);
+        var value = limits ? limits.matrixKeys : undefined;
         return (typeof value === "number" && value > 0) ? Math.floor(value) : 128;
     }
 
@@ -120,7 +132,7 @@ Item {
                 KeyboardView {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    layout: root.dev.ok ? root.dev.layout : []
+                    layout: root.boardLayout
                     boardW: root.boardWidth
                     boardH: root.boardHeight
                     currentLayer: 0

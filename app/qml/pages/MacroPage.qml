@@ -6,17 +6,18 @@ import "../components"
 
 Item {
     id: root
-    property var dev: ({})
+    // Canonical-only page: device readiness / limits come from the nested
+    // CanonicalState view; the flat dev map is no longer read.  Macro data
+    // itself still comes from the backend macro API (readMacros/writeMacro).
     property var canonical: ({})
     function canonicalSection(name) {
         var value = root.canonical ? root.canonical[name] : null;
         return (value && typeof value === "object") ? value : null;
     }
+    // 设备是否就绪只读 canonical.status；空 canonical / 无设备为未就绪。
     function deviceReady() {
         var status = canonicalSection("status");
-        if (status && typeof status.ok === "boolean")
-            return status.ok === true;
-        return !!(root.dev && root.dev.ok === true);
+        return !!(status && status.ok === true);
     }
 
     // 未写入修改保护：当前选中宏的步骤 vs 上次从设备读取的步骤。
@@ -94,10 +95,10 @@ Item {
         return -1;
     }
 
+    // 宏槽数只读 canonical.limits.macroSlots；缺失时回退 NANO68 的 10 槽常量。
     readonly property int macroSlotCount: {
         var limits = canonicalSection("limits");
-        var value = limits ? limits.macroSlots
-                           : (root.dev && root.dev.limits ? root.dev.limits.macroSlots : undefined);
+        var value = limits ? limits.macroSlots : undefined;
         return (typeof value === "number" && value > 0) ? Math.floor(value) : 10;
     }
 
@@ -294,7 +295,7 @@ Item {
             var saved = root.cloneSteps(root.steps);
             // 写入成功后重新从设备读取，并以此为新的“已写入”基准。
             if (loadMacros() !== true) {
-                // dev.ok 陈旧或回读失败：写入本身已成功，用刚保存的步骤作为基线，
+                // canonical.status 陈旧或回读失败：写入本身已成功，用刚保存的步骤作为基线，
                 // 避免页面仍被判为 dirty 而重复拦截/重复写。
                 root.deviceSteps = saved;
                 root.dirty = false;
@@ -399,7 +400,7 @@ Item {
         if (root.deviceReady()) loadMacros();
     }
 
-    onDevChanged: {
+    onCanonicalChanged: {
         if (!root.deviceReady()) {
             macroLoaded = false;
             return;

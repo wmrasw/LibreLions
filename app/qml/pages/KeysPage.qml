@@ -7,20 +7,20 @@ import "../components"
 Item {
     id: root
     clip: true
-    property var dev: ({})
-    // Nested CanonicalState.to_dict() view (pilot)：空视图 / 旧后端时退回扁平 dev。
+    // Canonical-only page: all device state comes from this nested
+    // CanonicalState.to_dict() view.  The old flat dev map is no longer read.
     property var canonical: ({})
     signal performanceRequested()
 
-    // 键盘图尺寸优先取 nested canonical.board，缺省回退扁平 dev；
-    // 旧后端 / 未连接设备时保持 NANO68 的 16×5。
+    // 键盘图尺寸只取 nested canonical.board；空 canonical / 未连接设备时
+    // 回退 NANO68 的 16×5。
     readonly property int boardWidth: root.boardValue("boardW", 16)
     readonly property int boardHeight: root.boardValue("boardH", 5)
     readonly property int sidePanelWidth: 380
     readonly property int keyboardPanelWidth: Math.max(0, width - sidePanelWidth - 54)
     readonly property bool narrow: keyboardPanelWidth < 620
 
-    // ---- nested CanonicalState 安全读取：空视图 / 缺字段回退扁平 dev ----
+    // ---- nested CanonicalState 安全读取：空视图 / 缺字段返回默认值 ----
     function canonicalSection(name) {
         var canonical = root.canonical;
         if (!canonical || typeof canonical !== "object")
@@ -66,37 +66,27 @@ Item {
         return value;
     }
 
-    // 键盘图尺寸：优先 canonical.board.boardW/boardH，缺省回退 dev.boardW/boardH。
+    // 键盘图尺寸：只取 canonical.board.boardW/boardH，缺省用 NANO68 的 16×5。
     function boardValue(key, fallback) {
-        if (!root.dev || root.dev.ok !== true)
-            return fallback;
         var value = root.canonicalNumber("board", key);
-        if (!(typeof value === "number" && value > 0))
-            value = root.dev[key];
         return (typeof value === "number" && value > 0) ? Math.floor(value) : fallback;
     }
 
-    // 行程键 / 布局：优先 canonical.travel.keys / canonical.layout，缺省回退扁平 dev；
-    // 未连接设备时保持旧行为（页面不渲染键盘数据）。
+    // 行程键 / 布局：只取 canonical.travel.keys / canonical.layout；
+    // 空 canonical / 未连接设备时为空列表（页面不渲染键盘数据）。
     function travelKeyList() {
-        if (!root.dev || root.dev.ok !== true)
-            return [];
         var keys = root.canonicalNestedList("travel", "keys");
-        return keys ? keys : (root.dev.keys ? root.dev.keys : []);
+        return keys ? keys : [];
     }
 
     function layoutList() {
-        if (!root.dev || root.dev.ok !== true)
-            return [];
         var layout = root.canonicalTopList("layout");
-        return layout ? layout : (root.dev.layout ? root.dev.layout : []);
+        return layout ? layout : [];
     }
 
-    // 行程输入范围：优先 canonical.limits.travelMm，缺字段回退扁平 dev.limits 与 NANO68 常量。
+    // 行程输入范围：只取 canonical.limits.travelMm，缺字段回退 NANO68 安全常量。
     function limitNumber(groupName, key, fallback) {
         var value = root.limitValue(root.canonicalSection("limits"), groupName, key);
-        if (typeof value !== "number")
-            value = root.limitValue(root.dev ? root.dev.limits : null, groupName, key);
         return (typeof value === "number" && isFinite(value)) ? value : fallback;
     }
 
@@ -113,29 +103,22 @@ Item {
     readonly property real travelMaxMm: limitNumber("travelMm", "max", 3.4)
 
     // Phase 0 能力门控：性能入口仅在设备支持 performance 时显示；
-    // 旧后端无 capabilities 映射时保持可见（NANO68 全能力 → 视觉不变）。
+    // capabilities 缺失（空 canonical / 未连接设备）时保持可见
+    // （NANO68 全能力 → 视觉不变）。
     readonly property bool performanceEnabled: featureEnabled("performance")
 
     function featureEnabled(capKey) {
-        // 优先 canonical.capabilities；细分子键缺失回退粗粒度能力键。
+        // 只读 canonical.capabilities；细分子键缺失回退粗粒度能力键，
+        // 空 canonical / 缺字段时保持可见（NANO68 全能力 → 视觉不变）。
         var caps = root.canonicalSection("capabilities");
-        if (caps) {
-            var value = caps[capKey];
-            if (value === undefined && typeof capKey === "string" && capKey.indexOf(".") > 0)
-                value = caps[capKey.split(".")[0]];
-            if (value !== undefined)
-                return value === true;
-        }
-        // canonical 缺字段 / 旧后端：回退扁平 dev.capabilities，两者都缺则保持可见。
-        caps = root.dev ? root.dev.capabilities : null;
         if (!caps || typeof caps !== "object")
             return true;
-        var fallback = caps[capKey];
-        if (fallback === undefined && typeof capKey === "string" && capKey.indexOf(".") > 0)
-            fallback = caps[capKey.split(".")[0]];
-        if (fallback === undefined)
+        var value = caps[capKey];
+        if (value === undefined && typeof capKey === "string" && capKey.indexOf(".") > 0)
+            value = caps[capKey.split(".")[0]];
+        if (value === undefined)
             return true;
-        return fallback === true;
+        return value === true;
     }
 
     property int selectedIdx: -1
@@ -300,11 +283,13 @@ Item {
     property bool showKeyValues: false
     property var shaftOptions: []
 
-    onDevChanged: {
+    // canonical 刷新（设备回读 / 重连）后同步选中键与断触优化开关；
+    // 空 canonical / 未连接设备时保持默认值，不崩溃。
+    onCanonicalChanged: {
         refreshSelected();
-        if (dev && dev.ok)
-            bottomOpt = root.canonicalBool("performance", "bottomOptimize",
-                                          dev.bottomOptimize === true);
+        var status = root.canonicalSection("status");
+        if (status && status.ok === true)
+            root.bottomOpt = root.canonicalBool("performance", "bottomOptimize", false);
     }
     onVisibleChanged: {
         if (!visible) {

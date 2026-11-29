@@ -6,16 +6,16 @@ import "../components"
 
 Item {
     id: root
-    property var dev: ({})
-    // Nested CanonicalState.to_dict() view (pilot)：空视图 / 旧后端时退回扁平 dev。
+    // Canonical-only page: all device state comes from this nested
+    // CanonicalState.to_dict() view.  The old flat dev map is no longer read.
     property var canonical: ({})
 
-    // 键盘图尺寸优先取 nested canonical.board，缺省回退扁平 dev；
-    // 旧后端 / 未连接设备时保持 NANO68 的 16×5。
+    // 键盘图尺寸只取 nested canonical.board；空 canonical / 未连接设备时
+    // 回退 NANO68 的 16×5。
     readonly property int boardWidth: root.boardValue("boardW", 16)
     readonly property int boardHeight: root.boardValue("boardH", 5)
 
-    // ---- nested CanonicalState 安全读取：空视图 / 缺字段回退扁平 dev ----
+    // ---- nested CanonicalState 安全读取：空视图 / 缺字段返回默认值 ----
     function canonicalSection(name) {
         var canonical = root.canonical;
         if (!canonical || typeof canonical !== "object")
@@ -51,44 +51,37 @@ Item {
         return value;
     }
 
-    // 键盘图尺寸：优先 canonical.board.boardW/boardH，缺省回退 dev.boardW/boardH。
+    // 键盘图尺寸：只取 canonical.board.boardW/boardH，缺省用 NANO68 的 16×5。
     function boardValue(key, fallback) {
-        if (!root.dev || root.dev.ok !== true)
-            return fallback;
         var value = root.canonicalNumber("board", key);
-        if (!(typeof value === "number" && value > 0))
-            value = root.dev[key];
         return (typeof value === "number" && value > 0) ? Math.floor(value) : fallback;
     }
 
-    // 布局 / 逐键颜色：优先 canonical.layout / canonical.perkey，缺省回退扁平 dev；
-    // 未连接设备时保持旧行为（页面不渲染键盘数据）。
+    // 布局 / 逐键颜色：只取 canonical.layout / canonical.perkey；
+    // 空 canonical / 未连接设备时为空列表（页面不渲染键盘数据）。
     function layoutList() {
-        if (!root.dev || root.dev.ok !== true)
-            return [];
         var layout = root.canonicalTopList("layout");
-        return layout ? layout : (root.dev.layout ? root.dev.layout : []);
+        return layout ? layout : [];
     }
 
     function perkeyList() {
-        if (!root.dev || root.dev.ok !== true)
-            return [];
         var perkey = root.canonicalTopList("perkey");
-        return perkey ? perkey : (root.dev.perkey ? root.dev.perkey : []);
+        return perkey ? perkey : [];
     }
 
-    // 当前灯效模式：优先 canonical.lighting，缺省回退扁平 dev（展示文案不变）。
+    // 设备就绪只认 canonical.status.ok；空 canonical / 未连接设备时为 false。
+    readonly property bool deviceReady: {
+        var status = root.canonicalSection("status");
+        return !!(status && status.ok === true);
+    }
+
+    // 当前灯效模式：只读 canonical.lighting，字段缺失时显示未就绪（-1 / 空名）。
     readonly property int lightMode: {
-        if (!root.dev || root.dev.ok !== true)
-            return -1;
         var mode = root.canonicalNumber("lighting", "mode");
-        if (typeof mode === "number")
-            return mode;
-        return (typeof root.dev.mode === "number") ? root.dev.mode : -1;
+        return (typeof mode === "number") ? mode : -1;
     }
     readonly property string lightModeName: root.canonicalString(
-                                                "lighting", "modeName",
-                                                root.dev ? (root.dev.modeName || "") : "")
+                                                "lighting", "modeName", "")
 
     property int selectedIdx: -1
     property var selectedIndices: []
@@ -106,7 +99,7 @@ Item {
     }
 
     function loadColorFromKey() {
-        if (!dev || !dev.ok || selectedIdx < 0) return;
+        if (selectedIdx < 0) return;
         var c = root.perkeyList()[selectedIdx];
         if (c && c.length >= 3) {
             colorR = c[0];
@@ -168,7 +161,7 @@ Item {
 
     function syncModeAfterWrite() {
         if (!root.autoCustomMode) return;
-        if (root.dev.ok && root.lightMode !== 0)
+        if (root.deviceReady && root.lightMode !== 0)
             backend.setCustomLightMode();
     }
 
@@ -201,7 +194,8 @@ Item {
         bulkMode = "";
     }
 
-    onDevChanged: {
+    // canonical 刷新（设备回读 / 重连）后重新解析选中键的布局项与逐键颜色。
+    onCanonicalChanged: {
         if (selectedIdx >= 0) {
             selectedItem = findLayoutEntry(selectedIdx);
             loadColorFromKey();
@@ -213,7 +207,7 @@ Item {
             clearSelection();
     }
 
-    readonly property bool customMode: dev.ok && root.lightMode === 0
+    readonly property bool customMode: root.deviceReady && root.lightMode === 0
 
     RowLayout {
         anchors.fill: parent
@@ -241,7 +235,7 @@ Item {
                     }
                     Item { Layout.fillWidth: true }
                     HusText {
-                        text: root.dev.ok ? (qsTr("当前灯效模式：") + root.lightModeName) : ""
+                        text: root.deviceReady ? (qsTr("当前灯效模式：") + root.lightModeName) : ""
                         color: root.customMode
                                ? HusTheme.Primary.colorSuccess
                                : (HusTheme.isDark ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorWarningText)
@@ -376,7 +370,7 @@ Item {
                 
                 HusText {
                     Layout.fillWidth: true
-                    text: root.dev.ok ? (qsTr("当前灯效模式：") + root.lightModeName) : qsTr("灯效模式：—")
+                    text: root.deviceReady ? (qsTr("当前灯效模式：") + root.lightModeName) : qsTr("灯效模式：—")
                     color: root.customMode
                            ? HusTheme.Primary.colorTextSecondary
                            : (HusTheme.isDark ? HusTheme.Primary.colorWarning : HusTheme.Primary.colorWarningText)
@@ -403,7 +397,7 @@ Item {
                     focusPolicy: Qt.NoFocus
                     Layout.fillWidth: true
                     text: qsTr("切换到「自定义」模式")
-                    visible: root.dev.ok && root.lightMode !== 0
+                    visible: root.deviceReady && root.lightMode !== 0
                     onClicked: backend.setCustomLightMode()
                 }
 

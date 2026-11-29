@@ -5817,6 +5817,21 @@ else:
               _qml_result.returncode == 0
               and "QML_HARNESS_OK" in (_qml_result.stdout or ""))
 
+# The QML bridge is canonical-only now: a page/shell must not reintroduce the
+# old flat dev map.  Keep this as a cheap static guard independent of Qt.
+_qml_flat_hits = []
+import re as _QmlRe
+from pathlib import Path as _QmlPath
+for _qml_path in (_QmlPath(ROOT) / "app" / "qml").rglob("*.qml"):
+    try:
+        _qml_text = _qml_path.read_text(encoding="utf-8")
+    except OSError:
+        continue
+    if _QmlRe.search(r"\bproperty\s+var\s+dev\b", _qml_text) \
+            or _QmlRe.search(r"\bwindow\.dev\b", _qml_text):
+        _qml_flat_hits.append(str(_qml_path.relative_to(ROOT)))
+check("QML bridge has no flat dev consumer", not _qml_flat_hits)
+
 print()
 if FAILS:
     print("%d test(s) FAILED: %s" % (len(FAILS), ", ".join(FAILS)))

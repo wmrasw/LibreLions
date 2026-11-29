@@ -6,9 +6,8 @@ import "../components"
 
 Item {
     id: root
-    property var dev: ({})
-    // Nested CanonicalState.to_dict() view (pilot pattern).  Empty/old backend
-    // -> the page falls back to the existing flat dev map.
+    // Canonical-only page: all device state comes from this nested
+    // CanonicalState.to_dict() view.  The old flat dev map is no longer read.
     property var canonical: ({})
 
     property int currentLayer: 0
@@ -19,22 +18,18 @@ Item {
     property var visibleOptions: []
     property int tabIndex: 0
 
-    // 键盘布局条目优先取 nested canonical.layout；空/旧 state 回退扁平 dev.layout。
+    // 键盘布局条目只读 nested canonical.layout；空 canonical / 无设备时为 []。
     readonly property var layoutEntries: {
-        if (!root.dev || root.dev.ok !== true)
-            return [];
         var entries = root.canonicalList("layout");
-        return entries ? entries : (root.dev.layout ? root.dev.layout : []);
+        return entries ? entries : [];
     }
 
-    // 层名 / 层数优先取 nested canonical.catalogs.layerNames 与 canonical.limits.layers；
-    // 空/旧 state 回退扁平 dev；都缺失时回退 NANO68 的 4 层常量。
+    // 层名 / 层数只读 nested canonical.catalogs.layerNames 与 canonical.limits.layers；
+    // 缺失时回退 NANO68 的 4 层常量（安全兜底）。
     readonly property var layerNames: {
         var out = [];
         var catalog = root.canonicalSection("catalogs");
         var src = catalog ? catalog.layerNames : null;
-        if (!src || typeof src === "string" || typeof src.length !== "number" || src.length <= 0)
-            src = root.dev ? root.dev.layerNames : null;
         if (src && typeof src !== "string" && typeof src.length === "number") {
             for (var i = 0; i < src.length; i++)
                 out.push(String(src[i]));
@@ -53,26 +48,22 @@ Item {
         return Math.max(1, Math.min(n, root.layerNames.length));
     }
 
-    // 键盘几何优先取 nested canonical.board；空/旧 state 回退扁平 dev.boardW/H。
+    // 键盘几何只读 nested canonical.board；缺失时回退 NANO68 的 16 × 5 常量。
     readonly property int boardW: {
-        if (!root.dev || root.dev.ok !== true)
-            return 16;
         var board = root.canonicalSection("board");
         if (board && typeof board.boardW === "number")
             return board.boardW;
-        return (typeof root.dev.boardW === "number") ? root.dev.boardW : 16;
+        return 16;
     }
     readonly property int boardH: {
-        if (!root.dev || root.dev.ok !== true)
-            return 5;
         var board = root.canonicalSection("board");
         if (board && typeof board.boardH === "number")
             return board.boardH;
-        return (typeof root.dev.boardH === "number") ? root.dev.boardH : 5;
+        return 5;
     }
 
     // Nested canonical 安全读取：只接受 object（数组由 canonicalList 读取）；
-    // 缺失的字段由各取值函数逐项回退扁平 dev。
+    // 空 canonical / 无设备时返回 null，由各取值函数回退 NANO68 常量。
     function canonicalSection(name) {
         var canonical = root.canonical;
         if (!canonical || typeof canonical !== "object")
@@ -88,28 +79,18 @@ Item {
         return section;
     }
 
-    // limits 逐键回退：canonical.limits 缺该键时用旧 dev.limits。
+    // limits 逐键读取：canonical.limits 缺该键时返回 undefined，由调用方兜底。
     function limitValue(key) {
         var limits = root.canonicalSection("limits");
-        if (limits && typeof limits === "object") {
-            var value = limits[key];
-            if (value !== undefined)
-                return value;
-        }
-        var legacy = (root.dev && root.dev.limits && typeof root.dev.limits === "object")
-                ? root.dev.limits : null;
-        return legacy ? legacy[key] : undefined;
+        if (limits && typeof limits === "object")
+            return limits[key];
+        return undefined;
     }
 
-    // Phase 0 能力门控：细分能力优先 canonical.capabilities，缺失回退扁平
-    // dev.capabilities；两者都缺该键时保持可见（NANO68 全能力 → 视觉不变）。
+    // Phase 0 能力门控：只读 canonical.capabilities；缺该键时保持可见
+    // （NANO68 全能力 → 视觉不变）。
     function featureEnabled(capKey) {
         var value = capabilityFlag(root.canonicalSection("capabilities"), capKey);
-        if (value === undefined) {
-            var legacy = (root.dev && root.dev.capabilities && typeof root.dev.capabilities === "object")
-                    ? root.dev.capabilities : null;
-            value = capabilityFlag(legacy, capKey);
-        }
         return value === undefined ? true : value === true;
     }
 
@@ -131,10 +112,12 @@ Item {
         [qsTr("扩展")]
     ]
 
+    // 直接读 canonical.layout（不走 layoutEntries 派生绑定）：onCanonicalChanged
+    // 同一拍内派生绑定可能尚未刷新，会读到上一次的布局。
     function findLayoutEntry(idx) {
-        if (!root.dev || root.dev.ok !== true)
+        var entries = root.canonicalList("layout");
+        if (!entries)
             return null;
-        var entries = root.layoutEntries;
         for (var i = 0; i < entries.length; i++) {
             if (entries[i].idx === idx)
                 return entries[i];
@@ -196,7 +179,7 @@ Item {
         doApplyRemap();
     }
 
-    onDevChanged: {
+    onCanonicalChanged: {
         clampCurrentLayer();
         refreshSelected();
     }

@@ -12,22 +12,24 @@ Item {
     objectName: "testPage"
     signal closeRequested()
 
-    property var dev: ({})   // 仅为兼容 Main.qml 的 dev 绑定保留；布局使用固定物理键位
+    // Canonical-only page: the only device fact read here is the board geometry
+    // from the nested CanonicalState view (the fixed test layout comes from
+    // backend.testLayout() and needs no device state at all).  The flat dev map
+    // is no longer read.
     property var canonical: ({})
-    // 键盘图尺寸优先 nested canonical -> 扁平 dev；固定布局本身没有尺寸字段，
-    // 未连接 / 旧后端回退 NANO68 16×5。
     function canonicalBoard() {
         var board = root.canonical ? root.canonical.board : null;
         return (board && typeof board === "object") ? board : null;
     }
+    // 固定布局本身没有尺寸字段；canonical 缺失 / 无设备时回退 NANO68 16×5。
     readonly property int boardWidth: {
         var board = canonicalBoard();
-        var value = board ? board.boardW : (root.dev ? root.dev.boardW : undefined);
+        var value = board ? board.boardW : undefined;
         return (typeof value === "number" && value > 0) ? Math.floor(value) : 16;
     }
     readonly property int boardHeight: {
         var board = canonicalBoard();
-        var value = board ? board.boardH : (root.dev ? root.dev.boardH : undefined);
+        var value = board ? board.boardH : undefined;
         return (typeof value === "number" && value > 0) ? Math.floor(value) : 5;
     }
 

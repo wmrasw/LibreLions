@@ -130,15 +130,12 @@ HusWindow {
     readonly property string subpageTitle: currentKey === "lighting" ? qsTr("自定义键灯")
                                           : (currentKey === "keys" ? qsTr("性能") : "")
     property string viewMode: "devices"
-    property var dev: ({ ok: false })
-    // Nested canonical view: Main header/nav prefer it; pages fall back to dev.
+    // Canonical-only shell: no flat dev compatibility map is kept here.
     property var canonical: backend.canonicalState
 
     function deviceReady() {
         var status = window.canonical ? window.canonical.status : null;
-        if (status && typeof status.ok === "boolean")
-            return status.ok === true;
-        return !!(window.dev && window.dev.ok === true);
+        return !!(status && status.ok === true);
     }
     property bool initialLoading: true
     property string nameDraft: ""
@@ -158,8 +155,7 @@ HusWindow {
     // 能力门控：caps 缺失（旧后端/未连接）时不算“不支持”，保持全部可见。
     // 细分键缺失时回退到粗粒度能力（例如 lighting.perkey -> lighting）。
     function capabilityEnabled(capKey) {
-        var caps = (window.canonical ? window.canonical.capabilities : null)
-                   || (window.dev ? window.dev.capabilities : null);
+        var caps = window.canonical ? window.canonical.capabilities : null;
         if (!caps || typeof caps !== "object")
             return true;
         var value = caps[capKey];
@@ -196,7 +192,7 @@ HusWindow {
     }
 
     Component.onCompleted: refreshVisibleNavItems()
-    onDevChanged: refreshVisibleNavItems()
+    onCanonicalChanged: refreshVisibleNavItems()
 
     function navCapability(key) {
         for (var i = 0; i < navItems.length; i++) {
@@ -322,9 +318,8 @@ HusWindow {
     }
 
     function enterDevice() {
-        // 多设备：DeviceLanding 已确认 selectDevice 成功（或本来就是 active）后才进入；
-        // 进入前再同步一次 active 设备信息，保证配置页标题/侧栏取自新的 backend.deviceName。
-        window.dev = backend.current();
+        // 多设备：DeviceLanding 已确认 selectDevice 成功（或本来就是 active）后才进入。
+        // active 状态由 backend.updated -> canonical 绑定同步；不再复制 flat dev。
         contentFadeIn.stop();
         suppressPageTransition = true;
         viewMode = "config";
@@ -416,7 +411,6 @@ HusWindow {
     Connections {
         target: backend
         function onUpdated() {
-            window.dev = backend.current();
             window.syncHomePolling();
         }
         function onDeviceLost() {
@@ -462,7 +456,7 @@ HusWindow {
         running: true
         repeat: false
         onTriggered: {
-            window.dev = backend.refresh();
+            backend.refresh();
             // 启动时枚举设备，首页多卡片依赖 backend.devices；旧后端没有该槽时静默跳过。
             if (typeof backend.refreshDevices === "function")
                 backend.refreshDevices();
@@ -522,7 +516,6 @@ HusWindow {
             visible: window.viewMode === "devices"
             // 设置/测试层打开时主页不可交互，避免底层卡片 hover 光标穿透。
             enabled: !window.settingsOpen && !window.testOpen
-            dev: window.dev
             canonical: backend.canonicalState
             onEnterRequested: window.enterDevice()
             onSettingsRequested: window.openSettings()
@@ -591,9 +584,9 @@ HusWindow {
                                 HusText {
                                     text: {
                                         var status = window.canonical ? window.canonical.status : null;
-                                        if (status && status.ok === true)
-                                            return qsTr("已连接 · 固件 ") + status.version;
-                                        return window.dev.ok ? (qsTr("已连接 · 固件 ") + window.dev.version) : qsTr("未连接");
+                                        return (status && status.ok === true)
+                                               ? (qsTr("已连接 · 固件 ") + status.version)
+                                               : qsTr("未连接");
                                     }
                                     font.pixelSize: 10
                                     color: HusTheme.Primary.colorTextTertiary
@@ -758,7 +751,7 @@ HusWindow {
                     HusButton {
                         focusPolicy: Qt.NoFocus
                         text: qsTr("刷新")
-                        onClicked: window.dev = backend.refresh()
+                        onClicked: backend.refresh()
                     }
                 }
 
@@ -802,41 +795,33 @@ HusWindow {
                         onPerkeyRequested: window.requestGuardedNavigation(function() { window.lightingTab = 1; })
                     }
                     PerKeyPage {
-                        dev: window.dev
                         canonical: backend.canonicalState
                     }
                     RemapPage {
-                        dev: window.dev
                         canonical: backend.canonicalState
                     }
                     KeysPage {
                         objectName: "keysPage"
-                        dev: window.dev
                         canonical: backend.canonicalState
                         onPerformanceRequested: window.keysTab = 1
                     }
                     PerformancePage {
-                        dev: window.dev
                         canonical: backend.canonicalState
                     }
                     AdvancedPage {
-                        dev: window.dev
                         canonical: backend.canonicalState
                     }
                     MacroPage {
                         id: macroPage
                         objectName: "macroPage"
-                        dev: window.dev
                         canonical: backend.canonicalState
                         onGuardNavigationRequested: (action) => window.requestGuardedNavigation(action)
                     }
                     CalibrationPage {
-                        dev: window.dev
                         canonical: backend.canonicalState
                     }
                     ConfigPage {
                         objectName: "configPage"
-                        dev: window.dev
                         canonical: backend.canonicalState
                     }
                     }
@@ -859,7 +844,6 @@ HusWindow {
             anchors.fill: parent
             visible: window.testOpen
             z: 100
-            dev: window.dev
             canonical: backend.canonicalState
             onCloseRequested: window.closeTest()
         }

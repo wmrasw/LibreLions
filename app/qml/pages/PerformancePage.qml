@@ -5,13 +5,13 @@ import HuskarUI.Basic
 
 Item {
     id: root
-    property var dev: ({})
-    // Nested CanonicalState.to_dict() view (pilot)：空视图 / 旧后端时退回扁平 dev。
+    // Canonical-only page: all device state comes from this nested
+    // CanonicalState.to_dict() view.  The old flat dev map is no longer read.
     property var canonical: ({})
 
-    // 本页只消费 rate / debounce（含展示名）：优先 canonical.performance，
-    // 缺省回退扁平 dev。canonical.limits / capabilities 在本页没有对应控件，
-    // bottomOptimize 的开关在 KeysPage（那里同样优先 canonical.performance），
+    // 本页只消费 rate / debounce（含展示名）：只读 canonical.performance，
+    // 字段缺失时保留 NANO68 默认档位 / 空展示名。canonical.limits /
+    // capabilities 在本页没有对应控件，bottomOptimize 的开关在 KeysPage，
     // 因此这里不新增 UI，保持现有文案 / 交互不变。
     function canonicalSection(name) {
         var canonical = root.canonical;
@@ -40,13 +40,16 @@ Item {
 
     property int rateIndex: 0
     property int debIndex: 0
-    // 「当前：」展示名同样优先 canonical.performance，缺省回退扁平 dev。
+    // 设备就绪只认 canonical.status.ok；空 canonical / 未连接设备时为 false。
+    readonly property bool deviceReady: {
+        var status = root.canonicalSection("status");
+        return !!(status && status.ok === true);
+    }
+    // 「当前：」展示名只取 canonical.performance，缺字段时为空串。
     readonly property string currentRateName: root.canonicalString(
-                                                 "performance", "rateName",
-                                                 root.dev ? (root.dev.rateName || "") : "")
+                                                 "performance", "rateName", "")
     readonly property string currentDebounceName: root.canonicalString(
-                                                     "performance", "debounceName",
-                                                     root.dev ? (root.dev.debounceName || "") : "")
+                                                     "performance", "debounceName", "")
     property var rateOptions: [
         { label: "8K", value: 1 },
         { label: "4K", value: 2 },
@@ -59,21 +62,21 @@ Item {
         { label: "High", value: 2 }
     ]
 
-    function syncFromDev() {
-        if (!dev || dev.ok !== true) return;
+    // 只读 canonical.performance 同步枚举下标；字段缺失 / 空 canonical 时
+    // 保持 NANO68 默认档位（rateIndex 0 / debIndex 0）不变。
+    function syncFromCanonical() {
+        var status = root.canonicalSection("status");
+        if (!status || status.ok !== true) return;
         var rate = root.canonicalNumber("performance", "rate");
-        if (typeof rate !== "number")
-            rate = dev.rate;
         var debounce = root.canonicalNumber("performance", "debounce");
-        if (typeof debounce !== "number")
-            debounce = dev.debounce;
         if (typeof rate === "number" && isFinite(rate))
             rateIndex = Math.max(0, Math.min(3, rate - 1));
         if (typeof debounce === "number" && isFinite(debounce))
             debIndex = Math.max(0, Math.min(2, debounce));
     }
 
-    onDevChanged: syncFromDev()
+    onCanonicalChanged: syncFromCanonical()
+    Component.onCompleted: syncFromCanonical()
 
     Flickable {
         id: pageFlick
@@ -125,9 +128,11 @@ Item {
                             onActivated: (index) => root.debIndex = index
                         }
                     }
+                    // HusSelect 在用户点选时会内部改写 currentIndex，清掉声明式绑定；
+                    // canonical 刷新后按设备值重新同步一次，保持旧版“回读即刷新”的行为。
                     Connections {
                         target: root
-                        function onDevChanged() {
+                        function onCanonicalChanged() {
                             rateSelect.currentIndex = root.rateIndex;
                             debSelect.currentIndex = root.debIndex;
                         }
@@ -156,7 +161,7 @@ Item {
                         }
                         Item { Layout.fillWidth: true }
                         HusText {
-                            text: qsTr("当前：") + (root.dev.ok ? (root.currentRateName + " / " + root.currentDebounceName) : "—")
+                            text: qsTr("当前：") + (root.deviceReady ? (root.currentRateName + " / " + root.currentDebounceName) : "—")
                             color: HusTheme.Primary.colorTextSecondary
                         }
                     }
