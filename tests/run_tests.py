@@ -5795,6 +5795,33 @@ else:
                       and bool(_switch_events)
                       and _switch_events[0][0].get("ok") is True
                       and _switch_events[0][1] is False)
+
+                # Invalid arguments must fail in the worker without leaving the
+                # busy mask or a pending long-op flag behind.
+                _bad_async = [
+                    ("setKeyAsync", lambda: _async_backend.setKeyAsync(
+                        0, 0, "__NO_SUCH_KEY__")),
+                    ("writeMacroAsync", lambda: _async_backend.writeMacroAsync(
+                        99, "")),
+                    ("bindMTAsync", lambda: _async_backend.bindMTAsync(
+                        0, 0, "A", "B", 5)),
+                    ("setPerkeyManyAsync", lambda: _async_backend.setPerkeyManyAsync(
+                        [0], 999, 0, 0)),
+                    ("fillPerkeyAsync", lambda: _async_backend.fillPerkeyAsync(
+                        999, 0, 0)),
+                ]
+                _bad_ok = True
+                for _bad_name, _bad_call in _bad_async:
+                    _async_events[:] = []
+                    _bad_pending = _bad_call()
+                    _bad_event = _wait_async()
+                    _bad_ok = _bad_ok and (
+                        _bad_pending.get("pending") is True
+                        and _bad_event is not None
+                        and _bad_event[1].get("ok") is False
+                        and _async_backend.busy is False
+                        and not _async_backend._long_op_active)
+                check("async write failures release busy", _bad_ok)
             finally:
                 _close_backend(_async_backend)
                 _shutil.rmtree(_async_json, ignore_errors=True)
@@ -6017,7 +6044,7 @@ for _doc_name in _doc_files:
     _doc_text = _doc_path.read_text(encoding="utf-8")
     if "v1.116.0" not in _doc_text:
         _doc_errors.append("version " + _doc_name)
-    if _doc_name != "REPORT.md" and "449" not in _doc_text:
+    if _doc_name != "REPORT.md" and "450" not in _doc_text:
         _doc_errors.append("test-count " + _doc_name)
     for _stale in ("REVIEW.md", "工作树可能", "尚未提交", "HANDOFF §5"):
         if _stale in _doc_text:
