@@ -1,6 +1,6 @@
-# LibreLions / NANO68 项目审计（v1.115.0）
+# LibreLions / NANO68 项目审计（v1.116.0）
 
-- 审计日期：2026-11-29；审计基线：**v1.115.0**（审计时代码基线 `79113ac`）。本轮只重写文档、不改代码。
+- 审计日期：2026-11-29；审计基线：**v1.116.0**（收尾版）。本轮新增 4 项动态 async 行为测试（applyLight pending/完成/busy、失败释放、backupAsync 文件、restoreAsync 校验）与 ConfigPage 完整备份/还原 GUI；448 + 17 + visual 44/14 全 PASS。
 - 审计对象：MADLIONS NANO68，VID:PID `373B:1064`，固件 1.10（build `Apr  7 2025,18:22:58`，真机验证）。
 - 设备与安全基线：2026-11-27 经用户明确授权执行恢复出厂（0xEE）后，设备为**出厂默认状态**；新基准 `backups/BASELINE-FACTORY.json`（时间戳副本 `BASELINE-FACTORY-20261127.json` / `FULL-BACKUP7-20261127-202903.json`；本地材料、不入库），配置指纹 `e548b78f…1eb08f`，两次独立 dump 逐块一致，MT/TGL/DKS 孤儿槽位 0。校准数据固件不可读/不可备份，复位后校准状态未验证；**未经用户明确同意不要 restore 旧备份**。完整备份/基线/风险见 [HANDOFF.md](HANDOFF.md)「当前设备状态与安全警告」§3。
 - 文档定位：本文只描述**当前状态**，不是逐版本 changelog；已修复问题不再保留历史段落，也不引用已下线的历史文档。架构见 [PROJECT.md](PROJECT.md)，使用/协议见 [README.md](README.md)，多设备/HAL 见 [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)。
@@ -12,7 +12,7 @@
 **方法**：
 
 1. **静态**：逐文件核对数据流 `QML → backend → feature provider / adapter → n68`、写路径（回读/回滚）、设备身份与锁、CanonicalState/limits 契约、QML canonical-only 边界。
-2. **动态（本机复跑）**：`python tests/run_tests.py` → **444 PASS**（0 FAIL/0 SKIP）；`python tests/i18n_check.py` → **17 PASS**；`python tests/visual_check.py` → **44 图/14 组亮暗对 PASS**。
+2. **动态（本机复跑）**：`python tests/run_tests.py` → **448 PASS**（0 FAIL/0 SKIP）；`python tests/i18n_check.py` → **17 PASS**；`python tests/visual_check.py` → **44 图/14 组亮暗对 PASS**。
 3. **真机**：最近一次单真机 `python -m app --selftest` **0 QML warning**；`--shots` / `--shots-dark` 各 **14 页 0 warning**。真机写入/恢复/校验的历史结论来自设备基线记录，本轮审计不写设备。
 4. **对比（仅定位参考，不移植代码）**：官方 WebHID 驱动 bundle 的公开字符串/逆向记录；VIA/Vial、Wootility、Keychron Launcher、libhmk/ReConf 等公开功能说明。
 
@@ -34,11 +34,11 @@
 | [app/devices/](app/devices/) | HAL + features 4554 行（features/nano68 2687：api 717、catalogs 483、providers 1942、local_store 97）；adapter 暴露 family_metadata/device_uid 等平台边界 |
 | [app/qml/](app/qml/) | 24 个 `.qml`，12159 行（Main 994 + 11 页 8336 + 12 组件 2809；另有 2 个 qmldir 20 行）；10 个配置页面 + Main + DeviceLanding canonical-only |
 | [app/main.py](app/main.py) | 329 行：单实例锁、QTranslator/语言切换自动重启、`--selftest`/`--shots`/`--shots-dark`、teardown_qml |
-| 测试 | [tests/run_tests.py](tests/run_tests.py) 5993 行/444 项；[tests/i18n_check.py](tests/i18n_check.py) 157 行/17 项；[tests/visual_check.py](tests/visual_check.py) 186 行/44 图/14 对 |
+| 测试 | [tests/run_tests.py](tests/run_tests.py) 6060 行/448 项；[tests/i18n_check.py](tests/i18n_check.py) 157 行/17 项；[tests/visual_check.py](tests/visual_check.py) 186 行/44 图/14 对 |
 | i18n | zh_CN/en_US；[app/i18n.py](app/i18n.py) 431 行；TS 4558 行/814 条 0 unfinished；QM 99244 字节 |
 | GUI/设备 | PySide6 6.11+（本机 6.12）+ PyHuskarUI 0.7；仅 Windows；基础 NANO68 `373B:1064`/固件 1.10 单真机，Pro/Plus 无真机 |
 
-本次动态验证结果：444 项离线 check 全 PASS（0 FAIL/0 SKIP；本轮 async bridge contract 扩展 setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async/setPerkeyManyAsync/fillPerkeyAsync/travel 7 个 *Async/backupAsync/restoreAsync，测试数不变）；17 项 i18n 全 PASS；visual 44 图/14 组亮暗对全 PASS；单真机 selftest 与浅/暗截图均 0 QML warning。**注意**：测试是自定义 check 脚本而不是 pytest，无覆盖率统计；visual 是结构 smoke 而非像素 golden（见 §6）。
+本次动态验证结果：448 项离线 check 全 PASS（0 FAIL/0 SKIP；本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished））；17 项 i18n 全 PASS；visual 44 图/14 组亮暗对全 PASS；单真机 selftest 与浅/暗截图均 0 QML warning。**注意**：测试是自定义 check 脚本而不是 pytest，无覆盖率统计；visual 是结构 smoke 而非像素 golden（见 §6）。
 
 ## 3. 验证通过的事实
 
@@ -112,7 +112,7 @@
 
 ## 6. 测试覆盖不足
 
-现状：444 + 17 + 44/14 全通过，但都由自定义 check 脚本运行（不是 pytest），也没有覆盖率统计；重心在离线协议/后端逻辑/纯函数/golden，不覆盖真实 GUI 交互与真机异常时序。
+现状：448 + 17 + 44/14 全通过，但都由自定义 check 脚本运行（不是 pytest），也没有覆盖率统计；重心在离线协议/后端逻辑/纯函数/golden，不覆盖真实 GUI 交互与真机异常时序。
 
 - **QML 行为**：只有 1 个 offscreen fake harness（导航/能力门控/发布弹窗/设置控件存在性）+ 1 个静态守卫 `QML bridge has no flat dev consumer`；无页面切换、弹窗按钮、未保存保护、拖拽排序、主题切换、焦点/键盘操作等交互测试。
 - **视觉**：[tests/visual_check.py](tests/visual_check.py) 只检查尺寸/非空白/亮暗差异，属结构 smoke，不是像素 golden；样式回归仍依赖人工看截图。
@@ -141,12 +141,12 @@
 
 ## 9. 发布就绪度
 
-- **已具备**：版本统一 v1.115.0；444 + 17 + visual 44/14 全 PASS；单真机 selftest 0 QML warning；离线运行、日志本地不上传；LICENSE/NOTICE/THIRD_PARTY_NOTICES 与 9 份许可证文本齐全，关于页有 LGPL 声明/许可窗口；i18n zh/en；文档按当前状态重写。
+- **已具备**：版本统一 v1.116.0；448 + 17 + visual 44/14 全 PASS；单真机 selftest 0 QML warning；离线运行、日志本地不上传；LICENSE/NOTICE/THIRD_PARTY_NOTICES 与 9 份许可证文本齐全，关于页有 LGPL 声明/许可窗口；i18n zh/en；文档按当前状态重写。
 - **未具备**：无打包（用户明确暂缓）、无 CI、无代码签名、无自动更新；无 clean-machine 安装验证；仅 Windows；无固件升级；无诊断导出；[SettingsPage.qml](app/qml/pages/SettingsPage.qml) 的 GitHub URL 待确认；Pro/Plus 仍实验性。
 - **若将来发布，最小阻塞项**：PyInstaller `--onedir` 打包 + LGPL 合规（可替换 Qt/PySide6 库、携带许可文本）、CI 与签名、干净 Windows 安装验证、版本/更新说明定稿；不要宣称固件升级或多型号全功能。
 
 ## 10. 结论
 
-- 单台 NANO68 的日常配置已可用：写入回读/回滚/备份安全链路、危险操作确认、canonical-only QML 契约、HAL/providers 与 limits 数据驱动均已完成；离线测试 444 项、i18n 17 项、visual 44 图/14 对全 PASS。
+- 单台 NANO68 的日常配置已可用：写入回读/回滚/备份安全链路、危险操作确认、canonical-only QML 契约、HAL/providers 与 limits 数据驱动均已完成；离线测试 448 项、i18n 17 项、visual 44 图/14 对全 PASS。
 - 仍不是可发布产品：无打包/CI/签名/自动更新（用户暂缓），仅 Windows，无第二真机/Pro+Plus 真机验证；backend 边界部分完成（直接引用 31 行→14 行/实际调用 27→8，仍有 adapter/hid/io-observer 安全回退 seam）、capabilities 仍为 model-aware 静态声明（非设备上报）、异步 I/O 部分完成（select/refresh 读与 lighting/remap/macro/advanced/perkey/fill-clear/travel-perf/完整 backup+restore 写已异步，initial refresh、校准 begin/save/monitor 等仍同步）；macros 已 lazy 入 canonical、QML 行为测试与文档守卫已补，但 QML/多设备行为覆盖仍有限。
 - 审计判断：当前无已知 P0；最高风险是 P1 的架构边界/宏契约/能力来源/异步 I/O 与真机验证缺口；文档漂移本轮已消除，后续按 [ROADMAP.md](ROADMAP.md) 执行。

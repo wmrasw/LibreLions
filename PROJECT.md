@@ -1,6 +1,6 @@
-# LibreLions — NANO68 控制中心（v1.115.0）
+# LibreLions — NANO68 控制中心（v1.116.0，收尾版）
 
-> 第三方、非官方、完全离线的 MADLIONS NANO68（USB `373B:1064`）本地驱动与配置软件。当前版本 **v1.115.0**；交接、设备状态与安全警告见 [HANDOFF.md](HANDOFF.md)，审计/路线见 [AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)，多设备/HAL 设计见 [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)。本文件只描述当前架构与现状，不记录逐版本变更。
+> 第三方、非官方、完全离线的 MADLIONS NANO68（USB `373B:1064`）本地驱动与配置软件。当前版本 **v1.116.0**；交接、设备状态与安全警告见 [HANDOFF.md](HANDOFF.md)，审计/路线见 [AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)，多设备/HAL 设计见 [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)。本文件只描述当前架构与现状，不记录逐版本变更。
 
 ## 项目定位
 
@@ -15,7 +15,7 @@
 - **GUI**：PySide6（Qt for Python）6.11+，本机实测 6.12；PyHuskarUI 0.7（Ant Design for QML）+ HuskarUI；QML 自绘 68 键键盘图。
 - **驱动核心**：[n68.py](n68.py) 3156 行，仅 Python 标准库（ctypes 调用 Win32 HID）；CLI 29 个子命令、CMD 表 27 项；按物理设备的跨进程命名互斥锁；NANO68 家族白名单。
 - **i18n**：Qt 标准 qsTr/QTranslator/lupdate/lrelease；[app/i18n.py](app/i18n.py)（431 行）提供 `T()` 与 QML i18n 桥；当前仅 zh_CN / en_US。
-- **测试**：[tests/run_tests.py](tests/run_tests.py) 5993 行 444 项离线 check（自定义 checks，不是 pytest）；[tests/i18n_check.py](tests/i18n_check.py) 157 行 17 项；[tests/visual_check.py](tests/visual_check.py) 186 行做 44 图/14 组亮暗对结构检查。
+- **测试**：[tests/run_tests.py](tests/run_tests.py) 6060 行 448 项离线 check（自定义 checks，不是 pytest）；[tests/i18n_check.py](tests/i18n_check.py) 157 行 17 项；[tests/visual_check.py](tests/visual_check.py) 186 行做 44 图/14 组亮暗对结构检查。
 
 ## 目录与关键文件
 
@@ -89,7 +89,7 @@ NANO68 键盘
 ## 测试与验证
 
 ```bat
-python tests/run_tests.py          :: 444 项离线 check（无需设备）
+python tests/run_tests.py          :: 448 项离线 check（无需设备）
 python tests/i18n_check.py         :: 17 项 i18n 检查
 python tests/visual_check.py       :: 44 图 / 14 组亮暗对结构检查（需已有截图）
 python -m app --selftest           :: 单真机只读自检（截图到 docs/ui-main.png）；需设备
@@ -98,7 +98,7 @@ python -m app --shots-dark         :: 暗色 14 页截图（*-dark.png）；需�
 python tools/build_i18n.py         :: 重建 .ts/.qm（--extract / --compile 可分开）
 ```
 
-- 当前结果：run_tests **444 PASS**（本轮 async bridge contract 扩展 setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async/setPerkeyManyAsync/fillPerkeyAsync/travel 7 个 *Async/backupAsync/restoreAsync，测试数不变）；i18n_check **17 PASS**；visual_check **44 图/14 对 PASS**；单真机 selftest **0 QML warning**；`--shots` / `--shots-dark` 各 14 页 **0 warning**。
+- 当前结果：run_tests **448 PASS**（本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished））；i18n_check **17 PASS**；visual_check **44 图/14 对 PASS**；单真机 selftest **0 QML warning**；`--shots` / `--shots-dark` 各 14 页 **0 warning**。
 - 测试性质：自定义 check（不是 pytest）；覆盖离线协议/后端逻辑、HAL/多设备/锁/UID/选择、CanonicalState golden（含 lazy macros 投影）、QML 静态守卫与 fake harness（含 Remap/Advanced 重进 reset）、async bridge contract（select/refresh/applyLightAsync/setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async/setPerkeyManyAsync/fillPerkeyAsync/travel 7 个 *Async/backupAsync/restoreAsync）、7 文档版本/链接守卫；QML 行为覆盖仍有限。visual 是结构 smoke（尺寸/非空白/亮暗差异），不是像素级 golden。
 - 设备锁有同线程重入、跨进程争用超时、子进程退出后可获取 3 项离线回归；async 自动化覆盖限于 fake harness，真机端到端未验证。多设备仅单真机 + fake/patched 验证，双设备时序未验证。
 

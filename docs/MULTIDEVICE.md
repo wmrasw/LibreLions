@@ -1,4 +1,4 @@
-# 多键盘与硬件抽象层（实验性，v1.115.0）
+# 多键盘与硬件抽象层（实验性，v1.116.0；收尾版：4 项动态 async 行为测试 + ConfigPage 完整备份/还原）
 
 > 状态：**实验性**。单台真机 + fake/patched 多设备离线测试已验证；没有第二把实体键盘，真机双设备并发/热插拔时序尚未验证；Pro/Plus 无真机验证。相关入口：README「多设备与硬件抽象层（HAL）」、PROJECT「架构与数据流」。
 >
@@ -113,7 +113,7 @@ HAL 当前统一的是 **discovery / identity / session** 边界：适配器负�
 
 ## 11. 测试与验证
 
-- `python tests/run_tests.py`：**444** 项离线 check（本轮 async bridge contract 扩展 setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async/setPerkeyManyAsync/fillPerkeyAsync/travel 7 个 *Async/backupAsync/restoreAsync，测试数不变；自定义 checks，非 pytest），含 HAL、fake 多设备、选择/回滚/回主页、重复 serial 身份、per-device 锁、UID/迁移、CanonicalState/QML canonical-only、静态守卫 `QML bridge has no flat dev consumer`、CanonicalState lazy macros、model-aware 能力来源、Remap/Advanced 重进 reset、async bridge contract、7 文档版本/链接守卫、path 重枚举、同路径换机、断连卡 dismiss 等；全部 PASS。
+- `python tests/run_tests.py`：**448** 项离线 check（本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished）；自定义 checks，非 pytest），含 HAL、fake 多设备、选择/回滚/回主页、重复 serial 身份、per-device 锁、UID/迁移、CanonicalState/QML canonical-only、静态守卫 `QML bridge has no flat dev consumer`、CanonicalState lazy macros、model-aware 能力来源、Remap/Advanced 重进 reset、async bridge contract、7 文档版本/链接守卫、path 重枚举、同路径换机、断连卡 dismiss 等；全部 PASS。
 - `python tests/i18n_check.py`：17 项 PASS。
 - `python tests/visual_check.py`：44 图 / 14 组亮暗对 PASS；这是结构 smoke（尺寸/非空白/差异），不是像素 golden。
 - 单真机 `python -m app --selftest`：0 QML warning；`--shots` / `--shots-dark`：14 页 0 warning。

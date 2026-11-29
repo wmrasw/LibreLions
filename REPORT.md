@@ -1,6 +1,6 @@
 # 美加狮 MADLIONS NANO68 — 离线驱动逆向报告（历史记录）
 
-> **历史逆向记录**：初版 2026-11-22；最后修订 2026-11-29（对应当前项目 LibreLions v1.115.0，HEAD 79113ac）。本文保留逆向过程、协议与历史结论；**当前实现状态、页面/命令入口与版本事实以 PROJECT.md、README.md 为准**，本报告不再维护逐版本更新摘要。
+> **历史逆向记录**：初版 2026-11-22；最后修订 2026-11-29（对应当前项目 LibreLions v1.116.0 收尾版：4 项动态 async 行为测试 + ConfigPage 完整备份/还原，HEAD 79113ac）。本文保留逆向过程、协议与历史结论；**当前实现状态、页面/命令入口与版本事实以 PROJECT.md、README.md 为准**，本报告不再维护逐版本更新摘要。
 > 对象：接在本机上的实体键盘（USB 373B:1064，固件 1.10，build "Apr  7 2025,18:22:58"）
 > 方法：官方 WebHID 驱动 bundle 反混淆（archive/webdriver/webdriver/）+ 实机读写抓包 + 官方界面逐项对照。后续写入测试均先整盘备份、结束后回滚并校验；校准流程曾在真机验证（校准数据固件不可读）。
 > **设备安全**：2026-11-27 经用户授权执行过一次恢复出厂，当前设备为出厂默认；校准状态未验证；完整备份/基线见 HANDOFF §3，**未经用户同意不要 restore 旧备份**。
@@ -469,7 +469,7 @@ keymap 条目（3 字节）与数据块：
 
 ### 16.1 实现状态入口
 
-本报告不再维护命令/页面逐项状态表（旧表已过时）。当前 CLI 子命令、GUI 页面、CanonicalState/QML 架构与测试事实以 **README.md / PROJECT.md** 为准：GUI 为 PySide6 + QML（24 个 QML 文件；10 个配置页面 + Main + DeviceLanding canonical-only；CanonicalState 含 lazy macros 段，能力来源为 model-aware 静态 profile/source、非设备上报；async read 切片：selectDeviceAsync/refreshAsync 复用单 QThread 做只读状态读取；lighting 异步写切片：applyLightAsync/applyLightRequested 复用同一 worker 做校验/apply/回读；remap 异步写切片：setKeyAsync/resetKeyAsync/remapRequested 复用同一 worker 做校验/写键/回读；macro 异步写切片：writeMacroAsync/macroWriteRequested 复用同一 worker 做读宏区/合并/写/回读；advanced bind 异步写切片：bind*Async/advancedBindRequested 复用同一 worker 做高级键五类绑定/回读；perkey RGB 异步写切片：setPerkeyManyAsync/perkeyManyRequested 复用同一 worker 做逐键 RGB 写/回读；fill/clear 批量异步：fillPerkeyAsync/fillPerkeyRequested 复用同一 worker 做全盘写入/回读；travel/perf 批量异步：travelBatchRequested 复用同一 worker 做行程/性能批量写/回读；完整备份/还原：backupAsync/restoreAsync 复用 worker 做备份/还原（ConfigPage 卡片））；离线测试 444 项（本轮 async bridge contract 扩展 setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async/setPerkeyManyAsync/fillPerkeyAsync/travel 7 个 *Async/backupAsync/restoreAsync，测试数不变）、i18n 17 项、visual 44 图 / 14 组亮暗对均通过（自定义 check，非 pytest）。
+本报告不再维护命令/页面逐项状态表（旧表已过时）。当前 CLI 子命令、GUI 页面、CanonicalState/QML 架构与测试事实以 **README.md / PROJECT.md** 为准：GUI 为 PySide6 + QML（24 个 QML 文件；10 个配置页面 + Main + DeviceLanding canonical-only；CanonicalState 含 lazy macros 段，能力来源为 model-aware 静态 profile/source、非设备上报；async read 切片：selectDeviceAsync/refreshAsync 复用单 QThread 做只读状态读取；lighting 异步写切片：applyLightAsync/applyLightRequested 复用同一 worker 做校验/apply/回读；remap 异步写切片：setKeyAsync/resetKeyAsync/remapRequested 复用同一 worker 做校验/写键/回读；macro 异步写切片：writeMacroAsync/macroWriteRequested 复用同一 worker 做读宏区/合并/写/回读；advanced bind 异步写切片：bind*Async/advancedBindRequested 复用同一 worker 做高级键五类绑定/回读；perkey RGB 异步写切片：setPerkeyManyAsync/perkeyManyRequested 复用同一 worker 做逐键 RGB 写/回读；fill/clear 批量异步：fillPerkeyAsync/fillPerkeyRequested 复用同一 worker 做全盘写入/回读；travel/perf 批量异步：travelBatchRequested 复用同一 worker 做行程/性能批量写/回读；完整备份/还原：backupAsync/restoreAsync 复用 worker 做备份/还原（ConfigPage 卡片））；离线测试 448 项（本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished））、i18n 17 项、visual 44 图 / 14 组亮暗对均通过（自定义 check，非 pytest）。
 
 ### 16.2 安全设计（当前仍有效）
 
