@@ -540,6 +540,51 @@ def _adv_failure_message(exc, undo, path=None) -> str:
     return text + T("；回滚失败，请检查连接后重试")
 
 
+#: Failure message formats of the advanced-key bind slots, keyed by the
+#: _advanced_bind_work() action token.  These are the exact strings the
+#: synchronous bind* slots used before the async split, so both paths (and the
+#: existing translations) keep one wording.
+_ADV_BIND_FAILURE_FORMATS = {
+    "mt": "绑定 MT 失败：%s",
+    "dks": "绑定 DKS 失败：%s",
+    "tgl": "绑定 TGL 失败：%s",
+    "pair": "绑定配对失败：%s",
+    "macro": "绑定宏失败：%s",
+}
+
+
+def _advanced_bind_success_text(result: dict) -> str:
+    """User/toast text for one successful advancedBind worker result."""
+    action = str(result.get("action") or "")
+    if action == "mt":
+        return T("已绑定 MT：单击 %s / 按住 %s（%dms）") % (
+            result.get("tap"), result.get("hold"),
+            int(result.get("delay_raw") or 0) * 10)
+    if action == "dks":
+        return T("已绑定 DKS（4 段深度 + 4 个动作 + 区间掩码）")
+    if action == "tgl":
+        return T("已绑定 TGL：切换 %s") % str(result.get("target") or "")
+    if action == "pair":
+        if result.get("already_paired"):
+            return str(result.get("message") or T("该配对已存在"))
+        if result.get("socd_updated"):
+            return T("已更新 SOCD 优先模式：") + str(result.get("mode") or "")
+        return T("已绑定 %s 配对（搭档键 #%d）") % (
+            str(result.get("kind") or "").upper(),
+            int(result.get("partner") or 0))
+    if action == "macro":
+        return T("已绑定宏 M%d") % int(result.get("number") or 0)
+    return str(result.get("message") or "")
+
+
+def _advanced_bind_failure_text(result: dict) -> str:
+    """User/toast text for one failed advancedBind worker result."""
+    action = str(result.get("action") or "")
+    message = str(result.get("message") or T("未知错误"))
+    fmt = _ADV_BIND_FAILURE_FORMATS.get(action)
+    return (T(fmt) % message) if fmt else message
+
+
 def _write_json_atomic(path: str, payload) -> None:
     """Write JSON through a temp file + os.replace so profiles survive crashes."""
     tmp = path + ".tmp"
@@ -682,7 +727,7 @@ class _HidOpWorker(QObject):
     def _report(self, text: str) -> None:
         self.stageChanged.emit(str(text))
 
-    def _run(self, op: str, func) -> None:
+    def _run(self, op: str, func, extra=None) -> None:
         try:
             result = func()
         except (Exception, SystemExit) as exc:  # noqa: BLE001
@@ -694,6 +739,11 @@ class _HidOpWorker(QObject):
         try:
             payload = dict(result or {})
             payload.setdefault("op", op)
+            # Optional request metadata (e.g. the advanced-bind action) must
+            # survive a failure payload so the owner thread can pick the same
+            # user message prefix the synchronous path used.
+            for key, value in (extra or {}).items():
+                payload.setdefault(key, value)
             self.finished.emit(op, payload)
         except Exception as exc:  # noqa: BLE001 - contract violation must not wedge the worker
             logger.opt(exception=True).error("后台设备操作结果无法回传（{}）：{}", op, exc)
@@ -726,6 +776,21 @@ class _HidOpWorker(QObject):
     def runWriteMacro(self, args) -> None:
         self._run("writeMacro", lambda: self._backend._write_macro_work(
             list(args or []), self._report))
+
+    @Slot("QVariantList")
+    def runAdvancedBind(self, args) -> None:
+        """Run one advanced-key bind transaction in the background.
+
+        Args are [action, ...] exactly like the matching synchronous bind*
+        slot.  _advanced_bind_work() is QObject-free; the read-back snapshot
+        travels in the queued finished() payload and is applied by the owner
+        thread in _finish_long_op().  The action is passed as result metadata
+        so a raised failure keeps the same per-action message prefix.
+        """
+        args = list(args or [])
+        action = str(args[0]) if args else ""
+        self._run("advancedBind", lambda: self._backend._advanced_bind_work(
+            args, self._report), {"action": action})
 
     @Slot(str)
     def runReadState(self, path) -> None:
@@ -776,6 +841,7 @@ class Backend(QObject):
     applyLightRequested = Signal("QVariantList")  # 请求队列（main -> worker）
     remapRequested = Signal("QVariantList")       # 请求队列（main -> worker）
     macroWriteRequested = Signal("QVariantList")  # 请求队列（main -> worker）
+    advancedBindRequested = Signal("QVariantList")  # 高级键绑定（main -> worker）
     readStateRequested = Signal(str)          # 状态读请求（main -> worker, path）
 
     def __init__(self) -> None:
@@ -2129,7 +2195,10 @@ class Backend(QObject):
         # Without skipping it every stack walker matched apply_io and said
         # 正在应用修改… even for a pure device read.
         skip = {'_on_io', '_action_label', '_apply_io',
-                '_device_session', '_open_hal_session'}
+                '_device_session', '_open_hal_session',
+                # The shared advanced-bind body sits between the session and
+                # the public bind* slot; keep the slot's caption (正在应用修改…).
+                '_advanced_bind_work'}
         while frame is not None:
             if os.path.abspath(frame.f_code.co_filename) == os.path.abspath(__file__):
                 name = frame.f_code.co_name
@@ -2254,6 +2323,7 @@ class Backend(QObject):
             # write ops keep their feature-specific captions.
             self._busy_text = (T("正在应用性能设置…") if op == "applyPerf"
                                else T("正在恢复出厂设置…") if op == "factoryReset"
+                               else T("正在应用修改…") if op == "advancedBind"
                                else self._busy_label_for(op))
             self._busy = True
             self._busy_since = time.monotonic()
@@ -2297,6 +2367,8 @@ class Backend(QObject):
                 worker.runRemap, Qt.ConnectionType.QueuedConnection)
             self.macroWriteRequested.connect(
                 worker.runWriteMacro, Qt.ConnectionType.QueuedConnection)
+            self.advancedBindRequested.connect(
+                worker.runAdvancedBind, Qt.ConnectionType.QueuedConnection)
             self.readStateRequested.connect(
                 worker.runReadState, Qt.ConnectionType.QueuedConnection)
             worker.stageChanged.connect(
@@ -2341,6 +2413,8 @@ class Backend(QObject):
                 self.remapRequested.emit(list(args))
             elif op == "writeMacro":
                 self.macroWriteRequested.emit(list(args))
+            elif op == "advancedBind":
+                self.advancedBindRequested.emit(list(args))
             else:
                 raise ValueError(T("未知后台操作：%s") % op)
         except Exception as exc:  # noqa: BLE001
@@ -2538,20 +2612,32 @@ class Backend(QObject):
                 else:
                     text = T("宏 M%d 已保存（%d 步）") % (
                         int(result.get("number") or 0), int(result.get("steps") or 0))
+            elif op == "advancedBind":
+                # One shared message table for MT/DKS/TGL/pair/macro; the
+                # action travels with the worker payload (also on failures).
+                text = _advanced_bind_success_text(result)
             else:
                 text = T("已恢复出厂设置（配置备份：%s）") % result.get("saved")
             self._say(text)
-            result["message"] = text
+            if op == "advancedBind" and result.get("message"):
+                # Pair already exists / SOCD priority update keep their old
+                # reply message; the toast above already used the live text.
+                result["message"] = str(result.get("message"))
+            else:
+                result["message"] = text
             return result
         if op == "writeMacro":
             self._clear_canonical_macros()
-        prefix = (T("性能设置失败") if op == "applyPerf"
-                  else T("灯效写入失败") if op == "applyLight"
-                  else T("改键失败") if op == "remap" and result.get("action") == "setKey"
-                  else T("恢复失败") if op == "remap"
-                  else T("保存宏失败") if op == "writeMacro"
-                  else T("恢复出厂设置失败"))
-        text = "%s：%s" % (prefix, result.get("message") or T("未知错误"))
+        if op == "advancedBind":
+            text = _advanced_bind_failure_text(result)
+        else:
+            prefix = (T("性能设置失败") if op == "applyPerf"
+                      else T("灯效写入失败") if op == "applyLight"
+                      else T("改键失败") if op == "remap" and result.get("action") == "setKey"
+                      else T("恢复失败") if op == "remap"
+                      else T("保存宏失败") if op == "writeMacro"
+                      else T("恢复出厂设置失败"))
+            text = "%s：%s" % (prefix, result.get("message") or T("未知错误"))
         logger.warning("{}", text)
         self._say(text)
         result["message"] = text
@@ -3792,210 +3878,316 @@ class Backend(QObject):
     def keyOptions(self):
         return _key_options()
 
+    def _advanced_bind_work(self, args, stage=None) -> dict:
+        """Blocking advanced-key bind transaction + read-back, worker-safe.
+
+        *args* = [action, ...] with action "mt" / "dks" / "tgl" / "pair" /
+        "macro" and the same trailing parameters as the matching bind* slot.
+        The provider transactions (bytes, undo log, read-back verification and
+        the in-session rollback lambda) are unchanged; on success the read-back
+        state snapshot is returned for the owner thread (_finish_long_op) and
+        every failure is raised so _HidOpWorker reports it through finished().
+        No QObject mutation, message emission or canonical refresh happens here
+        and only self._device_path is read from the Backend.
+        """
+        args = list(args or [])
+        if not args:
+            raise ValueError("advanced bind action required")
+        action = str(args[0])
+        if stage is not None:
+            stage(T("正在应用修改…"))
+        undo = None
+        extra = {}
+        try:
+            if action == "mt":
+                if len(args) != 6:
+                    raise ValueError("mt expects 6 arguments")
+                layer, index = int(args[1]), int(args[2])
+                tap, hold = str(args[3]), str(args[4])
+                delay = int(args[5])
+                if not (10 <= delay <= 1000):
+                    raise ValueError(T("MT 判定延迟必须在 10..1000ms"))
+                provider = self._feature_provider("advanced")
+                with self._device_session() as kb:
+                    kb.start()
+                    result = provider.write_mt(
+                        kb, layer, index, tap, hold, delay,
+                        rollback=lambda item: _adv_rollback(
+                            kb, item, self._device_path))
+                    kb.stop()
+                data = result.data or {}
+                undo = data.get("undo")
+                slot = int(data.get("slot") or 0)
+                if (bytes(data.get("mt2") or b"")[slot * 6:slot * 6 + 6]
+                        != bytes(data.get("payload") or b"")
+                        or bytes(data.get("km2") or b"")[3 * index:3 * index + 3]
+                        != bytes(data.get("entry") or b"")):
+                    raise RuntimeError(T("回读校验不一致"))
+                undo = None
+                extra = {"tap": tap, "hold": hold,
+                         "delay_raw": int(data.get("delay_raw") or 0),
+                         "num": slot, "slot": slot}
+            elif action == "dks":
+                if len(args) != 15:
+                    raise ValueError("dks expects 15 arguments")
+                layer, index = int(args[1]), int(args[2])
+                a1, a2, a3, a4 = str(args[3]), str(args[4]), str(args[5]), str(args[6])
+                d1, d2, d3, d4 = args[7], args[8], args[9], args[10]
+                m1, m2, m3, m4 = args[11], args[12], args[13], args[14]
+                provider = self._feature_provider("advanced")
+                tokens = [a1, a2, a3, a4]
+                masks = [int(x) for x in (m1, m2, m3, m4)]
+                actions, masks, selected = provider.build_dks_actions(tokens, masks)
+                if selected == 0:
+                    raise ValueError(T("至少选择一个动作"))
+                depths = [provider.depth_raw(x) for x in (d1, d2, d3, d4)]
+                if any(not (0 <= m <= 0x3FF) for m in masks):
+                    raise ValueError(T("DKS 区间掩码必须在 0..0x3FF"))
+                if all(m == 0 for m in masks):
+                    raise ValueError(T("至少拖选一个区间，否则按键会失灵"))
+                with self._device_session() as kb:
+                    kb.start()
+                    result = provider.write_dks(
+                        kb, layer, index, actions, masks, depths,
+                        rollback=lambda item: _adv_rollback(
+                            kb, item, self._device_path))
+                    kb.stop()
+                data = result.data or {}
+                undo = data.get("undo")
+                slot = int(data.get("slot") or 0)
+                if (bytes(data.get("dsk2") or b"")[slot * 24:slot * 24 + 24]
+                        != bytes(data.get("block") or b"")
+                        or bytes(data.get("km2") or b"")[3 * index:3 * index + 3]
+                        != bytes(data.get("entry") or b"")):
+                    raise RuntimeError(T("回读校验不一致"))
+                undo = None
+                extra = {"num": slot, "slot": slot}
+            elif action == "tgl":
+                if len(args) != 4:
+                    raise ValueError("tgl expects 4 arguments")
+                layer, index = int(args[1]), int(args[2])
+                target = str(args[3])
+                provider = self._feature_provider("advanced")
+                with self._device_session() as kb:
+                    kb.start()
+                    result = provider.write_tgl(
+                        kb, layer, index, target,
+                        rollback=lambda item: _adv_rollback(
+                            kb, item, self._device_path))
+                    kb.stop()
+                data = result.data or {}
+                undo = data.get("undo")
+                slot = int(data.get("slot") or 0)
+                if (bytes(data.get("tgl2") or b"")[slot * 3:slot * 3 + 3]
+                        != bytes(data.get("act") or b"")
+                        or bytes(data.get("km2") or b"")[3 * index:3 * index + 3]
+                        != bytes(data.get("entry") or b"")):
+                    raise RuntimeError(T("回读校验不一致"))
+                undo = None
+                extra = {"target": target, "num": slot, "slot": slot}
+            elif action == "pair":
+                if len(args) != 6:
+                    raise ValueError("pair expects 6 arguments")
+                layer, index = int(args[1]), int(args[2])
+                partner = int(args[3])
+                kind, mode = str(args[4]), str(args[5])
+                provider = self._feature_provider("advanced")
+                if partner == index:
+                    raise ValueError(T("搭档键不能是自己"))
+                if not (0 <= index < 128 and 0 <= partner < 128):
+                    raise ValueError(T("按键索引超出范围"))
+                if provider.pair_type(kind) is None:
+                    raise ValueError(T("未知配对类型：") + str(kind))
+                with self._device_session() as kb:
+                    kb.start()
+                    result = provider.write_pair(
+                        kb, layer, index, partner, kind, mode,
+                        rollback=lambda item: _adv_rollback(
+                            kb, item, self._device_path))
+                    kb.stop()
+                data = result.data or {}
+                undo = data.get("undo")
+                if data.get("already_paired"):
+                    # Nothing was written: keep the synchronous early-return
+                    # contract (no state refresh) and reuse the provider text.
+                    return {"ok": True, "action": "pair", "num": partner,
+                            "partner": partner, "kind": kind, "mode": mode,
+                            "already_paired": True,
+                            "message": data.get("message") or T("该配对已存在")}
+                if data.get("socd_updated"):
+                    undo = None
+                    extra = {"socd_updated": True, "mode": mode, "kind": kind,
+                             "partner": partner, "num": partner,
+                             "message": T("SOCD 优先模式已更新")}
+                else:
+                    s1 = int(data.get("s1") or 0)
+                    s2 = int(data.get("s2") or 0)
+                    mt2 = bytes(data.get("mt2") or b"")
+                    km2 = bytes(data.get("km2") or b"")
+                    ok = (mt2[s1 * 6:s1 * 6 + 6] == bytes(data.get("slot1") or b"")
+                          and mt2[s2 * 6:s2 * 6 + 6] == bytes(data.get("slot2") or b"")
+                          and km2[3 * index:3 * index + 3]
+                              == bytes(data.get("ke1") or b"")
+                          and km2[3 * partner:3 * partner + 3]
+                              == bytes(data.get("ke2") or b""))
+                    travel_expected = data.get("travel_expected")
+                    if travel_expected is not None:
+                        travel2 = bytes(data.get("travel2") or b"")
+                        expected1, expected2 = travel_expected
+                        ok = ok and (travel2[index * 8:index * 8 + 8]
+                                     == bytes(expected1))
+                        ok = ok and (travel2[partner * 8:partner * 8 + 8]
+                                     == bytes(expected2))
+                    if not ok:
+                        raise RuntimeError(T("回读校验不一致"))
+                    undo = None
+                    extra = {"partner": partner, "kind": kind, "mode": mode,
+                             "num": partner}
+            elif action == "macro":
+                if len(args) != 4:
+                    raise ValueError("macro expects 4 arguments")
+                layer, index = int(args[1]), int(args[2])
+                number = int(args[3])
+                if not (1 <= number <= 10):
+                    raise ValueError(T("宏编号必须在 1..10"))
+                provider = self._feature_provider("macros")
+                with self._device_session() as kb:
+                    kb.start()
+                    result = provider.bind_macro(kb, layer, index, number)
+                    kb.stop()
+                if not result.ok:
+                    raise RuntimeError(result.message)
+                data = result.data or {}
+                if bytes(data.get("back") or b"") != bytes(data.get("entry") or b""):
+                    raise RuntimeError(T("回读校验不一致"))
+                extra = {"number": number, "num": number}
+            else:
+                raise ValueError("unknown advanced bind action: %s" % action)
+        except Exception as exc:  # noqa: BLE001 - transaction failure policy
+            undo = getattr(exc, "undo", undo)
+            raise RuntimeError(
+                _adv_failure_message(exc, undo, self._device_path)) from exc
+        if stage is not None:
+            stage(T("正在读取设备状态…"))
+        payload = {"ok": True, "action": action, "state": self._read_state_data()}
+        payload.update(extra)
+        return payload
+
     @Slot(int, int, str, str, int, result="QVariantMap")
     def bindMT(self, layer, index, tap, hold, delay) -> dict:
-        """Bind tap-hold (MT). Phase 1: transaction bytes in Nano68AdvancedProvider."""
+        """Synchronous MT bind (internal/CLI compatibility; QML uses bindMTAsync)."""
         guard = self._feature_guard("advanced")
         if guard:
             return guard
-        undo = None
         try:
-            if not (10 <= delay <= 1000):
-                raise ValueError(T("MT 判定延迟必须在 10..1000ms"))
-            provider = self._feature_provider("advanced")
-            with self._device_session() as kb:
-                kb.start()
-                result = provider.write_mt(
-                    kb, int(layer), int(index), tap, hold, delay,
-                    rollback=lambda item: _adv_rollback(kb, item,
-                                                        self._device_path))
-                kb.stop()
-            data = result.data or {}
-            undo = data.get("undo")
-            slot = int(data.get("slot") or 0)
-            if (bytes(data.get("mt2") or b"")[slot * 6:slot * 6 + 6]
-                    != bytes(data.get("payload") or b"")
-                    or bytes(data.get("km2") or b"")[3 * index:3 * index + 3]
-                    != bytes(data.get("entry") or b"")):
-                raise RuntimeError(T("回读校验不一致"))
-            undo = None
-            self._refresh_after_write()
-            delay_raw = int(data.get("delay_raw") or 0)
-            self._say(T("已绑定 MT：单击 %s / 按住 %s（%dms）") % (
-                tap, hold, delay_raw * 10))
-            return {"ok": True}
+            result = self._advanced_bind_work(
+                ["mt", layer, index, tap, hold, delay], self._set_busy_stage)
+            return self._finish_long_op("advancedBind", result)
         except Exception as exc:  # noqa: BLE001
-            undo = getattr(exc, "undo", undo)
-            msg = _adv_failure_message(exc, undo, self._device_path)
-            self._say(T("绑定 MT 失败：%s") % msg)
-            return {"ok": False, "message": msg}
+            self._say(T("绑定 MT 失败：%s") % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, str, str, int, result="QVariantMap")
+    def bindMTAsync(self, layer, index, tap, hold, delay) -> dict:
+        """Start one MT bind in the background; returns pending at once."""
+        guard = self._feature_guard("advanced")
+        if guard:
+            return guard
+        return self._start_async_op(
+            "advancedBind", ("mt", layer, index, tap, hold, delay))
 
     @Slot(int, int, str, str, str, str, float, float, float, float, int, int, int, int, result="QVariantMap")
     def bindDKS(self, layer, index, a1, a2, a3, a4, d1, d2, d3, d4, m1, m2, m3, m4) -> dict:
-        """Bind a DKS action set. Phase 1: transaction bytes in Nano68AdvancedProvider."""
+        """Synchronous DKS bind (internal/CLI compatibility; QML uses bindDKSAsync)."""
         guard = self._feature_guard("advanced")
         if guard:
             return guard
-        undo = None
         try:
-            provider = self._feature_provider("advanced")
-            tokens = [a1, a2, a3, a4]
-            masks = [int(x) for x in (m1, m2, m3, m4)]
-            actions, masks, selected = provider.build_dks_actions(tokens, masks)
-            if selected == 0:
-                raise ValueError(T("至少选择一个动作"))
-            depths = [provider.depth_raw(x) for x in (d1, d2, d3, d4)]
-            if any(not (0 <= m <= 0x3FF) for m in masks):
-                raise ValueError(T("DKS 区间掩码必须在 0..0x3FF"))
-            if all(m == 0 for m in masks):
-                raise ValueError(T("至少拖选一个区间，否则按键会失灵"))
-            with self._device_session() as kb:
-                kb.start()
-                result = provider.write_dks(
-                    kb, int(layer), int(index), actions, masks, depths,
-                    rollback=lambda item: _adv_rollback(kb, item,
-                                                        self._device_path))
-                kb.stop()
-            data = result.data or {}
-            undo = data.get("undo")
-            slot = int(data.get("slot") or 0)
-            if (bytes(data.get("dsk2") or b"")[slot * 24:slot * 24 + 24]
-                    != bytes(data.get("block") or b"")
-                    or bytes(data.get("km2") or b"")[3 * index:3 * index + 3]
-                    != bytes(data.get("entry") or b"")):
-                raise RuntimeError(T("回读校验不一致"))
-            undo = None
-            self._refresh_after_write()
-            self._say(T("已绑定 DKS（4 段深度 + 4 个动作 + 区间掩码）"))
-            return {"ok": True}
+            result = self._advanced_bind_work(
+                ["dks", layer, index, a1, a2, a3, a4,
+                 d1, d2, d3, d4, m1, m2, m3, m4], self._set_busy_stage)
+            return self._finish_long_op("advancedBind", result)
         except Exception as exc:  # noqa: BLE001
-            undo = getattr(exc, "undo", undo)
-            msg = _adv_failure_message(exc, undo, self._device_path)
-            self._say(T("绑定 DKS 失败：%s") % msg)
-            return {"ok": False, "message": msg}
+            self._say(T("绑定 DKS 失败：%s") % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, str, str, str, str, float, float, float, float, int, int, int, int, result="QVariantMap")
+    def bindDKSAsync(self, layer, index, a1, a2, a3, a4, d1, d2, d3, d4, m1, m2, m3, m4) -> dict:
+        """Start one DKS bind in the background; returns pending at once."""
+        guard = self._feature_guard("advanced")
+        if guard:
+            return guard
+        return self._start_async_op(
+            "advancedBind", ("dks", layer, index, a1, a2, a3, a4,
+                             d1, d2, d3, d4, m1, m2, m3, m4))
 
     @Slot(int, int, str, result="QVariantMap")
     def bindTGL(self, layer, index, target) -> dict:
-        """Bind a toggle. Phase 1: transaction bytes in Nano68AdvancedProvider."""
+        """Synchronous TGL bind (internal/CLI compatibility; QML uses bindTGLAsync)."""
         guard = self._feature_guard("advanced")
         if guard:
             return guard
-        undo = None
         try:
-            provider = self._feature_provider("advanced")
-            with self._device_session() as kb:
-                kb.start()
-                result = provider.write_tgl(
-                    kb, int(layer), int(index), target,
-                    rollback=lambda item: _adv_rollback(kb, item,
-                                                        self._device_path))
-                kb.stop()
-            data = result.data or {}
-            undo = data.get("undo")
-            slot = int(data.get("slot") or 0)
-            if (bytes(data.get("tgl2") or b"")[slot * 3:slot * 3 + 3]
-                    != bytes(data.get("act") or b"")
-                    or bytes(data.get("km2") or b"")[3 * index:3 * index + 3]
-                    != bytes(data.get("entry") or b"")):
-                raise RuntimeError(T("回读校验不一致"))
-            undo = None
-            self._refresh_after_write()
-            self._say(T("已绑定 TGL：切换 %s") % target)
-            return {"ok": True}
+            result = self._advanced_bind_work(
+                ["tgl", layer, index, target], self._set_busy_stage)
+            return self._finish_long_op("advancedBind", result)
         except Exception as exc:  # noqa: BLE001
-            undo = getattr(exc, "undo", undo)
-            msg = _adv_failure_message(exc, undo, self._device_path)
-            self._say(T("绑定 TGL 失败：%s") % msg)
-            return {"ok": False, "message": msg}
+            self._say(T("绑定 TGL 失败：%s") % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, str, result="QVariantMap")
+    def bindTGLAsync(self, layer, index, target) -> dict:
+        """Start one TGL bind in the background; returns pending at once."""
+        guard = self._feature_guard("advanced")
+        if guard:
+            return guard
+        return self._start_async_op("advancedBind", ("tgl", layer, index, target))
 
     @Slot(int, int, int, str, str, result="QVariantMap")
     def bindPair(self, layer, index, partner, kind, mode) -> dict:
-        """Pair two keys (RS/OKS/SOCD). Phase 1: bytes in Nano68AdvancedProvider."""
+        """Synchronous pair bind (internal/CLI compatibility; QML uses bindPairAsync)."""
         guard = self._feature_guard("advanced")
         if guard:
             return guard
-        undo = None
         try:
-            provider = self._feature_provider("advanced")
-            if partner == index:
-                raise ValueError(T("搭档键不能是自己"))
-            if not (0 <= index < 128 and 0 <= partner < 128):
-                raise ValueError(T("按键索引超出范围"))
-            if provider.pair_type(kind) is None:
-                raise ValueError(T("未知配对类型：") + str(kind))
-            with self._device_session() as kb:
-                kb.start()
-                result = provider.write_pair(
-                    kb, int(layer), int(index), int(partner), str(kind), mode,
-                    rollback=lambda item: _adv_rollback(kb, item,
-                                                        self._device_path))
-                kb.stop()
-            data = result.data or {}
-            undo = data.get("undo")
-            if data.get("already_paired"):
-                return {"ok": True,
-                        "message": data.get("message") or T("该配对已存在")}
-            if data.get("socd_updated"):
-                undo = None
-                self._refresh_after_write()
-                self._say(T("已更新 SOCD 优先模式：") + str(mode))
-                return {"ok": True, "message": T("SOCD 优先模式已更新")}
-            s1 = int(data.get("s1") or 0)
-            s2 = int(data.get("s2") or 0)
-            mt2 = bytes(data.get("mt2") or b"")
-            km2 = bytes(data.get("km2") or b"")
-            ok = (mt2[s1 * 6:s1 * 6 + 6] == bytes(data.get("slot1") or b"")
-                  and mt2[s2 * 6:s2 * 6 + 6] == bytes(data.get("slot2") or b"")
-                  and km2[3 * index:3 * index + 3] == bytes(data.get("ke1") or b"")
-                  and km2[3 * partner:3 * partner + 3]
-                      == bytes(data.get("ke2") or b""))
-            travel_expected = data.get("travel_expected")
-            if travel_expected is not None:
-                travel2 = bytes(data.get("travel2") or b"")
-                expected1, expected2 = travel_expected
-                ok = ok and (travel2[index * 8:index * 8 + 8]
-                             == bytes(expected1))
-                ok = ok and (travel2[partner * 8:partner * 8 + 8]
-                             == bytes(expected2))
-            if not ok:
-                raise RuntimeError(T("回读校验不一致"))
-            undo = None
-            self._refresh_after_write()
-            self._say(T("已绑定 %s 配对（搭档键 #%d）") % (str(kind).upper(),
-                                                         partner))
-            return {"ok": True}
+            result = self._advanced_bind_work(
+                ["pair", layer, index, partner, kind, mode],
+                self._set_busy_stage)
+            return self._finish_long_op("advancedBind", result)
         except Exception as exc:  # noqa: BLE001
-            undo = getattr(exc, "undo", undo)
-            msg = _adv_failure_message(exc, undo, self._device_path)
-            self._say(T("绑定配对失败：%s") % msg)
-            return {"ok": False, "message": msg}
+            self._say(T("绑定配对失败：%s") % exc)
+            return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, int, str, str, result="QVariantMap")
+    def bindPairAsync(self, layer, index, partner, kind, mode) -> dict:
+        """Start one pair bind in the background; returns pending at once."""
+        guard = self._feature_guard("advanced")
+        if guard:
+            return guard
+        return self._start_async_op(
+            "advancedBind", ("pair", layer, index, partner, kind, mode))
 
     @Slot(int, int, int, result="QVariantMap")
     def bindMacro(self, layer, index, number) -> dict:
-        """Bind a macro to a key. Phase 1: protocol in Nano68MacroProvider."""
+        """Synchronous macro bind (internal/CLI compatibility; QML uses bindMacroAsync)."""
         guard = self._feature_guard("macros.bind")
         if guard:
             return guard
         try:
-            if not (1 <= number <= 10):
-                raise ValueError(T("宏编号必须在 1..10"))
-            provider = self._feature_provider("macros")
-            with self._device_session() as kb:
-                kb.start()
-                result = provider.bind_macro(kb, int(layer), int(index),
-                                             int(number))
-                kb.stop()
-            if not result.ok:
-                raise RuntimeError(result.message)
-            data = result.data or {}
-            if bytes(data.get("back") or b"") != bytes(data.get("entry") or b""):
-                raise RuntimeError(T("回读校验不一致"))
-            self._refresh_after_write()
-            self._say(T("已绑定宏 M%d") % number)
-            return {"ok": True}
+            result = self._advanced_bind_work(
+                ["macro", layer, index, number], self._set_busy_stage)
+            return self._finish_long_op("advancedBind", result)
         except Exception as exc:  # noqa: BLE001
             self._say(T("绑定宏失败：%s") % exc)
             return {"ok": False, "message": str(exc)}
+
+    @Slot(int, int, int, result="QVariantMap")
+    def bindMacroAsync(self, layer, index, number) -> dict:
+        """Start one macro bind in the background; returns pending at once."""
+        guard = self._feature_guard("macros.bind")
+        if guard:
+            return guard
+        return self._start_async_op("advancedBind", ("macro", layer, index, number))
 
     @Slot(result="QVariantList")
     def readMacros(self):

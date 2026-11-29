@@ -581,12 +581,35 @@ Item {
         doApplyBinding();
     }
 
+    // 异步高级键绑定：新后端提供 *Async（后台写入，立即返回 {pending:true}），
+    // 完成/失败由 operationFinished("advancedBind") 复位 applyingBinding；
+    // 旧后端没有 *Async 时回退同步槽，行为/消息与之前完全一致。
+    property bool applyingBinding: false
+
+    function startBinding(pending) {
+        if (pending && pending.ok === true) {
+            root.applyingBinding = true;
+            return;
+        }
+        // 请求当场被拒绝（已有操作进行中 / 线程不可用）：提示并复位。
+        root.applyingBinding = false;
+        if (pending && pending.message)
+            backend.showToast(pending.message);
+    }
+
     function doApplyBinding() {
         var b = currentBinding();
         if (bindType === 0) {
             if (mtTapIndex < 0 || mtHoldIndex < 0) return;
-            backend.bindMT(currentLayer, selectedIdx, generalOptions[mtTapIndex].token,
-                           generalOptions[mtHoldIndex].token, Math.round(mtDelay));
+            var tapToken = generalOptions[mtTapIndex].token;
+            var holdToken = generalOptions[mtHoldIndex].token;
+            var delay = Math.round(mtDelay);
+            if (typeof backend.bindMTAsync === "function") {
+                startBinding(backend.bindMTAsync(currentLayer, selectedIdx,
+                                                 tapToken, holdToken, delay));
+                return;
+            }
+            backend.bindMT(currentLayer, selectedIdx, tapToken, holdToken, delay);
         } else if (bindType === 1) {
             if (!hasAction) return;
             if (!hasDksMask) return;
@@ -596,21 +619,42 @@ Item {
                 masks = dksOriginalMasks.slice();
             for (var i = 0; i < 4; i++)
                 if (tokens[i] === "NONE") masks[i] = 0;
+            if (typeof backend.bindDKSAsync === "function") {
+                startBinding(backend.bindDKSAsync(currentLayer, selectedIdx,
+                                                  tokens[0], tokens[1], tokens[2], tokens[3],
+                                                  dksD1, dksD2, dksD3, dksD4,
+                                                  masks[0], masks[1], masks[2], masks[3]));
+                return;
+            }
             backend.bindDKS(currentLayer, selectedIdx,
                             tokens[0], tokens[1], tokens[2], tokens[3],
                             dksD1, dksD2, dksD3, dksD4,
                             masks[0], masks[1], masks[2], masks[3]);
         } else if (bindType === 2) {
             if (tglIndex < 0) return;
-            backend.bindTGL(currentLayer, selectedIdx, generalOptions[tglIndex].token);
+            var tglToken = generalOptions[tglIndex].token;
+            if (typeof backend.bindTGLAsync === "function") {
+                startBinding(backend.bindTGLAsync(currentLayer, selectedIdx, tglToken));
+                return;
+            }
+            backend.bindTGL(currentLayer, selectedIdx, tglToken);
         } else if (bindType === 3 || bindType === 4 || bindType === 5) {
             if (partnerIdx < 0) return;
             var kind = bindType === 3 ? "rs" : (bindType === 4 ? "oks" : "socd");
             var modeIndex = (socdModeSelect && socdModeSelect.currentIndex >= 0)
                             ? socdModeSelect.currentIndex : socdModeIndex;
-            backend.bindPair(currentLayer, selectedIdx, partnerIdx, kind,
-                             socdModeKeys[modeIndex]);
+            var mode = socdModeKeys[modeIndex];
+            if (typeof backend.bindPairAsync === "function") {
+                startBinding(backend.bindPairAsync(currentLayer, selectedIdx,
+                                                   partnerIdx, kind, mode));
+                return;
+            }
+            backend.bindPair(currentLayer, selectedIdx, partnerIdx, kind, mode);
         } else {
+            if (typeof backend.bindMacroAsync === "function") {
+                startBinding(backend.bindMacroAsync(currentLayer, selectedIdx, macroNumber));
+                return;
+            }
             backend.bindMacro(currentLayer, selectedIdx, macroNumber);
         }
     }
@@ -748,6 +792,18 @@ Item {
         clampCurrentLayer();
         refreshSelected();
         scheduleOrphanCheck();
+    }
+
+    // 后台高级键绑定结束（成功/失败）后复位本地“应用中”状态：结果消息与
+    // canonical（成功回读后 apply）都由 backend 完成，这里只收尾瞬时状态。
+    Connections {
+        // 旧后端没有该信号时 target 置空，避免 QML 对不存在的信号产生告警。
+        target: typeof backend.operationFinished !== "undefined" ? backend : null
+        function onOperationFinished(op, result) {
+            if (op !== "advancedBind")
+                return;
+            root.applyingBinding = false;
+        }
     }
 
 
@@ -1273,7 +1329,9 @@ Item {
                             focusPolicy: Qt.NoFocus
                             text: qsTr("应用绑定")
                             type: HusButton.Type_Primary
-                            enabled: root.selectedIdx >= 0 && root.partnerConflictText() === ""
+                            enabled: root.selectedIdx >= 0
+                                     && root.partnerConflictText() === ""
+                                     && !root.applyingBinding
                             onClicked: root.applyBinding()
                         }
                         HusButton {
