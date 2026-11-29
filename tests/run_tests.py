@@ -470,13 +470,7 @@ def _qml_capability_harness() -> int:
               and win.findChild(QObject, "finalResetLocalDataDialog") is not None
               and win.findChild(QObject, "experimentalDeviceDialog") is not None
               and win.findChild(QObject, "firmwareNoticeDialog") is not None
-              and win.findChild(QObject, "settingsInputBlocker") is not None
-              and win.findChild(QObject, "fullBackupCard") is not None
-              and win.findChild(QObject, "fullBackupButton") is not None
-              and win.findChild(QObject, "fullRestoreButton") is not None
-              and win.findChild(QObject, "fullBackupDialog") is not None
-              and win.findChild(QObject, "fullRestoreDialog") is not None
-              and win.findChild(QObject, "fullRestoreConfirmDialog") is not None)
+              and win.findChild(QObject, "settingsInputBlocker") is not None)
         check("QML NANO68-shaped caps keep all nav items",
               nav_keys() == ["remap", "lighting", "keys", "advanced", "macro",
                              "calibration", "config"])
@@ -6042,7 +6036,7 @@ for _doc_name in _doc_files:
         _doc_errors.append("missing " + _doc_name)
         continue
     _doc_text = _doc_path.read_text(encoding="utf-8")
-    if "v1.116.0" not in _doc_text:
+    if "v1.116.1" not in _doc_text:
         _doc_errors.append("version " + _doc_name)
     if _doc_name != "REPORT.md" and "450" not in _doc_text:
         _doc_errors.append("test-count " + _doc_name)
@@ -6092,7 +6086,6 @@ else:
                 "applyKeyManyAsync", "applyActuationAllAsync", "applyRtAllAsync",
                 "applyDeadzoneAllAsync", "applyShaftAsync", "applyShaftManyAsync",
                 "setBottomOptimizeAsync")),
-            ("app/qml/pages/ConfigPage.qml", ("backupAsync", "restoreAsync")),
             ("app/qml/pages/PerformancePage.qml", ("refreshAsync",))):
         _text = (_QmlPath(ROOT) / _rel).read_text(encoding="utf-8")
         for _token in _tokens:

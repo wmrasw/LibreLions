@@ -1,6 +1,6 @@
-# LibreLions / NANO68 项目审计（v1.116.0）
+# LibreLions / NANO68 项目审计（v1.116.1）
 
-- 审计日期：2026-11-29；审计基线：**v1.116.0**（收尾版）。本轮新增 4 项动态 async 行为测试（applyLight pending/完成/busy、失败释放、backupAsync 文件、restoreAsync 校验）与 ConfigPage 完整备份/还原 GUI；450 + 17 + visual 44/14 全 PASS。
+- 审计日期：2026-11-29；审计基线：**v1.116.1**。本轮删除 v1.116.0 中与本地配置重复的 ConfigPage「完整备份/还原」卡片（backupAsync/restoreAsync QML 入口随之移除，后端 slot 保留给测试/未来）；450 + 17 + visual 44/14 全 PASS。
 - 审计对象：MADLIONS NANO68，VID:PID `373B:1064`，固件 1.10（build `Apr  7 2025,18:22:58`，真机验证）。
 - 设备与安全基线：2026-11-27 经用户明确授权执行恢复出厂（0xEE）后，设备为**出厂默认状态**；新基准 `backups/BASELINE-FACTORY.json`（时间戳副本 `BASELINE-FACTORY-20261127.json` / `FULL-BACKUP7-20261127-202903.json`；本地材料、不入库），配置指纹 `e548b78f…1eb08f`，两次独立 dump 逐块一致，MT/TGL/DKS 孤儿槽位 0；2026-11-29 用户发现并手动删除后续真机测试残留的 MT A/B（已核对 `BASELINE-FACTORY`/`FULL-BACKUP7` 及 `FULL-BACKUP6`/`FACTORY before` 的 MT 块均为全 0，故非用户配置）；删除后 MT/DKS/TGL used 全 0、orphanReport 空、keymap advanced types 0，当前基准 `backups/BASELINE-CURRENT-20261129.json`、指纹 `5f43e0c7…9db65`；旧 8091 基线含该残留 MT，仅作历史/对照。只读真机状态守卫 `python tools/real_device_guard.py` 已 PASS：当前基线 `5f43e0c7…9db65`、MT/DKS/TGL used 0、orphan 0、monitor off；默认要求高级槽位全 0、不写设备。此前已由用户完成重启/拔插持久性验证（通过），配置在断电/重连后保持。校准数据固件不可读/不可备份；2026-11-29 经用户同意完成一次完整校准（本机 base NANO68，采样 14 键全部 calibrated，随后 selftest 0 QML warning）；**未经用户明确同意不要 restore 旧备份**。完整备份/基线/风险见 [HANDOFF.md](HANDOFF.md)「当前设备状态与安全警告」§3。
 - 文档定位：本文只描述**当前状态**，不是逐版本 changelog；已修复问题不再保留历史段落，也不引用已下线的历史文档。架构见 [PROJECT.md](PROJECT.md)，使用/协议见 [README.md](README.md)，多设备/HAL 见 [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)。
@@ -32,9 +32,9 @@
 | [n68.py](n68.py) | 3156 行，仅 Python 标准库（ctypes Win32 HID）；29 个 CLI 子命令、CMD 表 27 项；NANO68 家族白名单；按物理设备跨进程锁 |
 | [app/backend.py](app/backend.py) | 5843 行；Backend 119 @Slot / 35 Signal / 13 @Property + 内部 `_HidOpWorker` 2 @Slot / 2 Signal；canonicalState/capabilitiesSource Property；直接 n68 引用 31 行→14 行（实际调用 27→8） |
 | [app/devices/](app/devices/) | HAL + features 4554 行（features/nano68 2687：api 717、catalogs 483、providers 1942、local_store 97）；adapter 暴露 family_metadata/device_uid 等平台边界 |
-| [app/qml/](app/qml/) | 24 个 `.qml`，12159 行（Main 994 + 11 页 8336 + 12 组件 2809；另有 2 个 qmldir 20 行）；10 个配置页面 + Main + DeviceLanding canonical-only |
+| [app/qml/](app/qml/) | 24 个 `.qml`，11999 行（Main 994 + 11 页 8176 + 12 组件 2809；另有 2 个 qmldir 20 行）；10 个配置页面 + Main + DeviceLanding canonical-only |
 | [app/main.py](app/main.py) | 329 行：单实例锁、QTranslator/语言切换自动重启、`--selftest`/`--shots`/`--shots-dark`、teardown_qml |
-| 测试 | [tests/run_tests.py](tests/run_tests.py) 6107 行/450 项；[tests/i18n_check.py](tests/i18n_check.py) 157 行/17 项；[tests/visual_check.py](tests/visual_check.py) 186 行/44 图/14 对 |
+| 测试 | [tests/run_tests.py](tests/run_tests.py) 6100 行/450 项；[tests/i18n_check.py](tests/i18n_check.py) 157 行/17 项；[tests/visual_check.py](tests/visual_check.py) 186 行/44 图/14 对 |
 | i18n | zh_CN/en_US；[app/i18n.py](app/i18n.py) 431 行；TS 4558 行/814 条 0 unfinished；QM 99244 字节 |
 | GUI/设备 | PySide6 6.11+（本机 6.12）+ PyHuskarUI 0.7；仅 Windows；基础 NANO68 `373B:1064`/固件 1.10 单真机，Pro/Plus 无真机 |
 
@@ -64,7 +64,7 @@
 - **perkey RGB 异步写切片**：`setPerkeyManyAsync` + `perkeyManyRequested` 复用同一 worker，新增 QObject-free `_perkey_many_work`（校验→provider write_perkey_many→回读→`_read_state_data` snapshot），主线程 `_finish_long_op`；PerKeyPage `applyKey` 优先 async，成功后 `operationFinished` 再 `syncModeAfterWrite`；旧后端 fallback；同步 `setPerkeyMany()` 保留。
 - **fill/clear 批量异步写**：`fillPerkeyAsync` + `fillPerkeyRequested` 复用同一 worker，QObject-free `_fill_perkey_work`（全部键写入/回读/状态快照），`_finish_long_op` op=fillPerkey；PerKeyPage `fillAll`/`clearAll`（确认弹窗后）优先 async，成功后 `operationFinished` 再 `syncModeAfterWrite`；旧后端 fallback；同步 `fillPerkey()` 保留。
 - **travel/perf 批量异步写**：`travelBatchRequested` + QObject-free `_travel_batch_work`；新增 async slots `applyKeyManyAsync`/`applyActuationAllAsync`/`applyRtAllAsync`/`applyDeadzoneAllAsync`/`applyShaftAsync`/`applyShaftManyAsync`/`setBottomOptimizeAsync`（7 个）；同步 7 槽保留并复用同一 work，命令/回读/文案不变；KeysPage 批量写入/全部应用/轴体/断触优化优先 async（旧后端 fallback），`applyingTravel`/`operationFinished` 复位，UI 结构不变。
-- **完整备份/还原 GUI + 异步**：`backupAsync(path)`/`restoreAsync(path)` + `backupRequested`/`restoreRequested` worker，共享 `_backup_work`/`_restore_work`；同步 backup/restore 保留；成功 apply state/updated/operationFinished，restore 保留 pre-restore/重连/校验/回滚；ConfigPage 新增「完整备份与还原」卡片（完整备份 SaveFile Dialog、完整还原 OpenFile + 危险确认），async 优先（旧后端 fallback），全局 BusyOverlay、无自建遮罩；GUI backup/restore 入口不再缺失；
+- **完整备份/还原入口调整（v1.116.0→v1.116.1）**：v1.116.0 曾在 ConfigPage 加「完整备份与还原」卡片，v1.116.1 因与本地配置重复已删除（fullBackupCard、按钮、3 个 dialog、QML 的 backupAsync/restoreAsync 调用）；本地配置已覆盖新建/保存当前/导入/导出/应用，应用配置底层即 restore(path)，覆盖完整 dump；后端 backupAsync/restoreAsync + worker 保留给测试/未来，但无 QML 入口；
 - **HAL**：`app/devices/` 统一 discovery/identity/session；NANO68 9 域功能在 features providers；`adapter.features()` 返回真实 facade；多设备首页/profile/lock 语义可用（实验性，见 §7）。
 
 ### 3.3 UI 与产品功能
@@ -92,7 +92,7 @@
 1. **backend 边界部分完成（继续收尾）**：直接引用已由 31 行→14 行（实际调用 27→8）；identity/卡片元数据/本地 dump/pre-restore 已迁 adapter/local_store；剩余 seam 为无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退；HAL 已统一 discovery/identity/session，但 legacy 路径/旧 shim 与 provider 路径并存，第二型号仍需改 backend。
 2. **CanonicalState macros 已入 canonical（本轮完成）**：lazy 段随 readMacros/readMacrosQuiet 刷新、写/清用已校验回读；state provider 不读宏（正常状态读不付宏区成本）。
 3. **capabilities 为 model-aware 静态声明**：base=`verified-base`、Pro/Plus=`bundle-evidence-experimental`，按 HID path PID 从独立 profile 解析；`capabilitiesSource` additive；**仍非设备上报**，为未来型号误开 QML 门控的风险仍在，靠 feature 守卫与缺失回退粗根缓解。
-4. **I/O 异步部分完成（读路径 + lighting/remap/macro/advanced 写切片）**：selectDeviceAsync/refreshAsync（读）、applyLightAsync（灯效写）、setKeyAsync/resetKeyAsync（改键/恢复默认写）、writeMacroAsync（宏保存写）、bind*Async（高级键五类绑定写）、setPerkeyManyAsync（逐键 RGB 写）、fillPerkeyAsync（fill/clear 批量写）、travel/perf 7 个 apply*Async（行程/性能批量写）、backupAsync/restoreAsync（完整备份/还原）已后台化；**仍同步：initial refresh、校准 begin/save/monitor、少量辅助模式切换**；长操作只有阶段文案、不可取消。
+4. **I/O 异步部分完成（读路径 + lighting/remap/macro/advanced 写切片）**：selectDeviceAsync/refreshAsync（读）、applyLightAsync（灯效写）、setKeyAsync/resetKeyAsync（改键/恢复默认写）、writeMacroAsync（宏保存写）、bind*Async（高级键五类绑定写）、setPerkeyManyAsync（逐键 RGB 写）、fillPerkeyAsync（fill/clear 批量写）、travel/perf 7 个 apply*Async（行程/性能批量写）已后台化；后端 backupAsync/restoreAsync 保留但无 QML 入口；**仍同步：initial refresh、校准 begin/save/monitor、少量辅助模式切换**；长操作只有阶段文案、不可取消。
 5. **测试/真机覆盖缺口**：QML 行为自动化有限、无故障注入、无第二真机/Pro/Plus 真机（详见 §6/§7/§8）；这些是「未验证」而非「已知损坏」。
 
 ### P2（明确限制/设计取舍，影响体验或发布）
@@ -117,12 +117,12 @@
 - **QML 行为**：只有 1 个 offscreen fake harness（导航/能力门控/发布弹窗/设置控件存在性）+ 1 个静态守卫 `QML bridge has no flat dev consumer`；无页面切换、弹窗按钮、未保存保护、拖拽排序、主题切换、焦点/键盘操作等交互测试。
 - **视觉**：[tests/visual_check.py](tests/visual_check.py) 只检查尺寸/非空白/亮暗差异，属结构 smoke，不是像素 golden；样式回归仍依赖人工看截图。
 - **写路径故障注入**：无写入中断、回读不一致、USB 重枚举竞态、断电/拔线等故障注入；restore 自动回滚只有离线/CLI 路径，GUI 无入口故无端到端。
-- **异步/长操作**：async bridge contract 覆盖 select/refresh/applyLightAsync/setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async/setPerkeyManyAsync/fillPerkeyAsync/travel 7 个 *Async/backupAsync/restoreAsync 的接口与 fallback；applyPerf/factoryReset 的 fake harness 覆盖有限，无真机端到端；其他普通写/backup/restore 仍同步且无 GUI 入口。
+- **异步/长操作**：async bridge contract 覆盖 select/refresh/applyLightAsync/setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async/setPerkeyManyAsync/fillPerkeyAsync/travel 7 个 *Async 的接口与 fallback；后端 backupAsync/restoreAsync 保留但无 QML 入口；applyPerf/factoryReset 的 fake harness 覆盖有限，无真机端到端；其他普通写仍同步；完整 dump 导入/导出/应用由本地配置覆盖。
 - **多设备/HAL**：fake/patched 覆盖选择/回滚/重枚举/UID/迁移/锁，但无第二真机；双设备并发/热插拔时序未验证；设备锁仅 3 项离线回归（同线程重入/跨进程争用超时/子进程退出后可获取）。
 - **CLI**：keyOptions token 解析/round-trip/fuzz 有覆盖；CLI 端到端（dry-run/确认/回读输出）覆盖少，无 HID mock 全链路。
 - **文档/发布**：无文档一致性守卫；无打包产物/干净环境安装测试。
 
-建议补充（对应 ROADMAP P1）：QML 交互 harness；写路径故障注入；GUI backup/restore 端到端；双设备 fake 时序→真机；文档守卫；CLI smoke。
+建议补充（对应 ROADMAP P1）：QML 交互 harness；写路径故障注入；本地配置导入/导出/应用端到端；双设备 fake 时序→真机；文档守卫；CLI smoke。
 
 ## 7. 多设备 / HAL（实验性）
 
@@ -141,7 +141,7 @@
 
 ## 9. 发布就绪度
 
-- **已具备**：版本统一 v1.116.0；450 + 17 + visual 44/14 全 PASS；单真机 selftest 0 QML warning；离线运行、日志本地不上传；LICENSE/NOTICE/THIRD_PARTY_NOTICES 与 9 份许可证文本齐全，关于页有 LGPL 声明/许可窗口；i18n zh/en；文档按当前状态重写；只读真机守卫 PASS（当前基线 5f43e0c7…9db65、MT/DKS/TGL 0、orphan 0、monitor off）；持久性用户已验证（重启/拔插通过）；首次配置页加载遮罩已修复（两处来源：async read 完成前 immediate 清 busy 回归覆盖；高级键首开 orphanReport 只读检查 `_quiet_io` 静默）。
+- **已具备**：版本统一 v1.116.1；450 + 17 + visual 44/14 全 PASS；单真机 selftest 0 QML warning；离线运行、日志本地不上传；LICENSE/NOTICE/THIRD_PARTY_NOTICES 与 9 份许可证文本齐全，关于页有 LGPL 声明/许可窗口；i18n zh/en；文档按当前状态重写；只读真机守卫 PASS（当前基线 5f43e0c7…9db65、MT/DKS/TGL 0、orphan 0、monitor off）；持久性用户已验证（重启/拔插通过）；首次配置页加载遮罩已修复（两处来源：async read 完成前 immediate 清 busy 回归覆盖；高级键首开 orphanReport 只读检查 `_quiet_io` 静默）。
 - **未具备**：无打包（用户明确暂缓）、无 CI、无代码签名、无自动更新；无 clean-machine 安装验证；仅 Windows；无固件升级；无诊断导出；[SettingsPage.qml](app/qml/pages/SettingsPage.qml) 的 GitHub URL 待确认；Pro/Plus 仍实验性。
 - **若将来发布，最小阻塞项**：PyInstaller `--onedir` 打包 + LGPL 合规（可替换 Qt/PySide6 库、携带许可文本）、CI 与签名、干净 Windows 安装验证、版本/更新说明定稿；不要宣称固件升级或多型号全功能。
 
