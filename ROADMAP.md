@@ -1,4 +1,4 @@
-# LibreLions 路线图（v1.0.0，2026-11-29；Nuitka standalone/portable + Inno Setup 6.7.3 安装包已验证；GitHub/Actions/签名/Release/自动更新未做）
+# LibreLions 路线图（v1.0.0，2026-11-29；Nuitka + Inno 安装包已验证；GitHub 仓库已公开、CI 通过、CD tag-only 创建 DRAFT Release；签名/正式发布/自动更新未做）
 
 基于 [AUDIT.md](AUDIT.md) 的当前审计。只列当前优先级与验收标准，不记录逐版本历史；已完成项只保留「当前基线」（≤10 条）。架构见 [PROJECT.md](PROJECT.md)，设备状态/安全警告见 [HANDOFF.md](HANDOFF.md)：2026-11-27 经用户授权恢复出厂后为出厂默认配置；2026-11-29 经用户同意完成一次完整校准（本机 base NANO68，14 键采样全部 calibrated）；**未经用户明确同意不要 restore 旧备份**。
 
@@ -8,7 +8,7 @@
 2. **只描述当前状态**：不把计划写成已完成；没有真机验证的能力不宣称已验证。
 3. **单真机 + 离线测试是当前验证边界**：fake/patched 结果只作为离线证据，不代表真机。
 4. **不提前扩大支持面**：第二型号、固件升级、跨平台在协议与真机条件具备前不做承诺。
-5. **发布部分完成**：Nuitka standalone/portable 与 Inno Setup 6.7.3 安装包已验证（当前用户/所有用户、静默安装卸载、运行中卸载检测、配置删除询问默认保留、按钮布局；向导简中+English；安装包未签名）；GitHub 仓库尚未创建，GitHub Actions/代码签名/正式 Release/自动更新仍未做。
+5. **发布部分完成**：Nuitka standalone/portable 与 Inno Setup 6.7.3 安装包已验证（当前用户/所有用户、静默安装卸载、运行中卸载检测、配置删除询问默认保留、按钮布局；向导简中+English；安装包未签名）；GitHub 仓库已公开（https://github.com/wmrasw/LibreLions，main + v1.0.0 tag）；CI 当前通过，CD 仅 v* tag 构建并创建 DRAFT Release；安装包未签名，代码签名/正式发布/自动更新仍未做。
 
 ## 已完成的当前基线（≤10 条）
 
@@ -43,7 +43,7 @@
 
 ## P2：之后考虑
 
-- **发布工程化**（部分完成）：Nuitka standalone/portable 与 Inno Setup 6.7.3 安装包已验证（双语向导、图标分工、CloseApplications/共享互斥卸载检测、配置删除询问）；仍缺 GitHub 仓库/Actions、代码签名、正式 Release、自动更新、clean-machine 安装验证、LGPL 合规（保持可替换 Qt/PySide6 库并携带许可文本）；安装包未签名。
+- **发布工程化**（部分完成）：Nuitka standalone/portable 与 Inno Setup 6.7.3 安装包已验证（双语向导、图标分工、CloseApplications/共享互斥卸载检测、配置删除询问）；仍缺代码签名、正式发布 DRAFT Release、自动更新、clean-machine 安装验证、LGPL 合规（保持可替换 Qt/PySide6 库并携带许可文本）；GitHub 仓库已公开、CI 通过、CD tag-only 已配置；安装包未签名。
 - **跨平台 HID 后端**（macOS/Linux）：当前仅 Windows；需把 Win32 HID/锁实现抽象掉。
 - **固件升级 / bootloader**：风险最高；需要型号识别、bootloader 协议、校验与断电保护，当前明确不做。
 - **功能扩展**：组合键改键、按键搜索、层复制/清空（先确认固件能力）、配置档按应用自动切换、宏/键盘测试页增强、英文截图。
@@ -52,7 +52,7 @@
 
 ## 明确暂缓项
 
-- **发布流程**：Nuitka standalone/portable 与 Inno Setup 6.7.3 安装包已验证；GitHub 仓库尚未创建，Actions/代码签名/正式 Release/自动更新仍未做，安装包未签名。
+- **发布流程**：Nuitka standalone/portable 与 Inno Setup 6.7.3 安装包已验证；GitHub 仓库已公开（main + v1.0.0 tag），CI 通过，CD 仅 v* tag 构建并创建 DRAFT Release；安装包未签名，代码签名/正式发布/自动更新仍未做。
 - **固件升级/刷写**：不做；bootloader 未研究，风险不可接受。
 - **第二型号全功能**（NANO68 家族之外）：不做承诺；Pro/Plus 仍属实验性。
 - **官方网页驱动参与设备锁**：外部工具不配合，无法实现；只在文档中提示并发风险。
