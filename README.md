@@ -65,6 +65,7 @@ Pro/Plus 写入前请先备份完整配置。多设备支持为实验性，尚�
 LibreLions 和 [OpenMAD](https://github.com/acciaw/OpenMAD) 是两个独立项目，不是重复实现同一个轮子：
 
 - **目标设备不同**：OpenMAD 主要面向 MAD68 HE；LibreLions 面向 NANO68 基础型号（Pro/Plus 为实验性）。
+- **控制器代系不同**：OpenMAD 面向 **DuckBread** 控制器系；LibreLions 面向 NANO68 的 **Arbiter** 控制器系（官方配置类 `_Nano68Profile extends Digital`，存档名 `arbiter-nano68-profile`，USB `373B:1064`）。两者协议和传输层不同。
 - **架构不同**：OpenMAD 使用 Python 本地驱动 + 浏览器配置器；LibreLions 使用 PySide6/QML 原生 Windows 桌面界面。
 - **验证范围不同**：LibreLions 的真机、配置、校准和崩溃恢复数据来自 NANO68；不复用 OpenMAD 代码，也不代表其立场。
 - **选择建议**：MAD68 HE 用户优先查看 OpenMAD；NANO68 用户使用 LibreLions。

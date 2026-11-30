@@ -66,6 +66,7 @@ Back up a full profile before writing to a Pro/Plus device. Multi-device support
 LibreLions and [OpenMAD](https://github.com/acciaw/OpenMAD) are independent projects, not two implementations of the same wheel:
 
 - **Different target hardware**: OpenMAD focuses on the MAD68 HE; LibreLions targets the NANO68 base model (Pro/Plus are experimental).
+- **Different controller generation**: OpenMAD targets the **DuckBread** controller family; LibreLions targets the NANO68 **Arbiter** generation (official profile `_Nano68Profile extends Digital`, archive name `arbiter-nano68-profile`, USB `373B:1064`). The protocols and transports are different.
 - **Different architecture**: OpenMAD uses a Python local driver plus a browser configurator; LibreLions is a native Windows desktop application built with PySide6/QML.
 - **Different validation scope**: LibreLions' real-hardware, profile, calibration, and recovery work is based on the NANO68. It does not reuse OpenMAD code or represent its position.
 - **Choosing one**: MAD68 HE users should look at OpenMAD first; NANO68 users should use LibreLions.
