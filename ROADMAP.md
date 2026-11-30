@@ -1,4 +1,4 @@
-# LibreLions 路线图（v1.116.4，2026-11-29；Nuitka standalone/portable + Inno Setup 6.7.3 安装包已验证；GitHub/Actions/签名/Release/自动更新未做）
+# LibreLions 路线图（v1.0.0，2026-11-29；Nuitka standalone/portable + Inno Setup 6.7.3 安装包已验证；GitHub/Actions/签名/Release/自动更新未做）
 
 基于 [AUDIT.md](AUDIT.md) 的当前审计。只列当前优先级与验收标准，不记录逐版本历史；已完成项只保留「当前基线」（≤10 条）。架构见 [PROJECT.md](PROJECT.md)，设备状态/安全警告见 [HANDOFF.md](HANDOFF.md)：2026-11-27 经用户授权恢复出厂后为出厂默认配置；2026-11-29 经用户同意完成一次完整校准（本机 base NANO68，14 键采样全部 calibrated）；**未经用户明确同意不要 restore 旧备份**。
 

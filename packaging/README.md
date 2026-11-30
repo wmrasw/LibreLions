@@ -42,6 +42,17 @@ build/installer/LibreLions-Setup-<version>.exe Inno Setup installer
 
 The installer version is read from `app/main.py`.
 
+## Release notes
+
+`CHANGELOG.md` follows Keep a Changelog.  Extract the body for one version
+for a GitHub Release:
+
+```powershell
+python packaging/extract_release_notes.py 1.0.0
+```
+
+Move `[Unreleased]` entries into the new version section before tagging.
+
 ## Installer behavior
 
 - Install modes: **current user** (default, no UAC) or **all users** (UAC).

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-1.116.4-722ed1">
+  <img alt="version" src="https://img.shields.io/badge/version-1.0.0-722ed1">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4">
   <img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-blue">
   <img alt="status" src="https://img.shields.io/badge/status-pre--release-orange">
@@ -192,7 +192,7 @@ PySide6 / Qt 采用 LGPL-3.0 动态链接；PyHuskarUI 为 Apache-2.0；HuskarUI
 
 ## 状态
 
-- 当前版本：**v1.116.4**
+- 当前版本：**v1.0.0**（首次公开版本；此前的 1.116.x 为内部开发快照）
 - 单项真机：NANO68 基础型号已验证
 - 测试：**450 PASS** / i18n **17 PASS** / visual **44 图 14 对 PASS**
 - 安装包：Nuitka + Inno Setup 已验证（中文/English）
@@ -203,6 +203,7 @@ PySide6 / Qt 采用 LGPL-3.0 动态链接；PyHuskarUI 为 Apache-2.0；HuskarUI
 - [HANDOFF.md](HANDOFF.md) — 当前设备状态、真机验证、安全警告
 - [PROJECT.md](PROJECT.md) — 架构、目录与实现细节
 - [AUDIT.md](AUDIT.md) — 当前审计与已知限制
+- [CHANGELOG.md](CHANGELOG.md) — 版本变更记录
 - [ROADMAP.md](ROADMAP.md) — 后续路线
 - [REPORT.md](REPORT.md) — 协议逆向记录
 - [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md) — 多设备/HAL 设计（实验性）

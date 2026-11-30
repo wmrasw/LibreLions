@@ -11,7 +11,7 @@ LibreLions is an unofficial, offline Windows configuration tool for the
 MADLIONS NANO68 family (PySide6 + QML + direct Win32 HID). It is not affiliated
 with Madlions and does not distribute vendor firmware or official drivers.
 
-Current release line: **v1.116.4**.
+Current release line: **v1.0.0**.
 
 ## Quick facts
 
@@ -36,6 +36,7 @@ assets/              product art, application icon, attribution
 licenses/            third-party license texts
 docs/                screenshots, CC BY license, MULTIDEVICE notes
 README.md            user-facing entry point
+CHANGELOG.md         user-visible release history
 PROJECT.md           structure / architecture / data flow
 HANDOFF.md           device state, real-device evidence, safety warnings
 AUDIT.md             current audit and known limitations
@@ -137,7 +138,7 @@ It must end with all PASS. If it does not, stop and report.
 
 ## Documentation rules
 
-- Current version is `v1.116.4`; current test count is `450` in every guarded
+- Current version is `v1.0.0`; current test count is `450` in every guarded
   document. The docs guard checks version, test count, links, and stale
   markers.
 - Keep README user-facing. Move implementation/agent-only details to this
@@ -146,6 +147,9 @@ It must end with all PASS. If it does not, stop and report.
 - When changing packaging, update `packaging/README.md` and third-party
   notices if a build tool changes.
 - Keep images and third-party license attribution accurate.
+- Keep CHANGELOG.md current. Move `[Unreleased]` entries into the new version
+  section before tagging; release notes are extracted with
+  `python packaging/extract_release_notes.py <version>`.
 
 ## Release policy
 
