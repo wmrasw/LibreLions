@@ -21,7 +21,6 @@
 #endif
 
 #define AppURL "https://github.com/wmrasw/LibreLions"
-#define SetupIcon "..\assets\app.ico"
 
 
 [Setup]
@@ -39,10 +38,8 @@ DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=commandline dialog
-AppMutex=LibreLions-App-c2fda772-a8bf-5645-82ef-6b6d15b74d1e
 OutputDir={#OutputDir}
 OutputBaseFilename=LibreLions-Setup-{#AppVersion}
-SetupIconFile={#SetupIcon}
 UninstallDisplayIcon={app}\LibreLions.exe
 Compression=lzma2/ultra64
 SolidCompression=yes
@@ -86,6 +83,47 @@ Type: dirifempty; Name: "{app}\docs"
 Type: dirifempty; Name: "{app}"
 
 [Code]
+// The installer itself already uses CloseApplications; AppMutex is not used
+// there (it would duplicate the prompt).  The uninstaller performs its own
+// running-app check here.
+function InitializeUninstall(): Boolean;
+var
+  Choice: Integer;
+begin
+  Result := True;
+  if not CheckForMutexes('LibreLions-App-c2fda772-a8bf-5645-82ef-6b6d15b74d1e') then
+    Exit;
+  if UninstallSilent() then
+  begin
+    Result := False;
+    Exit;
+  end;
+  while True do
+  begin
+    Choice := MsgBox(
+      'LibreLions is still running.'#13#10#13#10 +
+      'Close it and choose Retry for a clean uninstall, choose Ignore to continue anyway, or Abort to cancel.',
+      mbError, MB_ABORTRETRYIGNORE or MB_DEFBUTTON1);
+    case Choice of
+      IDABORT:
+        begin
+          Result := False;
+          Exit;
+        end;
+      IDRETRY:
+        begin
+          if not CheckForMutexes('LibreLions-App-c2fda772-a8bf-5645-82ef-6b6d15b74d1e') then
+            Exit;
+        end;
+      IDIGNORE:
+        begin
+          Result := True;
+          Exit;
+        end;
+    end;
+  end;
+end;
+
 // Keep Cancel away from Next: Cancel sits on the far left, Back/Next stay
 // right-aligned, so the primary action and the exit action are not adjacent.
 procedure PositionWizardButtons();
@@ -108,9 +146,8 @@ begin
   PositionWizardButtons();
 end;
 
-// AppMutex (above) makes both Setup and the uninstaller refuse to run while
-// LibreLions is open.  At the end of a normal uninstall, offer to remove the
-// per-user profiles/logs/settings; default is No.
+// At the end of a normal uninstall, offer to remove the per-user profiles,
+// logs and settings; default is No.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: string;

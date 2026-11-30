@@ -46,8 +46,9 @@ The installer version is read from `app/main.py`.
 
 - Install modes: **current user** (default, no UAC) or **all users** (UAC).
 - Fixed AppId, so reinstalling upgrades the same application entry.
-- Both Setup and the uninstaller check a shared app mutex and refuse to run
-  while LibreLions is open.
+- The app creates a named mutex used by the uninstaller.  Setup uses Inno's
+  built-in CloseApplications page; the uninstaller offers Abort / Retry / Ignore
+  when a running instance is detected.
 - Uninstall removes the application directory but keeps
   `%LOCALAPPDATA%\LibreLions` by default.
 - An interactive uninstall asks whether to delete local profiles/logs/settings;
@@ -77,12 +78,12 @@ run from the repository with `python tests/run_tests.py` (450 checks).
 - application QML, `layout.json`, translations and the product/icon assets;
 - Nuitka runtime and PySide6/Shimoken dependencies;
 - `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `licenses/**` including the
-  Nuitka license/exception/NOTICE files;
+  Nuitka license/exception/NOTICE files and `Inno-Setup-License.txt`;
 - `docs/LICENSE-CC-BY-4.0.txt`.
 
-Nuitka and Inno Setup are build tools, not runtime dependencies.  Nuitka
-license files ship for transparency, but the in-app license viewer intentionally
-does not list Nuitka (see `THIRD_PARTY_NOTICES.md` §9).
+Nuitka and Inno Setup are build tools, not runtime dependencies.  Their license
+files ship for transparency, but the in-app license viewer intentionally does
+not list build tools (see `THIRD_PARTY_NOTICES.md` §9).
 
 The packaged app stores user data under `%LOCALAPPDATA%\LibreLions`, so the
 portable zip is no-install but not data-portable.

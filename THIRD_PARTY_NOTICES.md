@@ -82,6 +82,15 @@ Qt 许可说明：<https://www.qt.io/qt-licensing>
 - 项目主页：<https://nuitka.net/>
 - 说明：Nuitka Runtime Library Exception 允许把 Nuitka 编译产生的 Target Code 按使用者选择的条款分发；LibreLions 仍按 Apache-2.0 发布，不因使用 Nuitka 而变成 AGPL。便携包只包含编译产物，不包含 Nuitka 编译器本身。
 
+### Inno Setup — Inno Setup License
+
+- 版本：`6.7.3`（本机构建环境）
+- 用途：生成 Windows 安装包/卸载器
+- 许可证：Inno Setup License（自由使用、修改和再分发；保留版权声明与网站地址）
+- 许可证全文：`licenses/Inno-Setup-License.txt`
+- 项目主页：<https://jrsoftware.org/>
+- 说明：Inno Setup 只作为构建/安装工具使用，不是 LibreLions 的运行时依赖；本机安装包不包含 Inno Setup 编译器本身。
+
 ## 10. 项目图像资源
 
 - `assets/nano68-product.png`
