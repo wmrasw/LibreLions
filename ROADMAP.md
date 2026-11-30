@@ -1,4 +1,4 @@
-# LibreLions 路线图（v1.116.4，2026-11-29；Nuitka 打包语言重启修复（QProcess→Popen）/单实例原生提示；Inno/CI/签名/自动更新仍暂缓）
+# LibreLions 路线图（v1.116.4，2026-11-29；Nuitka standalone/portable + Inno Setup 6.7.3 安装包已验证；GitHub/Actions/签名/Release/自动更新未做）
 
 基于 [AUDIT.md](AUDIT.md) 的当前审计。只列当前优先级与验收标准，不记录逐版本历史；已完成项只保留「当前基线」（≤10 条）。架构见 [PROJECT.md](PROJECT.md)，设备状态/安全警告见 [HANDOFF.md](HANDOFF.md)：2026-11-27 经用户授权恢复出厂后为出厂默认配置；2026-11-29 经用户同意完成一次完整校准（本机 base NANO68，14 键采样全部 calibrated）；**未经用户明确同意不要 restore 旧备份**。
 
@@ -8,7 +8,7 @@
 2. **只描述当前状态**：不把计划写成已完成；没有真机验证的能力不宣称已验证。
 3. **单真机 + 离线测试是当前验证边界**：fake/patched 结果只作为离线证据，不代表真机。
 4. **不提前扩大支持面**：第二型号、固件升级、跨平台在协议与真机条件具备前不做承诺。
-5. **发布暂缓**：已用 Nuitka 构建/重构建 standalone + portable zip 做本机验证（v1.116.3 QProcess→Popen；v1.116.4 `_restart_executable()` 用 GetModuleFileNameW/applicationFilePath/argv0 解析真实 exe）；Inno/CI/签名/自动更新未做，正式发布前必须补齐。
+5. **发布部分完成**：Nuitka standalone/portable 与 Inno Setup 6.7.3 安装包已验证（当前用户/所有用户、静默安装卸载、运行中卸载检测、配置删除询问默认保留、按钮布局；向导简中+English；安装包未签名）；GitHub 仓库尚未创建，GitHub Actions/代码签名/正式 Release/自动更新仍未做。
 
 ## 已完成的当前基线（≤10 条）
 
@@ -21,7 +21,7 @@
 7. 实验性 Pro/Plus 白名单（Pro 7 个 PID + Plus `0x1101`，保持可写；无真机验证，写入前必须备份；Ultra/LL 不在白名单）。
 8. 验证基线：450 主测试 + 17 i18n + visual 44 图/14 组亮暗对全 PASS（本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验；另新增 async failure busy 回归：5 个写接口非法参数→worker 失败/busy 释放/无 long-op 残留；fake adapter + 等待 operationFinished）；单真机 selftest 与浅/暗截图 0 QML warning。
 9. 产品基础：i18n zh_CN/en_US、亮/暗主题、本地配置档、日志只写本地不上传、完全离线；文档已按当前状态重写。
-10. 架构补充：backend 边界部分收尾（直接 n68 引用 31 行→14 行/实际调用 27→8，身份/卡片元数据/local dump/pre-restore 迁 adapter/local_store，余 seam 见 P1-1）；**async read 切片 + lighting/remap/macro/advanced/perkey 异步写切片**（selectDeviceAsync/refreshAsync 复用单 QThread worker 做只读状态读取；applyLightAsync、setKeyAsync/resetKeyAsync、writeMacroAsync、bind*Async、setPerkeyManyAsync、fillPerkeyAsync、travel 7 个 apply*Async 把灯效/改键/宏/高级键/逐键 RGB/fill-clear/行程性能批量写入后台化；后端 backupAsync/restoreAsync 保留但无 QML 入口（本地配置导入/导出/应用覆盖完整 dump，应用即 restore(path)）；主线程 apply 并 emit 完成信号；旧后端同步 fallback，initial refresh/校准 begin-save-monitor 仍同步；**async read busy 修复**：完成前 immediate 清 busy 再发完成信号，避免首次进入配置页被残留遮罩遮住，长写保留最短 busy 动画（回归覆盖）；**高级键首开 orphanReport 只读检查已静默**（`_quiet_io=True` 不触发全局遮罩，仍正常读/失败返回；cleanOrphanSlots 写操作不静默））；model-aware 静态能力 profile/source（仍非设备上报）；7 文档版本/链接/测试数守卫（docs guard）。
+10. 架构补充：backend 边界部分收尾（直接 n68 引用 31 行→14 行/实际调用 27→8，身份/卡片元数据/local dump/pre-restore 迁 adapter/local_store，余 seam 见 P1-1）；**async read 切片 + lighting/remap/macro/advanced/perkey 异步写切片**（selectDeviceAsync/refreshAsync 复用单 QThread worker 做只读状态读取；applyLightAsync、setKeyAsync/resetKeyAsync、writeMacroAsync、bind*Async、setPerkeyManyAsync、fillPerkeyAsync、travel 7 个 apply*Async 把灯效/改键/宏/高级键/逐键 RGB/fill-clear/行程性能批量写入后台化；后端 backupAsync/restoreAsync 保留但无 QML 入口（本地配置导入/导出/应用覆盖完整 dump，应用即 restore(path)）；主线程 apply 并 emit 完成信号；旧后端同步 fallback，initial refresh/校准 begin-save-monitor 仍同步；**async read busy 修复**：完成前 immediate 清 busy 再发完成信号，避免首次进入配置页被残留遮罩遮住，长写保留最短 busy 动画（回归覆盖）；**高级键首开 orphanReport 只读检查已静默**（`_quiet_io=True` 不触发全局遮罩，仍正常读/失败返回；cleanOrphanSlots 写操作不静默））；model-aware 静态能力 profile/source（仍非设备上报）；8 文档版本/链接/测试数守卫（docs guard）。
 
 ## P1：无硬件可做（代码/测试/文档）
 
@@ -43,7 +43,7 @@
 
 ## P2：之后考虑
 
-- **发布工程化**（暂缓，发布前再做）：Inno 安装包、CI、代码签名、自动更新、干净 Windows 环境安装验证、LGPL 合规（保持可替换 Qt/PySide6 库并携带许可文本）；Nuitka standalone/portable 已构建。
+- **发布工程化**（部分完成）：Nuitka standalone/portable 与 Inno Setup 6.7.3 安装包已验证（双语向导、图标分工、CloseApplications/共享互斥卸载检测、配置删除询问）；仍缺 GitHub 仓库/Actions、代码签名、正式 Release、自动更新、clean-machine 安装验证、LGPL 合规（保持可替换 Qt/PySide6 库并携带许可文本）；安装包未签名。
 - **跨平台 HID 后端**（macOS/Linux）：当前仅 Windows；需把 Win32 HID/锁实现抽象掉。
 - **固件升级 / bootloader**：风险最高；需要型号识别、bootloader 协议、校验与断电保护，当前明确不做。
 - **功能扩展**：组合键改键、按键搜索、层复制/清空（先确认固件能力）、配置档按应用自动切换、宏/键盘测试页增强、英文截图。
@@ -52,7 +52,7 @@
 
 ## 明确暂缓项
 
-- **发布流程**：当前已构建 Nuitka standalone/portable 做本机验证，但 Inno/CI/签名/自动更新仍暂缓，不启动正式发布流程。
+- **发布流程**：Nuitka standalone/portable 与 Inno Setup 6.7.3 安装包已验证；GitHub 仓库尚未创建，Actions/代码签名/正式 Release/自动更新仍未做，安装包未签名。
 - **固件升级/刷写**：不做；bootloader 未研究，风险不可接受。
 - **第二型号全功能**（NANO68 家族之外）：不做承诺；Pro/Plus 仍属实验性。
 - **官方网页驱动参与设备锁**：外部工具不配合，无法实现；只在文档中提示并发风险。

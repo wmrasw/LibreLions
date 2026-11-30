@@ -1,4 +1,4 @@
-# 多键盘与硬件抽象层（实验性，v1.116.4；Nuitka 打包语言重启修复（QProcess→Popen）/单实例原生提示，Inno/CI/签名/自动更新暂缓）
+# 多键盘与硬件抽象层（实验性，v1.116.4；Nuitka + Inno Setup 6.7.3 安装包已验证；GitHub/Actions/签名/Release/自动更新未做）
 
 > 状态：**实验性**。单台真机 + fake/patched 多设备离线测试已验证；没有第二把实体键盘，真机双设备并发/热插拔时序尚未验证；Pro/Plus 无真机验证。相关入口：README「多设备与硬件抽象层（HAL）」、PROJECT「架构与数据流」。
 >
@@ -63,7 +63,7 @@ HAL 当前统一的是 **discovery / identity / session** 边界：适配器负�
 ## 6. QML / CanonicalState 现状
 
 - QML 共 24 个文件（Main + 11 页面 + 12 组件）。**10 个配置页面 + Main + DeviceLanding 全部 canonical-only**（Lighting/Remap/Advanced/Keys/Performance/PerKey/Calibration/Test/Macro/Config 直接消费 `backend.canonicalState`）。
-- QML 层无 `property var dev` / `window.dev` / `backend.current()` 消费；测试含静态守卫 `QML bridge has no flat dev consumer`、Remap/Advanced 重进 reset（layer=0 / tabIndex=0）与 7 文档版本/链接守卫；canonical 缺失时只回退 NANO68 常量。
+- QML 层无 `property var dev` / `window.dev` / `backend.current()` 消费；测试含静态守卫 `QML bridge has no flat dev consumer`、Remap/Advanced 重进 reset（layer=0 / tabIndex=0）与 8 文档版本/链接守卫；canonical 缺失时只回退 NANO68 常量。
 - CanonicalState 完整投影：identity / status / performance / lighting / travel / perkey / layout / board / catalogs / slots / limits / capabilities / extra + **lazy `macros` 段**（canonical-only，`to_dict` 输出、`to_qml` 不输出：`[{number, steps:[{down,key,keyName,token,delay}]}]`；readMacros/readMacrosQuiet 成功后刷新、失败清空；MacroPage 优先 canonical.macros，读取仍触发真实设备读）。
 - limits：keys=68、matrixKeys=128（校准索引空间，勿与 keys 混用）、macroSlots=10、macroBytes=0x400、层数 4；lighting 语义数组 mainForcedFullColor [1,5] / mainNoSpeed [2,3] / sideSpectrum [1] / sideUsesSpeed [0,1,3] / sideUsesColor [0,2,3]。
 - shell：Main 绑定 canonical（导航 capabilities、home polling/deviceReady 用 status.ok、侧栏固件用 status.version）；DeviceLanding 用 canonical.status.version 兜底 active 固件，卡片仍来自 `backend.devices`。
@@ -108,12 +108,12 @@ HAL 当前统一的是 **discovery / identity / session** 边界：适配器负�
 - 大部分配置写已异步化；仍同步：initial refresh、校准 begin/save/monitor、少量辅助模式切换；完整 dump 的导入/导出/应用由本地配置覆盖（后端 backupAsync/restoreAsync 无 QML 入口）。
 - 仅 Windows；仅 zh_CN/en_US，切换语言自动重启到主页；无固件升级；无设备侧配置档；官方网页驱动不参与设备锁；日志只本地、不上传。
 - 重复 serial 的冲突身份会随设备出现/消失变化，历史共用数据无法拆分；无 serial 设备换口 UID 会变。
-- 产品化：已用 Nuitka 4.4/Python 3.14/PySide6 6.12 重新构建 standalone + portable zip（本机验证）；v1.116.3 修复 Nuitka 打包重启（QProcess→Popen），v1.116.4 用 `_restart_executable()`（GetModuleFileNameW/applicationFilePath/argv0）解析真实 exe；Inno/CI/签名/自动更新仍暂缓。
+- 产品化：Nuitka 4.4/Python 3.14/PySide6 6.12 standalone + portable zip 已验证；Inno Setup 6.7.3 安装包已验证（当前用户/所有用户、静默安装卸载、运行中卸载检测、配置删除询问默认保留、按钮布局；向导简中+English；安装包未签名）；GitHub 仓库尚未创建，Actions/签名/正式 Release/自动更新仍未做；v1.116.4 `_restart_executable()` 用 GetModuleFileNameW/applicationFilePath/argv0 解析真实 exe。
 - 当前唯一真机为 2026-11-27 授权恢复出厂后的出厂默认配置；2026-11-29 经用户同意完成一次完整校准（本机 base NANO68，采样 14 键全部 calibrated；校准数据不可读/备份，Pro/Plus/双设备未验证）；完整备份/基线见 HANDOFF §3，未经用户同意不要 restore 旧备份。
 
 ## 11. 测试与验证
 
-- `python tests/run_tests.py`：**450** 项离线 check（本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished）；自定义 checks，非 pytest），含 HAL、fake 多设备、选择/回滚/回主页、重复 serial 身份、per-device 锁、UID/迁移、CanonicalState/QML canonical-only、静态守卫 `QML bridge has no flat dev consumer`、CanonicalState lazy macros、model-aware 能力来源、Remap/Advanced 重进 reset、async bridge contract、7 文档版本/链接守卫、path 重枚举、同路径换机、断连卡 dismiss、async device switch clears busy before completion signal（信号回调时 busy=False）、async failure busy（5 个写接口非法参数→worker 失败/busy 释放/无 long-op 残留）等；全部 PASS。
+- `python tests/run_tests.py`：**450** 项离线 check（本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished）；自定义 checks，非 pytest），含 HAL、fake 多设备、选择/回滚/回主页、重复 serial 身份、per-device 锁、UID/迁移、CanonicalState/QML canonical-only、静态守卫 `QML bridge has no flat dev consumer`、CanonicalState lazy macros、model-aware 能力来源、Remap/Advanced 重进 reset、async bridge contract、8 文档版本/链接守卫、path 重枚举、同路径换机、断连卡 dismiss、async device switch clears busy before completion signal（信号回调时 busy=False）、async failure busy（5 个写接口非法参数→worker 失败/busy 释放/无 long-op 残留）等；全部 PASS。
 - `python tests/i18n_check.py`：17 项 PASS。
 - `python tests/visual_check.py`：44 图 / 14 组亮暗对 PASS；这是结构 smoke（尺寸/非空白/差异），不是像素 golden。
 - 单真机 `python -m app --selftest`：0 QML warning；`--shots` / `--shots-dark`：14 页 0 warning。
