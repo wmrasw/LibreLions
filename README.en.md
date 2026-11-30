@@ -61,15 +61,10 @@ No vendor web driver, online account, or telemetry server is required.
 
 Back up a full profile before writing to a Pro/Plus device. Multi-device support is experimental and has not been validated with two physical keyboards.
 
-## Download and code signing
+## Download
 
 - Release downloads: [GitHub Releases](https://github.com/wmrasw/LibreLions/releases)
-- Code signing policy: [CODE_SIGNING.md](CODE_SIGNING.md)
 - Privacy policy: [PRIVACY.md](PRIVACY.md)
-
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-Only artifacts built from this repository by GitHub Actions are eligible for signing. Every signing request requires maintainer approval.
 
 > The current `v1.0.0` build is an **unsigned preview**. Windows SmartScreen may warn about an unknown publisher; download only from GitHub Releases, verify `SHA256SUMS.txt`, and use “More info → Run anyway” only after checking the source.
 
@@ -86,7 +81,7 @@ LibreLions-Setup-<version>.exe
 - Simplified Chinese / English installer UI;
 - current-user and all-users install modes;
 - the current-user mode requires no administrator rights;
-- the installer is currently unsigned while the SignPath application is in progress.
+- the installer is currently unsigned.
 
 Local build output:
 
@@ -213,7 +208,7 @@ PySide6 / Qt are dynamically linked under LGPL-3.0; PyHuskarUI is Apache-2.0; Hu
 - Installer: Nuitka + Inno Setup verified (Chinese/English)
 - Clean environment: Windows 10 22H2 VMware VM install/start/uninstall passed (keyboard passthrough was not tested)
 - CI: main/PR checks; CD: tag-only draft release
-- Code signing is pending SignPath Foundation approval; the current release is an unsigned preview
+- The current release is an unsigned preview
 
 ## Documentation
 
@@ -223,7 +218,6 @@ PySide6 / Qt are dynamically linked under LGPL-3.0; PyHuskarUI is Apache-2.0; Hu
 - [ROADMAP.md](ROADMAP.md) — roadmap
 - [REPORT.md](REPORT.md) — protocol reverse-engineering notes
 - [CHANGELOG.md](CHANGELOG.md) — release history
-- [CODE_SIGNING.md](CODE_SIGNING.md) — code signing policy
 - [PRIVACY.md](PRIVACY.md) — privacy policy
 - [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md) — multi-device/HAL design (experimental)
 - [packaging/README.md](packaging/README.md) — build and installer docs

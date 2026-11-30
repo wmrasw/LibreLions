@@ -100,15 +100,10 @@ python run_app.py
 
 也可以双击 `install.bat` 安装依赖，再双击 `start.bat`。
 
-## 下载与 Code signing policy
+## 下载
 
 - 发布构建：[GitHub Releases](https://github.com/wmrasw/LibreLions/releases)
-- 完整签名说明：[CODE_SIGNING.md](CODE_SIGNING.md)
 - 隐私政策：[PRIVACY.md](PRIVACY.md)
-
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-签名流程仅接受由本仓库 GitHub Actions 构建的 LibreLions 产物；每次签名请求需要维护者手动批准。
 
 > 当前 `v1.0.0` 是**未签名 preview**。Windows SmartScreen 可能提示未知发布者；请从 GitHub Releases 下载并核对 `SHA256SUMS.txt`，确认来源后再选择“更多信息 → 仍要运行”。
 
@@ -215,7 +210,7 @@ PySide6 / Qt 采用 LGPL-3.0 动态链接；PyHuskarUI 为 Apache-2.0；HuskarUI
 - 干净环境：Windows 10 22H2 VMware VM 安装/启动/卸载正常（未进行直通键盘测试）
 - CI：`main` push / PR 跑代码检查、离线测试和 i18n/visual
 - CD：仅 `v*` tag 触发，构建安装包并创建 Release
-- `v1.0.0` 已作为 unsigned preview 发布；签名稳定版仍待 SignPath 审批
+- `v1.0.0` 已作为 unsigned preview 发布
 
 ## 相关文档
 
@@ -223,7 +218,6 @@ PySide6 / Qt 采用 LGPL-3.0 动态链接；PyHuskarUI 为 Apache-2.0；HuskarUI
 - [PROJECT.md](PROJECT.md) — 架构、目录与实现细节
 - [AUDIT.md](AUDIT.md) — 当前审计与已知限制
 - [CHANGELOG.md](CHANGELOG.md) — 版本变更记录
-- [CODE_SIGNING.md](CODE_SIGNING.md) — 代码签名政策
 - [PRIVACY.md](PRIVACY.md) — 隐私政策
 - [ROADMAP.md](ROADMAP.md) — 后续路线
 - [REPORT.md](REPORT.md) — 协议逆向记录
