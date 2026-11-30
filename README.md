@@ -23,6 +23,8 @@ LibreLions 是一个**非官方、离线**的 NANO68 本地配置工具，使用
 
 > 本项目与美加狮（Madlions）无关联，不代表官方授权或背书，不提供固件刷写。
 
+<p align="center"><strong>简体中文</strong> | <a href="README.en.md">English</a></p>
+
 ## 界面预览
 
 | 设备首页 | 灯效配置 |
@@ -209,8 +211,8 @@ PySide6 / Qt 采用 LGPL-3.0 动态链接；PyHuskarUI 为 Apache-2.0；HuskarUI
 - 测试：**450 PASS** / i18n **17 PASS** / visual **44 图 14 对 PASS**
 - 安装包：Nuitka + Inno Setup 已验证（中文/English）
 - CI：`main` push / PR 跑代码检查、离线测试和 i18n/visual
-- CD：仅 `v*` tag 触发，构建安装包并创建草稿 Release
-- 代码签名和正式 Release 仍在准备中
+- CD：仅 `v*` tag 触发，构建安装包并创建 Release
+- `v1.0.0` 已作为 unsigned preview 发布；签名稳定版仍待 SignPath 审批
 
 ## 相关文档
 

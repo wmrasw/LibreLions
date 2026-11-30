@@ -22,8 +22,8 @@ Foundation application review while code signing is being set up.
 
 ## Code signing
 
-Free code signing is intended to be provided by SignPath.io, certificate by
-SignPath Foundation, subject to approval. See the project Code signing policy:
+Free code signing provided by SignPath.io, certificate by SignPath Foundation
+(pending approval). See the project Code signing policy:
 
 <https://github.com/wmrasw/LibreLions/blob/main/CODE_SIGNING.md>
 

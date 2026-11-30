@@ -23,7 +23,7 @@ Current release line: **v1.0.0**.
 - Main checks: 450 offline checks, 17 i18n checks, 44 visual images / 14 pairs.
 - Current packaging: Nuitka standalone + portable zip + Inno Setup installer.
 - CI runs on main pushes and pull requests; the release workflow is tag-only.
-- Signing and a published Release are not done yet.
+- An unsigned v1.0.0 preview is published; code signing and a signed stable release are pending.
 
 ## Repository map
 
@@ -36,7 +36,8 @@ packaging/           Nuitka build, Inno Setup script, icon generator, docs
 assets/              product art, application icon, attribution
 licenses/            third-party license texts
 docs/                screenshots, CC BY license, MULTIDEVICE notes
-README.md            user-facing entry point
+README.md            Chinese user-facing entry point
+README.en.md         English user-facing entry point
 CHANGELOG.md         user-visible release history
 CODE_SIGNING.md      SignPath code-signing policy and roles
 PRIVACY.md           privacy policy (no telemetry / local data only)
@@ -163,7 +164,7 @@ It must end with all PASS. If it does not, stop and report.
 - CI (`ci.yml`) runs code checks and tests on main/PR; CD (`release.yml`)
   runs only on `v*` tags and creates a DRAFT release. Do not add `main`
   push triggers for release builds.
-- Signing and publishing the draft Release are not configured yet.
+- The published v1.0.0 release is an unsigned preview; signed-release steps are not configured yet. Do not publish a signed stable release without signature verification.
 - Never put a signing token or certificate in the repository.
 
 ## When in doubt
