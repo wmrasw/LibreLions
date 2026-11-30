@@ -172,7 +172,9 @@ HusWindow {
         }
     }
     // Move the three caption buttons slightly inward: the stock delegate puts
-    // the close button flush against the right edge.
+    // the close button flush against the right edge.  The final 8px item is a
+    // hit-area extension, not a layout spacer for the × itself.
+
     captionBar.winButtonsDelegate: Component {
         Row {
             id: captionButtonsRow
@@ -230,12 +232,37 @@ HusWindow {
                 iconSource: HusIcon.CloseOutlined
                 iconSize: 14
                 topPadding: 10
-                rightPadding: 12 * sizeRatio + 8
                 isError: true
                 contentDescription: qsTr("关闭")
                 onClicked: captionBar.closeCallback()
             }
 
+            // Extend only the close-button hit area to the window edge; the
+            // visual × stays exactly where it was.
+            Item {
+                id: captionCloseEdgeHit
+                objectName: "captionCloseEdgeHit"
+                width: 8
+                height: parent.height
+
+                Component.onCompleted: captionBar.addInteractionItem(captionCloseEdgeHit)
+                Connections {
+                    target: captionBar
+                    function onWindowAgentChanged() { captionBar.addInteractionItem(captionCloseEdgeHit); }
+                }
+
+                HoverHandler { id: captionCloseEdgeHover; cursorShape: Qt.ArrowCursor }
+                Rectangle {
+                    anchors.fill: parent
+                    color: captionBar.themeSource.colorErrorBgHover
+                    visible: captionCloseEdgeHover.hovered
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton
+                    onClicked: captionBar.closeCallback()
+                }
+            }
         }
     }
     property string currentKey: "remap"
