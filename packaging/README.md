@@ -1,88 +1,88 @@
-# Packaging
+# LibreLions packaging
 
-Standalone and installer build for LibreLions.
+Build the Nuitka standalone folder, the portable zip, and the Inno Setup
+installer from the repository root.
 
-## Build (Nuitka + Inno Setup)
+## Prerequisites
 
-From the repository root:
+- Python 3.14 with the runtime dependencies:
+
+  ```powershell
+  python -m pip install -r requirements.txt
+  python -m pip install -r packaging/requirements-build.txt
+  ```
+
+- Nuitka 4.4+ (installed by `requirements-build.txt`).
+- Inno Setup 6+ for the installer step:
+
+  ```powershell
+  winget install --id JRSoftware.InnoSetup -e --silent
+  ```
+
+  `build_installer.py` also accepts `INNO_SETUP_ISCC` or the standard
+  per-user/machine install locations.
+
+## Build
 
 ```powershell
-python -m pip install -r requirements.txt
-python -m pip install -r packaging/requirements-build.txt
 python packaging/build_nuitka.py
 python packaging/build_installer.py
 ```
 
-Inno Setup 6+ is required for the installer step. The build script finds it
-from `INNO_SETUP_ISCC` or the standard user/machine install locations; on this
-machine it was installed with:
+The first Nuitka build may download its C toolchain; this is a one-time
+download.  Existing build output is replaced.
 
-```powershell
-winget install --id JRSoftware.InnoSetup -e --silent
-```
-
-The installer offers two standard install modes:
-
-- **Current user** (default): no UAC, installed under the user's Program Files;
-- **All users**: requests elevation via UAC and installs under the system
-  Program Files.
-
-Both modes use a fixed AppId, so a later install upgrades the same entry.
-The app creates a named mutex shared with Inno Setup: both Setup and the
-uninstaller refuse to run while LibreLions is open.
-
-On uninstall the app directory is removed, but the local profile/log/settings
-directory (`%LOCALAPPDATA%\LibreLions`) is kept by default. A normal
-interactive uninstall asks whether to delete that data; a silent uninstall
-always keeps it. The Cancel button is placed on the left so it is not adjacent
-to Next; Back/Next are right-aligned to the 24px content margin.
-
-For a clean manual installer test, copy the setup exe to a normal folder (for
-example the Desktop, outside this repository) before running it. The local DSH
-workspace sandbox can deny Inno Setup's `%TEMP%\is-*.tmp` extraction when the
-installer is launched directly from `build/installer`.
-
-Output:
+## Outputs
 
 ```text
-build/nuitka/LibreLions.dist/                    # runnable folder (exe + dependencies)
-build/LibreLions-Portable-<ver>.zip              # portable no-install zip
-build/installer/LibreLions-Setup-<ver>.exe       # per-user installer
+build/nuitka/LibreLions.dist/                 runnable folder (exe + deps)
+build/LibreLions-Portable-<version>.zip       no-install portable zip
+build/installer/LibreLions-Setup-<version>.exe Inno Setup installer
 ```
 
-The build needs a C compiler. Nuitka can download its bundled MinGW/Zig
-toolchain when none is installed; this is a one-time download.
+The installer version is read from `app/main.py`.
+
+## Installer behavior
+
+- Install modes: **current user** (default, no UAC) or **all users** (UAC).
+- Fixed AppId, so reinstalling upgrades the same application entry.
+- Both Setup and the uninstaller check a shared app mutex and refuse to run
+  while LibreLions is open.
+- Uninstall removes the application directory but keeps
+  `%LOCALAPPDATA%\LibreLions` by default.
+- An interactive uninstall asks whether to delete local profiles/logs/settings;
+  a silent uninstall keeps them.
+- Cancel is placed on the left; Back/Next are right-aligned.
+
+For manual installer testing, copy the setup exe to a normal folder outside
+this repository before double-clicking it.  In the local DSH workspace,
+running it directly from `build/installer` can be blocked when Inno extracts
+its `%TEMP%\is-*.tmp` working directory.  This is an environment restriction,
+not an installer-script error.
 
 ## Smoke test
 
-Run from a folder outside the repository (this avoids a local Windows
-workspace/sandbox write restriction):
+Copy the standalone folder outside the repository and run the packaged exe:
 
 ```powershell
 Copy-Item -Recurse build/nuitka/LibreLions.dist "$env:TEMP/LibreLionsTest"
 & "$env:TEMP/LibreLionsTest/LibreLions.exe" --selftest
 ```
 
-`--selftest` must exit 0 and print `selftest ok`.
+`--selftest` must exit 0 and print `selftest ok`.  The test suite itself is
+run from the repository with `python tests/run_tests.py` (450 checks).
 
-## Included resources
+## Packaged contents
 
-- `app/qml/**`
-- `app/layout.json`
-- `app/translations/*.qm`
-- `assets/nano68-product.png`, `assets/app-icon.*`, and `assets/README.md`
-- `pyhuskarui` package data (QML/resources/shaders)
-- `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `licenses/**`
-  - including `licenses/Nuitka-AGPL-3.0.txt`,
-    `licenses/Nuitka-Runtime-Exception.txt`, `licenses/Nuitka-NOTICE.txt`
-- `docs/LICENSE-CC-BY-4.0.txt`
+- application QML, `layout.json`, translations and the product/icon assets;
+- Nuitka runtime and PySide6/Shimoken dependencies;
+- `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, `licenses/**` including the
+  Nuitka license/exception/NOTICE files;
+- `docs/LICENSE-CC-BY-4.0.txt`.
 
-Nuitka is a build tool, not a runtime dependency. Its license files ship in
-`licenses/` for transparency, but the in-app license viewer intentionally does
-not list Nuitka (see `THIRD_PARTY_NOTICES.md` §9).
+Nuitka and Inno Setup are build tools, not runtime dependencies.  Nuitka
+license files ship for transparency, but the in-app license viewer intentionally
+does not list Nuitka (see `THIRD_PARTY_NOTICES.md` §9).
 
-Inno Setup is also a build tool; it is not bundled into the application and is
-not listed in the runtime license viewer.
-
-The packaged app keeps user data under `%LOCALAPPDATA%\LibreLions`, so the
+The packaged app stores user data under `%LOCALAPPDATA%\LibreLions`, so the
 portable zip is no-install but not data-portable.
