@@ -98,6 +98,16 @@ python run_app.py
 
 也可以双击 `install.bat` 安装依赖，再双击 `start.bat`。
 
+## 下载与 Code signing policy
+
+- 发布构建：[GitHub Releases](https://github.com/wmrasw/LibreLions/releases)
+- 完整签名说明：[CODE_SIGNING.md](CODE_SIGNING.md)
+- 隐私政策：[PRIVACY.md](PRIVACY.md)
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+签名流程仅接受由本仓库 GitHub Actions 构建的 LibreLions 产物；每次签名请求需要维护者手动批准。
+
 ## 使用
 
 ### 图形界面
@@ -208,6 +218,8 @@ PySide6 / Qt 采用 LGPL-3.0 动态链接；PyHuskarUI 为 Apache-2.0；HuskarUI
 - [PROJECT.md](PROJECT.md) — 架构、目录与实现细节
 - [AUDIT.md](AUDIT.md) — 当前审计与已知限制
 - [CHANGELOG.md](CHANGELOG.md) — 版本变更记录
+- [CODE_SIGNING.md](CODE_SIGNING.md) — 代码签名政策
+- [PRIVACY.md](PRIVACY.md) — 隐私政策
 - [ROADMAP.md](ROADMAP.md) — 后续路线
 - [REPORT.md](REPORT.md) — 协议逆向记录
 - [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md) — 多设备/HAL 设计（实验性）

@@ -38,6 +38,8 @@ licenses/            third-party license texts
 docs/                screenshots, CC BY license, MULTIDEVICE notes
 README.md            user-facing entry point
 CHANGELOG.md         user-visible release history
+CODE_SIGNING.md      SignPath code-signing policy and roles
+PRIVACY.md           privacy policy (no telemetry / local data only)
 PROJECT.md           structure / architecture / data flow
 HANDOFF.md           device state, real-device evidence, safety warnings
 AUDIT.md             current audit and known limitations
