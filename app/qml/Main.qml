@@ -230,13 +230,12 @@ HusWindow {
                 iconSource: HusIcon.CloseOutlined
                 iconSize: 14
                 topPadding: 10
+                rightPadding: 12 * sizeRatio + 8
                 isError: true
                 contentDescription: qsTr("关闭")
                 onClicked: captionBar.closeCallback()
             }
 
-            // Keep the window buttons away from the physical edge.
-            Item { width: 8; height: 1 }
         }
     }
     property string currentKey: "remap"
