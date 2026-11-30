@@ -92,8 +92,8 @@ jobs:
         run: |
           $target = Join-Path $env:RUNNER_TEMP "LibreLionsSmoke"
           Copy-Item -Recurse -Force "build/nuitka/LibreLions.dist" $target
-          & (Join-Path $target "LibreLions.exe") --selftest
-          if ($LASTEXITCODE -ne 0) { throw "Packaged selftest failed: $LASTEXITCODE" }
+          $smoke = Start-Process -FilePath (Join-Path $target "LibreLions.exe") -ArgumentList "--selftest" -Wait -PassThru
+          if ($smoke.ExitCode -ne 0) { throw "Packaged selftest failed: $($smoke.ExitCode)" }
 
       - name: Smoke test installer
         shell: pwsh
