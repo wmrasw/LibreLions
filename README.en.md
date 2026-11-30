@@ -211,7 +211,7 @@ PySide6 / Qt are dynamically linked under LGPL-3.0; PyHuskarUI is Apache-2.0; Hu
 - Real hardware: NANO68 base verified
 - Tests: **450 PASS** / i18n **17 PASS** / visual **44 images / 14 pairs PASS**
 - Installer: Nuitka + Inno Setup verified (Chinese/English)
-- Clean environment: Windows 10 22H2 VMware VM install/start/uninstall passed (no USB passthrough; HID not tested there)
+- Clean environment: Windows 10 22H2 VMware VM install/start/uninstall passed (USB passthrough configured, but NANO68 was not enumerated in the VM; HID not tested there)
 - CI: main/PR checks; CD: tag-only draft release
 - Code signing is pending SignPath Foundation approval; the current release is an unsigned preview
 

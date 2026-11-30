@@ -15,8 +15,9 @@ and this project uses [Semantic Versioning](https://semver.org/).
 ### Verified
 
 - Clean Windows 10 22H2 VMware VM: installer, application start, and
-  uninstaller completed successfully. USB HID passthrough was not available,
-  so device functionality was not exercised in that VM.
+  uninstaller completed successfully. USB passthrough was configured, but the
+  NANO68 was not enumerated in the VM, so device functionality was not
+  exercised there.
 
 <!--
 Add user-visible changes here while developing.  Before tagging a release,
