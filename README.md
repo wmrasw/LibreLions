@@ -60,6 +60,15 @@ LibreLions 是一个**非官方、离线**的 NANO68 本地配置工具，使用
 
 Pro/Plus 写入前请先备份完整配置。多设备支持为实验性，尚未做双设备真机验证。
 
+## 与 OpenMAD 的区别
+
+LibreLions 和 [OpenMAD](https://github.com/acciaw/OpenMAD) 是两个独立项目，不是重复实现同一个轮子：
+
+- **目标设备不同**：OpenMAD 主要面向 MAD68 HE；LibreLions 面向 NANO68 基础型号（Pro/Plus 为实验性）。
+- **架构不同**：OpenMAD 使用 Python 本地驱动 + 浏览器配置器；LibreLions 使用 PySide6/QML 原生 Windows 桌面界面。
+- **验证范围不同**：LibreLions 的真机、配置、校准和崩溃恢复数据来自 NANO68；不复用 OpenMAD 代码，也不代表其立场。
+- **选择建议**：MAD68 HE 用户优先查看 OpenMAD；NANO68 用户使用 LibreLions。
+
 ## 安装
 
 ### 安装包

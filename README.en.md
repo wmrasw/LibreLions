@@ -61,6 +61,15 @@ No vendor web driver, online account, or telemetry server is required.
 
 Back up a full profile before writing to a Pro/Plus device. Multi-device support is experimental and has not been validated with two physical keyboards.
 
+## Relationship to OpenMAD
+
+LibreLions and [OpenMAD](https://github.com/acciaw/OpenMAD) are independent projects, not two implementations of the same wheel:
+
+- **Different target hardware**: OpenMAD focuses on the MAD68 HE; LibreLions targets the NANO68 base model (Pro/Plus are experimental).
+- **Different architecture**: OpenMAD uses a Python local driver plus a browser configurator; LibreLions is a native Windows desktop application built with PySide6/QML.
+- **Different validation scope**: LibreLions' real-hardware, profile, calibration, and recovery work is based on the NANO68. It does not reuse OpenMAD code or represent its position.
+- **Choosing one**: MAD68 HE users should look at OpenMAD first; NANO68 users should use LibreLions.
+
 ## Download
 
 - Release downloads: [GitHub Releases](https://github.com/wmrasw/LibreLions/releases)
