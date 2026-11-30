@@ -79,7 +79,7 @@ python tools/real_device_guard.py :: 只读真机状态守卫（默认高级槽�
 5. **async（部分完成：读路径 + lighting/remap/macro/advanced/perkey 写切片）**：selectDeviceAsync/refreshAsync（读）、applyLightAsync（灯效写）、setKeyAsync/resetKeyAsync（改键/恢复默认写）、writeMacroAsync（宏保存写）、bind*Async（高级键五类绑定写）、setPerkeyManyAsync（逐键 RGB 写）、fillPerkeyAsync（fill/clear 批量写）、travel/perf 7 个 apply*Async（行程/性能批量写）；后端 backupAsync/restoreAsync 保留但无 QML 入口（完整 dump 导入/导出/应用由本地配置覆盖）；**仍同步：initial refresh、校准 begin/save/monitor、少量辅助模式切换**；下一步继续迁移校准/刷新并保留忙碌遮罩/设备锁/回读校验语义。
 6. **发布（部分完成）**：Nuitka standalone + portable zip 与 Inno Setup 6.7.3 安装包已验证；GitHub 仓库已公开（main + v1.0.0 tag），CI 已通过，CD 仅 v* tag 触发，已发布 v1.0.0 unsigned preview（公开 pre-release）；安装包未签名，正式签名稳定版/代码签名/自动更新仍未做；分发保持 LGPL 可替换库、许可声明可见、日志本地不上传。
 
-- **干净环境验证（2026-11-30）**：Windows 10 专业版 22H2 VMware VM（4 GB RAM、VMware SVGA 3D、已配置 USB 直通）：安装向导、程序启动、卸载均正常；但 NANO68 未在 VM 的设备列表/设备管理器中被枚举，因此未在该 VM 验证真机 HID 功能。
+- **干净环境验证（2026-11-30）**：Windows 10 专业版 22H2 VMware VM（4 GB RAM、VMware SVGA 3D）：安装向导、程序启动、卸载均正常；未进行直通键盘测试，真机 HID 功能未在该 VM 验证。
 7. **文档/验证**：改 QML 后跑 450 + 17 + visual + selftest/shots；新增用户可见文案补 qsTr/T() 并重建 .ts/.qm；同步 README/PROJECT/HANDOFF 与 docs 截图。
 
 ## 7. 文件导航
