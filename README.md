@@ -13,6 +13,7 @@
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4">
   <img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-blue">
   <img alt="status" src="https://img.shields.io/badge/status-pre--release-orange">
+  <img alt="CI" src="https://github.com/wmrasw/LibreLions/actions/workflows/ci.yml/badge.svg">
   <img alt="release workflow" src="https://github.com/wmrasw/LibreLions/actions/workflows/release.yml/badge.svg">
 </p>
 
@@ -197,7 +198,8 @@ PySide6 / Qt 采用 LGPL-3.0 动态链接；PyHuskarUI 为 Apache-2.0；HuskarUI
 - 单项真机：NANO68 基础型号已验证
 - 测试：**450 PASS** / i18n **17 PASS** / visual **44 图 14 对 PASS**
 - 安装包：Nuitka + Inno Setup 已验证（中文/English）
-- GitHub Actions release workflow 已配置，仅 `v*` tag 触发；Release 先创建草稿
+- CI：`main` push / PR 跑代码检查、离线测试和 i18n/visual
+- CD：仅 `v*` tag 触发，构建安装包并创建草稿 Release
 - 代码签名和正式 Release 仍在准备中
 
 ## 相关文档

@@ -22,7 +22,8 @@ Current release line: **v1.0.0**.
 - Pro/Plus PIDs are experimental and unverified on real hardware.
 - Main checks: 450 offline checks, 17 i18n checks, 44 visual images / 14 pairs.
 - Current packaging: Nuitka standalone + portable zip + Inno Setup installer.
-- GitHub release workflow is tag-only; signing and a published Release are not done yet.
+- CI runs on main pushes and pull requests; the release workflow is tag-only.
+- Signing and a published Release are not done yet.
 
 ## Repository map
 
@@ -157,8 +158,9 @@ It must end with all PASS. If it does not, stop and report.
   user explicitly asks.
 - Do not commit build outputs, local backups, captures, logs, or private
   assets.
-- The release workflow runs only on `v*` tags and creates a DRAFT release.
-  Do not add `main` push triggers for release builds.
+- CI (`ci.yml`) runs code checks and tests on main/PR; CD (`release.yml`)
+  runs only on `v*` tags and creates a DRAFT release. Do not add `main`
+  push triggers for release builds.
 - Signing and publishing the draft Release are not configured yet.
 - Never put a signing token or certificate in the repository.
 
