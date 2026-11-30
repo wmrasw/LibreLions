@@ -9,6 +9,10 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Window/taskbar titles now show the current subpage instead of the parent
+  page (for example `Performance` instead of `Travel`).
+- English taskbar titles now translate the Software Settings and Keyboard
+  Test overlays.
 - Uninstaller now removes the application `docs` directory even when the
   packaged selftest has generated `docs/ui-main.png` inside it.
 
