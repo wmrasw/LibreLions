@@ -19,7 +19,7 @@ HusWindow {
         if (testOpen)
             return qsTr("键盘测试")
         if (viewMode === "config")
-            return pageTitle(currentKey)
+            return inSubpage ? subpageTitle : pageTitle(currentKey)
         return ""
     }
     // Windows already appends " - <app name>" in the taskbar for non-home

@@ -3883,6 +3883,30 @@
             <source>应用中…</source>
             <translation>Applying…</translation>
         </message>
+        <message>
+            <source>关闭</source>
+            <translation>Close</translation>
+        </message>
+        <message>
+            <source>最小化</source>
+            <translation>Minimize</translation>
+        </message>
+        <message>
+            <source>最大化</source>
+            <translation>Maximize</translation>
+        </message>
+        <message>
+            <source>明暗主题切换</source>
+            <translation>Toggle light/dark theme</translation>
+        </message>
+        <message>
+            <source>软件设置</source>
+            <translation>Software Settings</translation>
+        </message>
+        <message>
+            <source>键盘测试</source>
+            <translation>Keyboard Test</translation>
+        </message>
     </context>
     <context>
         <name>PerKeyPage</name>
