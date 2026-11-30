@@ -41,6 +41,7 @@ PrivilegesRequiredOverridesAllowed=commandline dialog
 OutputDir={#OutputDir}
 OutputBaseFilename=LibreLions-Setup-{#AppVersion}
 UninstallDisplayIcon={app}\LibreLions.exe
+WizardSmallImageFile=..\assets\app-icon.png
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern

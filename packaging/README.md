@@ -54,6 +54,8 @@ The installer version is read from `app/main.py`.
 - An interactive uninstall asks whether to delete local profiles/logs/settings;
   a silent uninstall keeps them.
 - Cancel is placed on the left; Back/Next are right-aligned.
+- The `Setup.exe` file keeps Inno Setup's default icon; the wizard's
+  upper-right image and the uninstall entry use the LibreLions lion icon.
 
 For manual installer testing, copy the setup exe to a normal folder outside
 this repository before double-clicking it.  In the local DSH workspace,
