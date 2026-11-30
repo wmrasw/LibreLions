@@ -45,6 +45,8 @@ The installer version is read from `app/main.py`.
 ## Installer behavior
 
 - Install modes: **current user** (default, no UAC) or **all users** (UAC).
+- Installer languages: **English + Simplified Chinese** only; no other
+  language files are included.
 - Fixed AppId, so reinstalling upgrades the same application entry.
 - The app creates a named mutex used by the uninstaller.  Setup uses Inno's
   built-in CloseApplications page; the uninstaller offers Abort / Retry / Ignore
@@ -85,7 +87,10 @@ run from the repository with `python tests/run_tests.py` (450 checks).
 
 Nuitka and Inno Setup are build tools, not runtime dependencies.  Their license
 files ship for transparency, but the in-app license viewer intentionally does
-not list build tools (see `THIRD_PARTY_NOTICES.md` §9).
+not list build tools (see `THIRD_PARTY_NOTICES.md` §9).  The Simplified Chinese
+Inno Setup translation (`ChineseSimplified.isl`) is from Zhenghan Yang (Kira),
+https://github.com/kira-96/Inno-Setup-Chinese-Simplified-Translation, and is
+used only at build time.
 
 The packaged app stores user data under `%LOCALAPPDATA%\LibreLions`, so the
 portable zip is no-install but not data-portable.

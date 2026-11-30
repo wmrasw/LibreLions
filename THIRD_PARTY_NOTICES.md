@@ -90,6 +90,7 @@ Qt 许可说明：<https://www.qt.io/qt-licensing>
 - 许可证全文：`licenses/Inno-Setup-License.txt`
 - 项目主页：<https://jrsoftware.org/>
 - 说明：Inno Setup 只作为构建/安装工具使用，不是 LibreLions 的运行时依赖；本机安装包不包含 Inno Setup 编译器本身。
+- 安装界面简体中文翻译：`packaging/ChineseSimplified.isl`，维护者 Zhenghan Yang (Kira)，来源 <https://github.com/kira-96/Inno-Setup-Chinese-Simplified-Translation>；仅构建时使用。
 
 ## 10. 项目图像资源
 

@@ -62,6 +62,13 @@ VersionInfoProductName={#AppName}
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
+
+[CustomMessages]
+english.UninstallRunning=LibreLions is still running.%n%nClose it and choose Retry for a clean uninstall, choose Ignore to continue anyway, or Abort to cancel.
+chinesesimplified.UninstallRunning=LibreLions 正在运行。%n%n请关闭程序后选择“重试”以正常卸载，选择“忽略”继续卸载，或选择“中止”取消。
+english.UninstallDeleteData=Delete LibreLions local profiles, logs, and settings?%n%nChoose No to keep them for a future reinstall.
+chinesesimplified.UninstallDeleteData=是否删除 LibreLions 的本地配置、日志和设置？%n%n选择“否”将保留，以便以后重新安装。
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -102,8 +109,7 @@ begin
   while True do
   begin
     Choice := MsgBox(
-      'LibreLions is still running.'#13#10#13#10 +
-      'Close it and choose Retry for a clean uninstall, choose Ignore to continue anyway, or Abort to cancel.',
+      ExpandConstant('{cm:UninstallRunning}'),
       mbError, MB_ABORTRETRYIGNORE or MB_DEFBUTTON1);
     case Choice of
       IDABORT:
@@ -160,7 +166,7 @@ begin
     DataDir := ExpandConstant('{localappdata}\LibreLions');
     if DirExists(DataDir) then
     begin
-      if MsgBox('Delete LibreLions local profiles, logs, and settings?'#13#10#13#10'Choose No to keep them for a future reinstall.',
+      if MsgBox(ExpandConstant('{cm:UninstallDeleteData}'),
                 mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
         DelTree(DataDir, True, True, True);
     end;
