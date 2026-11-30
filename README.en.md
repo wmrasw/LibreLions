@@ -71,6 +71,8 @@ Free code signing provided by [SignPath.io](https://signpath.io/), certificate b
 
 Only artifacts built from this repository by GitHub Actions are eligible for signing. Every signing request requires maintainer approval.
 
+> The current `v1.0.0` build is an **unsigned preview**. Windows SmartScreen may warn about an unknown publisher; download only from GitHub Releases, verify `SHA256SUMS.txt`, and use “More info → Run anyway” only after checking the source.
+
 ## Installation
 
 ### Installer
@@ -209,6 +211,7 @@ PySide6 / Qt are dynamically linked under LGPL-3.0; PyHuskarUI is Apache-2.0; Hu
 - Real hardware: NANO68 base verified
 - Tests: **450 PASS** / i18n **17 PASS** / visual **44 images / 14 pairs PASS**
 - Installer: Nuitka + Inno Setup verified (Chinese/English)
+- Clean environment: Windows 10 22H2 VMware VM install/start/uninstall passed (no USB passthrough; HID not tested there)
 - CI: main/PR checks; CD: tag-only draft release
 - Code signing is pending SignPath Foundation approval; the current release is an unsigned preview
 

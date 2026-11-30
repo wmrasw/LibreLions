@@ -87,7 +87,7 @@ Filename: "{app}\LibreLions.exe"; Description: "{cm:LaunchProgram,{#StringChange
 
 ; Remove empty directories left after the uninstaller deletes known files.
 [UninstallDelete]
-Type: dirifempty; Name: "{app}\docs"
+Type: filesandordirs; Name: "{app}\docs"
 Type: dirifempty; Name: "{app}"
 
 [Code]

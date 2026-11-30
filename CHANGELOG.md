@@ -7,6 +7,17 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Uninstaller now removes the application `docs` directory even when the
+  packaged selftest has generated `docs/ui-main.png` inside it.
+
+### Verified
+
+- Clean Windows 10 22H2 VMware VM: installer, application start, and
+  uninstaller completed successfully. USB HID passthrough was not available,
+  so device functionality was not exercised in that VM.
+
 <!--
 Add user-visible changes here while developing.  Before tagging a release,
 move the entries into the new version section so CI can extract them.

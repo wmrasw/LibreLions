@@ -110,6 +110,8 @@ Free code signing provided by [SignPath.io](https://signpath.io/), certificate b
 
 签名流程仅接受由本仓库 GitHub Actions 构建的 LibreLions 产物；每次签名请求需要维护者手动批准。
 
+> 当前 `v1.0.0` 是**未签名 preview**。Windows SmartScreen 可能提示未知发布者；请从 GitHub Releases 下载并核对 `SHA256SUMS.txt`，确认来源后再选择“更多信息 → 仍要运行”。
+
 ## 使用
 
 ### 图形界面
@@ -210,6 +212,7 @@ PySide6 / Qt 采用 LGPL-3.0 动态链接；PyHuskarUI 为 Apache-2.0；HuskarUI
 - 单项真机：NANO68 基础型号已验证
 - 测试：**450 PASS** / i18n **17 PASS** / visual **44 图 14 对 PASS**
 - 安装包：Nuitka + Inno Setup 已验证（中文/English）
+- 干净环境：Windows 10 22H2 VMware VM 安装/启动/卸载正常（无 USB 直通，未验证真机 HID）
 - CI：`main` push / PR 跑代码检查、离线测试和 i18n/visual
 - CD：仅 `v*` tag 触发，构建安装包并创建 Release
 - `v1.0.0` 已作为 unsigned preview 发布；签名稳定版仍待 SignPath 审批
