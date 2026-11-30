@@ -35,7 +35,12 @@ On uninstall the app directory is removed, but the local profile/log/settings
 directory (`%LOCALAPPDATA%\LibreLions`) is kept by default. A normal
 interactive uninstall asks whether to delete that data; a silent uninstall
 always keeps it. The Cancel button is placed on the left so it is not adjacent
-to Next.
+to Next; Back/Next are right-aligned to the 24px content margin.
+
+For a clean manual installer test, copy the setup exe to a normal folder (for
+example the Desktop, outside this repository) before running it. The local DSH
+workspace sandbox can deny Inno Setup's `%TEMP%\is-*.tmp` extraction when the
+installer is launched directly from `build/installer`.
 
 Output:
 

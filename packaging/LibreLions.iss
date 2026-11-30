@@ -88,9 +88,24 @@ Type: dirifempty; Name: "{app}"
 [Code]
 // Keep Cancel away from Next: Cancel sits on the far left, Back/Next stay
 // right-aligned, so the primary action and the exit action are not adjacent.
+procedure PositionWizardButtons();
+var
+  Margin: Integer;
+begin
+  Margin := ScaleX(24);
+  WizardForm.CancelButton.Left := Margin;
+  WizardForm.NextButton.Left := WizardForm.ClientWidth - Margin - WizardForm.NextButton.Width;
+  WizardForm.BackButton.Left := WizardForm.NextButton.Left - ScaleX(8) - WizardForm.BackButton.Width;
+end;
+
 procedure InitializeWizard();
 begin
-  WizardForm.CancelButton.Left := ScaleX(8);
+  PositionWizardButtons();
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  PositionWizardButtons();
 end;
 
 // AppMutex (above) makes both Setup and the uninstaller refuse to run while
