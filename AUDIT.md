@@ -141,7 +141,7 @@
 
 ## 9. 发布就绪度
 
-- **已具备**：版本统一 v1.116.4；450 + 17 + visual 44/14 全 PASS；单真机 selftest 0 QML warning；离线运行、日志本地不上传；LICENSE/NOTICE/THIRD_PARTY_NOTICES 与 9 份许可证文本齐全，关于页有 LGPL 声明/许可窗口；i18n zh/en；文档按当前状态重写；只读真机守卫 PASS（当前基线 5f43e0c7…9db65、MT/DKS/TGL 0、orphan 0、monitor off）；持久性用户已验证（重启/拔插通过）；Nuitka 打包语言重启/单实例原生提示已修；Nuitka 4.4 + Python 3.14 + PySide6 6.12 standalone/portable zip 与 Inno Setup 6.7.3 安装包已验证（安装包未签名；GitHub 仓库/Actions/签名/正式 Release/自动更新仍未做）。；首次配置页加载遮罩已修复（两处来源：async read 完成前 immediate 清 busy 回归覆盖；高级键首开 orphanReport 只读检查 `_quiet_io` 静默）。
+- **已具备**：版本统一 v1.116.4；450 + 17 + visual 44/14 全 PASS；单真机 selftest 0 QML warning；离线运行、日志本地不上传；LICENSE/NOTICE/THIRD_PARTY_NOTICES 与 13 份许可证文本齐全，关于页有 LGPL 声明/许可窗口；i18n zh/en；文档按当前状态重写；只读真机守卫 PASS（当前基线 5f43e0c7…9db65、MT/DKS/TGL 0、orphan 0、monitor off）；持久性用户已验证（重启/拔插通过）；Nuitka 打包语言重启/单实例原生提示已修；Nuitka 4.4 + Python 3.14 + PySide6 6.12 standalone/portable zip 与 Inno Setup 6.7.3 安装包已验证（安装包未签名；GitHub 仓库/Actions/签名/正式 Release/自动更新仍未做）。；首次配置页加载遮罩已修复（两处来源：async read 完成前 immediate 清 busy 回归覆盖；高级键首开 orphanReport 只读检查 `_quiet_io` 静默）。
 - **未具备**：无 GitHub 仓库/Actions、无代码签名、无正式 Release/自动更新（已有 Nuitka standalone/portable + Inno Setup 6.7.3 安装包，安装包未签名）；无 clean-machine 安装验证；仅 Windows；无固件升级；无诊断导出；[SettingsPage.qml](app/qml/pages/SettingsPage.qml) 的 GitHub URL 待确认；Pro/Plus 仍实验性。
 - **若将来发布，最小阻塞项**：GitHub 仓库/Actions、代码签名、正式 Release、自动更新、clean-machine 安装验证、LGPL 合规（保持可替换 Qt/PySide6 库、携带许可文本）；安装包本身已验证；不要宣称固件升级或多型号全功能。
 

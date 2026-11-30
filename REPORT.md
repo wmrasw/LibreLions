@@ -1,6 +1,6 @@
 # 美加狮 MADLIONS NANO68 — 离线驱动逆向报告（历史记录）
 
-> **历史逆向记录**：初版 2026-11-22；最后修订 2026-11-29（对应当前项目 LibreLions v1.116.4：Nuitka 打包版语言切换自动重启修复（v1.116.2 frozen 识别；v1.116.3 QProcess→Popen；v1.116.4 _restart_executable 解析真实 exe）+ 第二实例原生 MessageBoxW 提示，Nuitka standalone/portable 与 Inno Setup 6.7.3 安装包已验证（未签名）；GitHub 仓库尚未创建，Actions/签名/正式 Release/自动更新仍未做，HEAD 79113ac）。本文保留逆向过程、协议与历史结论；**当前实现状态、页面/命令入口与版本事实以 PROJECT.md、README.md 为准**，本报告不再维护逐版本更新摘要。
+> **历史逆向记录**：初版 2026-11-22；最后修订 2026-11-29（对应当前项目 LibreLions v1.116.4：Nuitka 打包版语言切换自动重启修复（v1.116.2 frozen 识别；v1.116.3 QProcess→Popen；v1.116.4 _restart_executable 解析真实 exe）+ 第二实例原生 MessageBoxW 提示，Nuitka standalone/portable 与 Inno Setup 6.7.3 安装包已验证（未签名）；GitHub 仓库尚未创建，Actions/签名/正式 Release/自动更新仍未做；当前 HEAD 以仓库为准）。本文保留逆向过程、协议与历史结论；**当前实现状态、页面/命令入口与版本事实以 PROJECT.md、README.md 为准**，本报告不再维护逐版本更新摘要。
 > 对象：接在本机上的实体键盘（USB 373B:1064，固件 1.10，build "Apr  7 2025,18:22:58"）
 > 方法：官方 WebHID 驱动 bundle 反混淆（archive/webdriver/webdriver/）+ 实机读写抓包 + 官方界面逐项对照。后续写入测试均先整盘备份、结束后回滚并校验；校准流程曾在真机验证（校准数据固件不可读）。
 > **设备安全**：2026-11-27 经用户授权执行过一次恢复出厂，当前设备配置为出厂默认；2026-11-29 经用户同意完成一次完整校准（本机 base NANO68；UI 全绿/保存成功/背光恢复；cal status --seconds 30 采样 14 键全部 calibrated(cnt=0xFF)，最大行程约 3.76mm；关闭 GUI 后 selftest 0 QML warning；指纹当时为 8091c5c8…b50b7c；用户随后删除后续真机测试残留 MT A/B（已核对出厂基线 MT 块均为全 0，非用户配置），删除后 MT/DKS/TGL 全 0、无 orphan，当前基线 `backups/BASELINE-CURRENT-20261129.json`、指纹 5f43e0c7…9db65；旧 8091 基线含该残留 MT，仅作历史/对照。）；校准数据仍不可读取/备份/枚举，14 键采样非逐键证明，Pro/Plus/双设备未验证。完整备份/基线见 HANDOFF §3，**未经用户同意不要 restore 旧备份**。

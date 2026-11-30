@@ -36,7 +36,7 @@ nano68/
 ├─ tools/build_i18n.py     翻译提取/编译（lupdate + lrelease）
 ├─ tools/real_device_guard.py  只读真机状态守卫（119 行；校验 baseline/指纹/MT-DKS-TGL/orphan/monitor，默认不写设备）
 ├─ docs/                   界面截图（44 张 ui-*.png）、MULTIDEVICE.md、CC BY 4.0 文本
-├─ licenses/               9 份第三方许可证文本
+├─ licenses/               13 份第三方许可证文本
 ├─ README.md              使用 + 协议摘要
 ├─ PROJECT.md / HANDOFF.md / AUDIT.md / ROADMAP.md / REPORT.md
 ├─ THIRD_PARTY_NOTICES.md / LICENSE / NOTICE

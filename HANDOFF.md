@@ -99,7 +99,7 @@ python tools/real_device_guard.py :: 只读真机状态守卫（默认高级槽�
 | [docs/](docs/) | 44 张 `ui-*.png` 截图 + CC BY 4.0 文本 |
 | [README.md](README.md) / [PROJECT.md](PROJECT.md) | 使用 + 协议摘要；架构与现状（PROJECT 已按 v1.116.4 重写） |
 | [AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md) / [REPORT.md](REPORT.md) | 审计；路线；逆向记录 |
-| [LICENSE](LICENSE) / [NOTICE](NOTICE) / [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) / [licenses/](licenses/) | Apache-2.0；归属声明；第三方组件；9 份许可证文本（含 LGPL-3.0/GPL 全文） |
+| [LICENSE](LICENSE) / [NOTICE](NOTICE) / [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) / [licenses/](licenses/) | Apache-2.0；归属声明；第三方组件；13 份许可证文本（含 LGPL-3.0/GPL 全文与 Inno Setup 构建工具许可） |
 | `backups/` / `captures/` / `archive/` | 本地设备备份/抓包/历史材料，不入库；§3 的备份都在 `backups/` |
 
 ## 8. 新对话开场建议
