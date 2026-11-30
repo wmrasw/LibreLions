@@ -1,0 +1,166 @@
+# LibreLions release pipeline.
+#
+# This workflow intentionally runs only for v* tags. Pushing to main does not
+# start a release. The release job creates a DRAFT release so signing and a
+# manual review can happen before anything becomes public.
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: libre-lions-release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_QPA_PLATFORM: offscreen
+  PYTHONIOENCODING: utf-8
+
+jobs:
+  test:
+    name: test
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install runtime dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "PySide6-Essentials==6.12.0" "loguru==0.8.0" "colorama==0.4.6"
+          python -m pip install --no-deps "pyhuskarui==0.7.0.1" "win32-setctime==1.2.1"
+
+      - name: Offline checks
+        shell: pwsh
+        run: |
+          python tests/run_tests.py
+          python tests/i18n_check.py
+          python tests/visual_check.py
+
+  build:
+    name: build
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install build dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "PySide6-Essentials==6.12.0" "loguru==0.8.0" "colorama==0.4.6"
+          python -m pip install --no-deps "pyhuskarui==0.7.0.1" "win32-setctime==1.2.1"
+          python -m pip install "nuitka==4.4"
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build standalone and portable zip
+        shell: pwsh
+        run: python packaging/build_nuitka.py
+
+      - name: Build Inno Setup installer
+        shell: pwsh
+        run: python packaging/build_installer.py
+
+      - name: Smoke test packaged application
+        shell: pwsh
+        run: |
+          $target = Join-Path $env:RUNNER_TEMP "LibreLionsSmoke"
+          Copy-Item -Recurse -Force "build/nuitka/LibreLions.dist" $target
+          & (Join-Path $target "LibreLions.exe") --selftest
+          if ($LASTEXITCODE -ne 0) { throw "Packaged selftest failed: $LASTEXITCODE" }
+
+      - name: Smoke test installer
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem "build/installer/LibreLions-Setup-*.exe" | Select-Object -First 1
+          if (-not $setup) { throw "installer artifact not found" }
+          $tempSetup = Join-Path $env:RUNNER_TEMP "LibreLions-Setup.exe"
+          Copy-Item -Force $setup.FullName $tempSetup
+          $installDir = Join-Path $env:RUNNER_TEMP "LibreLionsInstalled"
+          $install = Start-Process -FilePath $tempSetup -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installDir") -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "installer failed: $($install.ExitCode)" }
+          $selftest = Start-Process -FilePath (Join-Path $installDir "LibreLions.exe") -ArgumentList "--selftest" -Wait -PassThru
+          if ($selftest.ExitCode -ne 0) { throw "installed selftest failed: $($selftest.ExitCode)" }
+          $uninstall = Start-Process -FilePath (Join-Path $installDir "unins000.exe") -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "uninstaller failed: $($uninstall.ExitCode)" }
+
+      - name: Create checksums
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem build -Recurse -File | Where-Object { $_.Name -match "^(LibreLions-Portable-.*\.zip|LibreLions-Setup-.*\.exe)$" }
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -Algorithm SHA256 $file.FullName).Hash.ToLower()
+            "$hash  $($file.Name)"
+          }
+          $lines | Set-Content -Encoding ascii "build/SHA256SUMS.txt"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: libre-lions-windows
+          path: |
+            build/LibreLions-Portable-*.zip
+            build/installer/LibreLions-Setup-*.exe
+            build/SHA256SUMS.txt
+          if-no-files-found: error
+
+  release:
+    name: draft release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout changelog
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: libre-lions-windows
+          path: artifacts
+          merge-multiple: true
+
+      - name: Generate release notes
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          python packaging/extract_release_notes.py $version | Out-File -Encoding utf8 release-notes.md
+
+      - name: Create draft GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $files = @(Get-ChildItem artifacts -Recurse -File | ForEach-Object { $_.FullName })
+          gh release create $tag $files --draft --title "LibreLions $tag" --notes-file release-notes.md
