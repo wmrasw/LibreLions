@@ -29,3 +29,6 @@ Thumbs.db
 .DS_Store
 *.tmp
 .tmp*
+
+# transient QLockFile fallback
+LibreLions-NANO68.lock
