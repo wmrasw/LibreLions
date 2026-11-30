@@ -6028,8 +6028,9 @@ check("QML bridge has no flat dev consumer", not _qml_flat_hits)
 # static check so stale docs fail the offline suite instead of silently lying.
 _doc_errors = []
 _doc_files = [
-    "README.md", "README.en.md", "AGENTS.md", "PROJECT.md", "HANDOFF.md", "AUDIT.md",
-    "ROADMAP.md", "REPORT.md", "docs/MULTIDEVICE.md",
+    "README.md", "README.en.md", "AGENTS.md", "docs/PROJECT.md",
+    "docs/HANDOFF.md", "docs/AUDIT.md", "docs/ROADMAP.md",
+    "docs/REPORT.md", "docs/MULTIDEVICE.md",
 ]
 _doc_root = _QmlPath(ROOT)
 for _doc_name in _doc_files:

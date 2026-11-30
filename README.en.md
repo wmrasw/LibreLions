@@ -34,7 +34,7 @@ No vendor web driver, online account, or telemetry server is required.
 
 | Remap | Local profiles |
 | --- | --- |
-| <img src="docs/ui-config.png" alt="Remap"> | <img src="docs/ui-settings.png" alt="Settings"> |
+| <img src="docs/ui-remap.png" alt="Remap"> | <img src="docs/ui-config.png" alt="Local profiles"> |
 
 ## Features
 
@@ -152,7 +152,7 @@ python n68.py restore-all backup.json --apply --yes
 - Logs stay on the local machine; there is no upload or telemetry.
 - Firmware flashing / bootloader access is not provided.
 
-See [HANDOFF.md](HANDOFF.md) for device state, baseline fingerprints, and real-hardware validation.
+See [HANDOFF.md](docs/HANDOFF.md) for device state, baseline fingerprints, and real-hardware validation.
 
 ## Build and test
 
@@ -189,7 +189,7 @@ Packaging uses Nuitka 4.4 and Inno Setup 6. See [packaging/README.md](packaging/
 
 ## Contributing
 
-Read [AGENTS.md](AGENTS.md) before making changes. It covers build/test commands, real-device safety, architecture constraints, and release rules. Architecture and data flow are in [PROJECT.md](PROJECT.md); the current audit is in [AUDIT.md](AUDIT.md).
+Read [AGENTS.md](AGENTS.md) before making changes. It covers build/test commands, real-device safety, architecture constraints, and release rules. Architecture and data flow are in [PROJECT.md](docs/PROJECT.md); the current audit is in [AUDIT.md](docs/AUDIT.md).
 
 ## License
 
@@ -212,11 +212,11 @@ PySide6 / Qt are dynamically linked under LGPL-3.0; PyHuskarUI is Apache-2.0; Hu
 
 ## Documentation
 
-- [HANDOFF.md](HANDOFF.md) — device state and real-hardware evidence
-- [PROJECT.md](PROJECT.md) — architecture and data flow
-- [AUDIT.md](AUDIT.md) — current audit and known limitations
-- [ROADMAP.md](ROADMAP.md) — roadmap
-- [REPORT.md](REPORT.md) — protocol reverse-engineering notes
+- [HANDOFF.md](docs/HANDOFF.md) — device state and real-hardware evidence
+- [PROJECT.md](docs/PROJECT.md) — architecture and data flow
+- [AUDIT.md](docs/AUDIT.md) — current audit and known limitations
+- [ROADMAP.md](docs/ROADMAP.md) — roadmap
+- [REPORT.md](docs/REPORT.md) — protocol reverse-engineering notes
 - [CHANGELOG.md](CHANGELOG.md) — release history
 - [PRIVACY.md](PRIVACY.md) — privacy policy
 - [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md) — multi-device/HAL design (experimental)

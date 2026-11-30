@@ -3,7 +3,7 @@
 This file is the operational guide for coding agents working on LibreLions.
 Read it before changing code, docs, packaging, or real-device state.
 The user-facing entry point is [README.md](README.md); architecture and
-device history live in [PROJECT.md](PROJECT.md) and [HANDOFF.md](HANDOFF.md).
+device history live in [PROJECT.md](docs/PROJECT.md) and [HANDOFF.md](docs/HANDOFF.md).
 
 ## Project
 
@@ -35,16 +35,12 @@ tools/               real-device guard and ad-hoc diagnostic tools
 packaging/           Nuitka build, Inno Setup script, icon generator, docs
 assets/              product art, application icon, attribution
 licenses/            third-party license texts
-docs/                screenshots, CC BY license, MULTIDEVICE notes
+docs/                screenshots, CC BY license, PROJECT/HANDOFF/AUDIT,
+                     ROADMAP/REPORT and MULTIDEVICE notes
 README.md            Chinese user-facing entry point
 README.en.md         English user-facing entry point
 CHANGELOG.md         user-visible release history
 PRIVACY.md           privacy policy (no telemetry / local data only)
-PROJECT.md           structure / architecture / data flow
-HANDOFF.md           device state, real-device evidence, safety warnings
-AUDIT.md             current audit and known limitations
-ROADMAP.md           remaining roadmap
-REPORT.md            protocol reverse-engineering notes and frames
 ```
 
 ## Setup

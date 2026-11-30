@@ -3,11 +3,11 @@
 - 审计日期：2026-11-29；审计基线：**v1.0.1**。本轮修复 Nuitka 打包版切换语言自动重启失败（v1.116.2 `_is_frozen_runtime()`；v1.116.3 Popen；v1.0.1 `_restart_executable()` 用 GetModuleFileNameW/applicationFilePath/argv0 解析真实 exe，Popen 用真实 exe + workdir=其目录，启动日志记录 restart executable/target program/cwd，源码仍走 QProcess）；第二实例保持原生 MessageBoxW 提示；450 + 17 + visual 44/14 全 PASS。Nuitka standalone/portable + Inno Setup 6.7.3 安装包已验证；安装包未签名；GitHub 仓库已公开（https://github.com/wmrasw/LibreLions，main + v1.0.1 tag）；CI `.github/workflows/ci.yml` 在 main push/PR 运行语法、450 检查、i18n、visual（当前通过）；CD `.github/workflows/release.yml` 仅 v* tag 构建并创建 DRAFT Release；安装包未签名；正式发布/自动更新仍未做。
 - 审计对象：MADLIONS NANO68，VID:PID `373B:1064`，固件 1.10（build `Apr  7 2025,18:22:58`，真机验证）。
 - 设备与安全基线：2026-11-27 经用户明确授权执行恢复出厂（0xEE）后，设备为**出厂默认状态**；新基准 `backups/BASELINE-FACTORY.json`（时间戳副本 `BASELINE-FACTORY-20261127.json` / `FULL-BACKUP7-20261127-202903.json`；本地材料、不入库），配置指纹 `e548b78f…1eb08f`，两次独立 dump 逐块一致，MT/TGL/DKS 孤儿槽位 0；2026-11-29 用户发现并手动删除后续真机测试残留的 MT A/B（已核对 `BASELINE-FACTORY`/`FULL-BACKUP7` 及 `FULL-BACKUP6`/`FACTORY before` 的 MT 块均为全 0，故非用户配置）；删除后 MT/DKS/TGL used 全 0、orphanReport 空、keymap advanced types 0，当前基准 `backups/BASELINE-CURRENT-20261129.json`、指纹 `5f43e0c7…9db65`；旧 8091 基线含该残留 MT，仅作历史/对照。只读真机状态守卫 `python tools/real_device_guard.py` 已 PASS：当前基线 `5f43e0c7…9db65`、MT/DKS/TGL used 0、orphan 0、monitor off；默认要求高级槽位全 0、不写设备。此前已由用户完成重启/拔插持久性验证（通过），配置在断电/重连后保持。校准数据固件不可读/不可备份；2026-11-29 经用户同意完成一次完整校准（本机 base NANO68，采样 14 键全部 calibrated，随后 selftest 0 QML warning）；**未经用户明确同意不要 restore 旧备份**。完整备份/基线/风险见 [HANDOFF.md](HANDOFF.md)「当前设备状态与安全警告」§3。
-- 文档定位：本文只描述**当前状态**，不是逐版本 changelog；已修复问题不再保留历史段落，也不引用已下线的历史文档。架构见 [PROJECT.md](PROJECT.md)，使用/协议见 [README.md](README.md)，多设备/HAL 见 [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)。
+- 文档定位：本文只描述**当前状态**，不是逐版本 changelog；已修复问题不再保留历史段落，也不引用已下线的历史文档。架构见 [PROJECT.md](PROJECT.md)，使用/协议见 [README.md](../README.md)，多设备/HAL 见 [docs/MULTIDEVICE.md](MULTIDEVICE.md)。
 
 ## 1. 审计范围与方法
 
-**范围**：驱动与 CLI [n68.py](n68.py)；GUI 入口/后端 [app/main.py](app/main.py)、[app/backend.py](app/backend.py)；HAL/功能抽象 [app/devices/](app/devices/)；QML [app/qml/](app/qml/)（24 个文件）；测试、文档与发布工程化。不审固件内部（本工具不提供固件升级）。
+**范围**：驱动与 CLI [n68.py](../n68.py)；GUI 入口/后端 [app/main.py](../app/main.py)、[app/backend.py](../app/backend.py)；HAL/功能抽象 [app/devices/](../app/devices)；QML [app/qml/](../app/qml)（24 个文件）；测试、文档与发布工程化。不审固件内部（本工具不提供固件升级）。
 
 **方法**：
 
@@ -29,13 +29,13 @@
 
 | 项目 | 当前值 |
 |---|---|
-| [n68.py](n68.py) | 3156 行，仅 Python 标准库（ctypes Win32 HID）；29 个 CLI 子命令、CMD 表 27 项；NANO68 家族白名单；按物理设备跨进程锁 |
-| [app/backend.py](app/backend.py) | 5843 行；Backend 119 @Slot / 35 Signal / 13 @Property + 内部 `_HidOpWorker` 2 @Slot / 2 Signal；canonicalState/capabilitiesSource Property；直接 n68 引用 31 行→14 行（实际调用 27→8） |
-| [app/devices/](app/devices/) | HAL + features 4554 行（features/nano68 2687：api 717、catalogs 483、providers 1942、local_store 97）；adapter 暴露 family_metadata/device_uid 等平台边界 |
-| [app/qml/](app/qml/) | 24 个 `.qml`，11999 行（Main 994 + 11 页 8176 + 12 组件 2809；另有 2 个 qmldir 20 行）；10 个配置页面 + Main + DeviceLanding canonical-only |
-| [app/main.py](app/main.py) | 404 行：单实例锁、QTranslator/语言切换自动重启（Nuitka 分支 QProcess→Popen）、`--selftest`/`--shots`/`--shots-dark`、teardown_qml |
-| 测试 | [tests/run_tests.py](tests/run_tests.py) 6100 行/450 项；[tests/i18n_check.py](tests/i18n_check.py) 157 行/17 项；[tests/visual_check.py](tests/visual_check.py) 186 行/44 图/14 对 |
-| i18n | zh_CN/en_US；[app/i18n.py](app/i18n.py) 431 行；TS 4558 行/814 条 0 unfinished；QM 99244 字节 |
+| [n68.py](../n68.py) | 3156 行，仅 Python 标准库（ctypes Win32 HID）；29 个 CLI 子命令、CMD 表 27 项；NANO68 家族白名单；按物理设备跨进程锁 |
+| [app/backend.py](../app/backend.py) | 5843 行；Backend 119 @Slot / 35 Signal / 13 @Property + 内部 `_HidOpWorker` 2 @Slot / 2 Signal；canonicalState/capabilitiesSource Property；直接 n68 引用 31 行→14 行（实际调用 27→8） |
+| [app/devices/](../app/devices) | HAL + features 4554 行（features/nano68 2687：api 717、catalogs 483、providers 1942、local_store 97）；adapter 暴露 family_metadata/device_uid 等平台边界 |
+| [app/qml/](../app/qml) | 24 个 `.qml`，11999 行（Main 994 + 11 页 8176 + 12 组件 2809；另有 2 个 qmldir 20 行）；10 个配置页面 + Main + DeviceLanding canonical-only |
+| [app/main.py](../app/main.py) | 404 行：单实例锁、QTranslator/语言切换自动重启（Nuitka 分支 QProcess→Popen）、`--selftest`/`--shots`/`--shots-dark`、teardown_qml |
+| 测试 | [tests/run_tests.py](../tests/run_tests.py) 6100 行/450 项；[tests/i18n_check.py](../tests/i18n_check.py) 157 行/17 项；[tests/visual_check.py](../tests/visual_check.py) 186 行/44 图/14 对 |
+| i18n | zh_CN/en_US；[app/i18n.py](../app/i18n.py) 431 行；TS 4558 行/814 条 0 unfinished；QM 99244 字节 |
 | GUI/设备 | PySide6 6.11+（本机 6.12）+ PyHuskarUI 0.7；仅 Windows；基础 NANO68 `373B:1064`/固件 1.10 单真机，Pro/Plus 无真机 |
 
 本次动态验证结果：450 项离线 check 全 PASS（0 FAIL/0 SKIP；本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished））；17 项 i18n 全 PASS；visual 44 图/14 组亮暗对全 PASS；单真机 selftest 与浅/暗截图均 0 QML warning。**2026-11-29 单真机 async 矩阵**：基础 NANO68 上完成同值 async 矩阵与 10 项真实写+回滚矩阵（非空宏保存/读回、改键/读回、MT 绑定/读回、行程改键/读回、fillPerkey/读回、bottomOptimize 翻转、backupAsync、restoreAsync、非法亮度失败、坏备份失败）；每项后恢复基线并校验，当时指纹 8091c5c8…b7c（清理残留 MT 前；删除后当前 5f43e0c7…9db65，MT/DKS/TGL 全 0、无 orphan），设备确认回到原状态；不含 Pro/Plus、双设备。另做校准只读/监控生命周期：cal status 无按键无 reports；startCalMonitor 两次 + stop 后 monitor 关闭、指纹不变；随后经用户明确同意完成**完整校准**（UI 全绿/保存成功/背光恢复；cal status --seconds 30 采样 14 键全部 calibrated(cnt=0xFF)，最大行程约 3.76mm；关闭 GUI 后 selftest 0 QML warning；当时指纹 8091c5c8…b50b7c（清理残留 MT 前；删除后当前 5f43e0c7…9db65））。校准仅本机 base NANO68，不代表 Pro/Plus/双设备；校准数据不可读取/备份/枚举。**注意**：测试是自定义 check 脚本而不是 pytest，无覆盖率统计；visual 是结构 smoke 而非像素 golden（见 §6）。本轮另新增 async read busy 回归 `async device switch clears busy before completion signal`（fake adapter + 等待信号，断言回调时 busy=False），总检查 450（含 async failure busy 回归：setKey/writeMacro/bindMT/setPerkeyMany/fillPerkey 非法参数→worker 失败、busy 释放、无 long-op 残留）；高级键首开 orphanReport 只读检查已通过 `_quiet_io` 静默（不触发全局遮罩，仍正常读/失败返回，无新增测试数）。
@@ -54,7 +54,7 @@
 
 - **CanonicalState 完整投影**：`identity / status / performance / lighting / travel / perkey / layout / board / catalogs / slots / limits / capabilities / extra`；`to_qml()` 与旧扁平投影键集/值/顺序等价（golden 测试固定），`to_dict()` 经 `canonicalState` Property 给 QML。**lazy `macros` 段**（canonical-only，`to_dict` 输出、`to_qml` 不输出）已加入：backend readMacros/readMacrosQuiet 成功后写入 canonical 并 emit updated，失败清空；writeMacro/clearMacro 用已校验回读刷新，bindMacro 不额外读；MacroPage 优先 canonical.macros，读取时仍触发真实设备读，返回列表仅兜底；state provider 不读宏。
 - **limits 数据驱动**：keys=68、matrixKeys=128、macroSlots=10、macroBytes=0x400、层数 4；灯效语义数组 `mainForcedFullColor=[1,5]`、`mainNoSpeed=[2,3]`、`sideSpectrum=[1]`、`sideUsesSpeed=[0,1,3]`、`sideUsesColor=[0,2,3]`；QML 的层名/槽数/矩阵/灯效语义/滑杆范围已去硬编码。
-- **QML canonical-only**：10 个配置页面（Lighting/Remap/Advanced/Keys/Performance/PerKey/Calibration/Test/Macro/Config）+ [Main.qml](app/qml/Main.qml) + [DeviceLanding.qml](app/qml/components/DeviceLanding.qml) 只消费 `backend.canonicalState`；无 `property var dev` / `window.dev` / `backend.current()` 消费；静态守卫 `QML bridge has no flat dev consumer`；canonical 缺失时只回退 NANO68 常量。
+- **QML canonical-only**：10 个配置页面（Lighting/Remap/Advanced/Keys/Performance/PerKey/Calibration/Test/Macro/Config）+ [Main.qml](../app/qml/Main.qml) + [DeviceLanding.qml](../app/qml/components/DeviceLanding.qml) 只消费 `backend.canonicalState`；无 `property var dev` / `window.dev` / `backend.current()` 消费；静态守卫 `QML bridge has no flat dev consumer`；canonical 缺失时只回退 NANO68 常量。
 - **backend.current()** 扁平接口保留，但只供 backend 测试/CLI，不是 QML 契约；backend 直接 n68 引用已由 **31 行→14 行（实际调用 27→8）**：身份/卡片元数据走 Nano68Adapter（default_name/family_metadata/family_pids/device_uid/legacy_device_uid），本地 dump/pre-restore 走 features/nano68/local_store.py；剩余 seam：无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退。
 - **async read 切片**：backend 新增 `deviceSwitchFinished`/`refreshFinished` 信号与 `selectDeviceAsync(str)`/`refreshAsync()`，复用 `_HidOpWorker` 单 QThread（worker 仅调用 QObject-free `_read_state_data(path)`，主线程 `_apply_read_state`/`_set_active_path`/信号）；DeviceLanding 卡片点击优先 async（旧后端同步 fallback，ok 才进入），Main/Lighting/Performance 刷新按钮优先 `refreshAsync`（旧后端 fallback）；同步 `selectDevice()`/`refresh()` 保留；这是第一段异步读。**async read busy 修复**：只读完成路径先 `_release_async_busy(immediate=True)` 立即清 `_busy`，再 emit `deviceSwitchFinished`/`refreshFinished`；长写仍保留最短 busy 动画（避免首次进入高级键页时短暂显示「正在读取设备配置…」遮罩）；回归 `async device switch clears busy before completion signal`（fake adapter + 等待信号，断言回调时 busy=False）。**高级键首开 orphan 检查已静默**：AdvancedPage 首次打开 `scheduleOrphanCheck` 在 canonical.slots 有占用时（当时本机 MT used=1；清理后当前 0）350ms 后调用只读 `orphanReport()`；该方法现在保存/恢复 `_quiet_io`，整个只读检查期间 `_quiet_io=True`，不触发全局 BusyOverlay，不再显示「正在与设备通讯」遮罩（仍正常读 HID、失败正常返回，可能短暂耗时但无遮罩）；`cleanOrphanSlots` 是写操作，不静默。这是 async read 修复之外的第二来源，不是回退；无新增测试数（仍 450）。
 - **lighting 异步写切片**：`applyLightAsync` + `applyLightRequested` 信号复用同一 worker，新增 QObject-free `_apply_light_work`（校验→provider apply_lighting→回读→`_read_state_data` snapshot），主线程 `_finish_long_op` 应用并 emit `operationFinished`；LightingPage 直接「应用灯效」优先 `applyLightAsync`，完成信号后清 dirty；未保存离开的 `savePending()` 仍用同步 `applyLight`；旧后端 fallback；同步 `applyLight()` 保留内部/CLI。**其他普通写仍未异步化**，启动 initial refresh、backup/restore 仍同步。
@@ -71,11 +71,11 @@
 
 - 设备信息、4 层改键、主灯/箱灯/逐键 RGB、行程/RT/死区、性能/防抖、MT/DKS/TGL/RS/OKS/SOCD、M1-M10 宏、校准页、恢复出厂、本地配置档（命名保存/应用/重命名/删除/导入导出）均可用。
 - i18n zh_CN/en_US（保存后自动重启到主页生效）；亮/暗主题；灯效/宏未保存保护；统一 LModal 弹窗与忙碌遮罩；关于页/开源许可声明（LGPL 合规）；日志只写 `%LOCALAPPDATA%\LibreLions\logs`，不上传。
-- `--shots`/`--shots-dark` 共 14 页（设备选择 + 9 配置页 + 键盘测试 + 设置/关于/许可），界面截图见 [docs/](docs/)。
+- `--shots`/`--shots-dark` 共 14 页（设备选择 + 9 配置页 + 键盘测试 + 设置/关于/许可），界面截图见 [docs/](.)。
 
 ## 4. 项目定位与横向对比（精简）
 
-**定位**：NANO68 专用、完全离线、开源可审计（代码 Apache-2.0，文档 CC BY 4.0）的本地配置工具；CLI [n68.py](n68.py) + GUI（PySide6/QML）。优势是 CLI 可脚本化、离线测试、全量备份/回滚、协议文档完整、DKS 掩码可定制、本地配置档；短板是不通用（仅 NANO68 家族）、无固件升级、仅 Windows、工程化未完成（已有 Nuitka standalone/portable 与 Inno Setup 6.7.3 安装包，但安装包未签名；GitHub 仓库已公开、CI 通过，CD 仅 tag 触发 DRAFT Release，正式发布/自动更新仍未做）。
+**定位**：NANO68 专用、完全离线、开源可审计（代码 Apache-2.0，文档 CC BY 4.0）的本地配置工具；CLI [n68.py](../n68.py) + GUI（PySide6/QML）。优势是 CLI 可脚本化、离线测试、全量备份/回滚、协议文档完整、DKS 掩码可定制、本地配置档；短板是不通用（仅 NANO68 家族）、无固件升级、仅 Windows、工程化未完成（已有 Nuitka standalone/portable 与 Inno Setup 6.7.3 安装包，但安装包未签名；GitHub 仓库已公开、CI 通过，CD 仅 tag 触发 DRAFT Release，正式发布/自动更新仍未做）。
 
 | 对比对象 | 其定位 | 与本项目的主要差异 |
 |---|---|---|
@@ -108,14 +108,14 @@
 - **文档漂移：本轮已重写解决**。AUDIT/ROADMAP 改为只描述当前状态，删除旧版逐版本章节、旧测试数/旧行数与已修复问题段落，不再引用已下线的历史文档；README/PROJECT/HANDOFF/MULTIDEVICE 本轮同步重写。建议加自动守卫防再次漂移（ROADMAP P1-6）。
 - **协议未知项**：func[11]/func[13] 在本机型无可见效果；calibraCntMax 单位未解（不影响使用）；0xA8 开始校准未捕获应答、0xA9 结束应答含义部分未定；0xAA GetCalibration 固件未实现；AppDefine 字段未逐项解析；配置档 1 区域全 0。当前不写入/不影响功能。
 - **功能缺口（非阻塞）**：组合键改键、按键搜索、层复制/清空、配置档按应用自动切换、宏/键盘测试页增强、英文截图。
-- **代码卫生**：n68.py 单文件承担协议/CLI/存储/锁（3156 行）；backend 5843 行仍含旧 shim/编排；无 lint/类型检查/CI；[SettingsPage.qml](app/qml/pages/SettingsPage.qml) 的 `githubUrl` 硬编码待确认。
+- **代码卫生**：n68.py 单文件承担协议/CLI/存储/锁（3156 行）；backend 5843 行仍含旧 shim/编排；无 lint/类型检查/CI；[SettingsPage.qml](../app/qml/pages/SettingsPage.qml) 的 `githubUrl` 硬编码待确认。
 
 ## 6. 测试覆盖不足
 
 现状：450 + 17 + 44/14 全通过，但都由自定义 check 脚本运行（不是 pytest），也没有覆盖率统计；重心在离线协议/后端逻辑/纯函数/golden，不覆盖真实 GUI 交互与真机异常时序。
 
 - **QML 行为**：只有 1 个 offscreen fake harness（导航/能力门控/发布弹窗/设置控件存在性）+ 1 个静态守卫 `QML bridge has no flat dev consumer`；无页面切换、弹窗按钮、未保存保护、拖拽排序、主题切换、焦点/键盘操作等交互测试。
-- **视觉**：[tests/visual_check.py](tests/visual_check.py) 只检查尺寸/非空白/亮暗差异，属结构 smoke，不是像素 golden；样式回归仍依赖人工看截图。
+- **视觉**：[tests/visual_check.py](../tests/visual_check.py) 只检查尺寸/非空白/亮暗差异，属结构 smoke，不是像素 golden；样式回归仍依赖人工看截图。
 - **写路径故障注入**：无写入中断、回读不一致、USB 重枚举竞态、断电/拔线等故障注入；restore 自动回滚只有离线/CLI 路径，GUI 无入口故无端到端。
 - **异步/长操作**：async bridge contract 覆盖 select/refresh/applyLightAsync/setKeyAsync/resetKeyAsync/writeMacroAsync/bind*Async/setPerkeyManyAsync/fillPerkeyAsync/travel 7 个 *Async 的接口与 fallback；后端 backupAsync/restoreAsync 保留但无 QML 入口；applyPerf/factoryReset 的 fake harness 覆盖有限，无真机端到端；其他普通写仍同步；完整 dump 导入/导出/应用由本地配置覆盖。
 - **多设备/HAL**：fake/patched 覆盖选择/回滚/重枚举/UID/迁移/锁，但无第二真机；双设备并发/热插拔时序未验证；设备锁仅 3 项离线回归（同线程重入/跨进程争用超时/子进程退出后可获取）。
@@ -129,7 +129,7 @@
 - **现状**：HAL 统一 discovery/identity/session，NANO68 9 域 providers 已迁移；多设备首页（0/1/多台响应式）、每设备 profile/名称、per-device 跨进程锁、serial 优先 UID + 旧数据迁移、重复 serial 路径限定、select 失败回滚、active 拔出清空并回首页（不自动切）均已实现并有 fake/patched 离线测试。
 - **已验证**：fake/patched 多设备、选择/回滚/回主页、path 重枚举、同路径换机、UID/迁移、重复 serial 身份、per-device 锁（含 3 项跨进程回归）、CanonicalState/QML 门控。
 - **未验证**：没有第二把真机；真机双设备并发写入、热插拔时序、重复 serial 实际形态、Pro/Plus 差异均未验证；GUI 仍单 active，不自动选/不 failover；官方网页驱动不参与锁。
-- 设计/接口/限制详见 [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)。下一步见 [ROADMAP.md](ROADMAP.md) 的 P1 真机项。
+- 设计/接口/限制详见 [docs/MULTIDEVICE.md](MULTIDEVICE.md)。下一步见 [ROADMAP.md](ROADMAP.md) 的 P1 真机项。
 
 ## 8. Pro / Plus（实验性白名单）
 
@@ -142,7 +142,7 @@
 ## 9. 发布就绪度
 
 - **已具备**：版本统一 v1.0.1；450 + 17 + visual 44/14 全 PASS；单真机 selftest 0 QML warning；离线运行、日志本地不上传；LICENSE/NOTICE/THIRD_PARTY_NOTICES 与 13 份许可证文本齐全，关于页有 LGPL 声明/许可窗口；i18n zh/en；文档按当前状态重写；只读真机守卫 PASS（当前基线 5f43e0c7…9db65、MT/DKS/TGL 0、orphan 0、monitor off）；持久性用户已验证（重启/拔插通过）；Nuitka 打包语言重启/单实例原生提示已修；Nuitka 4.4 + Python 3.14 + PySide6 6.12 standalone/portable zip 与 Inno Setup 6.7.3 安装包已验证；GitHub 仓库已公开（main + v1.0.1 tag），CI 已通过，CD 仅 v* tag 创建 DRAFT Release；安装包未签名；正式发布/自动更新仍未做。；首次配置页加载遮罩已修复（两处来源：async read 完成前 immediate 清 busy 回归覆盖；高级键首开 orphanReport 只读检查 `_quiet_io` 静默）。
-- **未具备**：无正式发布/自动更新（已有 Nuitka standalone/portable + Inno Setup 6.7.3 安装包，安装包未签名；GitHub 仓库公开、CI 通过、CD tag-only 创建 DRAFT Release）；无 clean-machine 安装验证；仅 Windows；无固件升级；无诊断导出；[SettingsPage.qml](app/qml/pages/SettingsPage.qml) 的 GitHub URL 已对应公开仓库；Pro/Plus 仍实验性。
+- **未具备**：无正式发布/自动更新（已有 Nuitka standalone/portable + Inno Setup 6.7.3 安装包，安装包未签名；GitHub 仓库公开、CI 通过、CD tag-only 创建 DRAFT Release）；无 clean-machine 安装验证；仅 Windows；无固件升级；无诊断导出；[SettingsPage.qml](../app/qml/pages/SettingsPage.qml) 的 GitHub URL 已对应公开仓库；Pro/Plus 仍实验性。
 - **若将来发布，最小阻塞项**：正式发布 DRAFT Release、自动更新、clean-machine 安装验证、LGPL 合规（保持可替换 Qt/PySide6 库、携带许可文本）；GitHub 仓库、CI/CD 与安装包本身已验证；不要宣称固件升级或多型号全功能。
 
 ## 10. 结论

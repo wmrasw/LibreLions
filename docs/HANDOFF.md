@@ -1,12 +1,12 @@
 # LibreLions 交接说明（HANDOFF）
 
-> 当前版本 **v1.0.1**（2026-11-29）：修复 Nuitka 打包版切换语言自动重启失败（v1.116.2 `_is_frozen_runtime()`；v1.116.3 Popen；v1.0.1 `_restart_executable()` 用 GetModuleFileNameW/applicationFilePath/argv0 解析真实 exe，Popen 用真实 exe + workdir）；第二实例保持原生 MessageBoxW 提示；测试 450 + i18n 17 + visual 44/14 全 PASS。已重新构建 Nuitka standalone + portable zip，并已验证 Inno Setup 6.7.3 安装包（未签名）；GitHub 仓库已公开（https://github.com/wmrasw/LibreLions，main + v1.0.1 tag）；CI 当前通过，CD 仅 v* tag 触发并创建 DRAFT Release；安装包未签名；正式发布/自动更新仍未做。不要 reset/clean 用户材料。先读本文件 + [README.md](README.md)；架构见 [PROJECT.md](PROJECT.md)，审计/路线见 [AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)，多设备/HAL 设计见 [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md)。
+> 当前版本 **v1.0.1**（2026-11-29）：修复 Nuitka 打包版切换语言自动重启失败（v1.116.2 `_is_frozen_runtime()`；v1.116.3 Popen；v1.0.1 `_restart_executable()` 用 GetModuleFileNameW/applicationFilePath/argv0 解析真实 exe，Popen 用真实 exe + workdir）；第二实例保持原生 MessageBoxW 提示；测试 450 + i18n 17 + visual 44/14 全 PASS。已重新构建 Nuitka standalone + portable zip，并已验证 Inno Setup 6.7.3 安装包（未签名）；GitHub 仓库已公开（https://github.com/wmrasw/LibreLions，main + v1.0.1 tag）；CI 当前通过，CD 仅 v* tag 触发并创建 DRAFT Release；安装包未签名；正式发布/自动更新仍未做。不要 reset/clean 用户材料。先读本文件 + [README.md](../README.md)；架构见 [PROJECT.md](PROJECT.md)，审计/路线见 [AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md)，多设备/HAL 设计见 [docs/MULTIDEVICE.md](MULTIDEVICE.md)。
 
 ## 1. 当前版本与当前结论
 
-- 版本入口：[app/main.py](app/main.py) 的 `setApplicationVersion("1.0.1")`（404 行）；项目名 LibreLions，代码 Apache-2.0、文档 CC BY 4.0。
-- 架构现状：NANO68 状态读取先构建 [CanonicalState](app/devices/features/api.py)（完整投影 + **lazy `macros` 段**），`to_qml()` 生成旧扁平 compat 投影供 backend 内部/测试使用，`to_dict()` 经 `canonicalState` Property 给 QML；QML 设备状态全部 canonical-only：10 个页面（Lighting/PerKey/Remap/Keys/Performance/Advanced/Macro/Calibration/Config/Test）+ [Main.qml](app/qml/Main.qml) + [DeviceLanding.qml](app/qml/components/DeviceLanding.qml)，无 `property var dev` / `window.dev` / `backend.current()` 消费；[tests/run_tests.py](tests/run_tests.py) 有静态守卫 `QML bridge has no flat dev consumer`、Remap/Advanced 重进 reset 与 8 文档版本/链接守卫；能力来源为 model-aware 静态 profile/source（base=verified-base、Pro/Plus=bundle-evidence-experimental），仍非设备上报；canonical 缺失时只回退 NANO68 常量。
-- 交付边界：backend 直接 n68 引用已由 **31 行→14 行（实际调用 27→8）**；身份/卡片元数据已走 [Nano68Adapter](app/devices/nano68_adapter.py)（default_name/family_metadata/family_pids/device_uid/legacy_device_uid），本地 dump/pre-restore 已走 [local_store.py](app/devices/features/nano68/local_store.py)。**仍保留 seam（不是 0）**：无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退；`backend.current()` 仅 backend 测试/CLI，不是 QML 契约。
+- 版本入口：[app/main.py](../app/main.py) 的 `setApplicationVersion("1.0.1")`（404 行）；项目名 LibreLions，代码 Apache-2.0、文档 CC BY 4.0。
+- 架构现状：NANO68 状态读取先构建 [CanonicalState](../app/devices/features/api.py)（完整投影 + **lazy `macros` 段**），`to_qml()` 生成旧扁平 compat 投影供 backend 内部/测试使用，`to_dict()` 经 `canonicalState` Property 给 QML；QML 设备状态全部 canonical-only：10 个页面（Lighting/PerKey/Remap/Keys/Performance/Advanced/Macro/Calibration/Config/Test）+ [Main.qml](../app/qml/Main.qml) + [DeviceLanding.qml](../app/qml/components/DeviceLanding.qml)，无 `property var dev` / `window.dev` / `backend.current()` 消费；[tests/run_tests.py](../tests/run_tests.py) 有静态守卫 `QML bridge has no flat dev consumer`、Remap/Advanced 重进 reset 与 8 文档版本/链接守卫；能力来源为 model-aware 静态 profile/source（base=verified-base、Pro/Plus=bundle-evidence-experimental），仍非设备上报；canonical 缺失时只回退 NANO68 常量。
+- 交付边界：backend 直接 n68 引用已由 **31 行→14 行（实际调用 27→8）**；身份/卡片元数据已走 [Nano68Adapter](../app/devices/nano68_adapter.py)（default_name/family_metadata/family_pids/device_uid/legacy_device_uid），本地 dump/pre-restore 已走 [local_store.py](../app/devices/features/nano68/local_store.py)。**仍保留 seam（不是 0）**：无 adapter 首设备 `n68.Nano68()` 回退、`n68.Hid` raw HID 回退、`n68.set_io_observer` 安装/清除、无 adapter 时 family/uid/legacy uid 安全回退；`backend.current()` 仅 backend 测试/CLI，不是 QML 契约。
 - 当前设备：2026-11-27 经用户授权恢复出厂，现为出厂默认配置；2026-11-29 经用户同意完成完整校准（采样 14 键全部 calibrated）；**不要 restore 旧备份**。详见 §3。
 - 验证：450 + 17 + 44/14 全 PASS（本轮新增 4 项动态 async 行为测试：applyLight pending/一次完成/busy 释放、applyLight 失败释放 busy、backupAsync 文件、restoreAsync 校验（fake adapter + 等待 operationFinished））；单真机 selftest 0 QML warning；`--shots`/`--shots-dark` 各 14 页 0 warning。详见 §4。
 
@@ -67,7 +67,7 @@ python tools/real_device_guard.py :: 只读真机状态守卫（默认高级槽�
 - **能力声明**：capabilities 是 **model-aware 静态声明**（base=`verified-base`、Pro/Plus=`bundle-evidence-experimental`，按 HID path PID 从独立 profile 解析；`capabilitiesSource` additive），**不是设备上报**，只用于 QML 显隐/守卫，不代表设备实际能力；缺失细分键时回退粗根。
 - **i18n**：仅 zh_CN / en_US；切换语言保存后立即自动重启（回主页、不现场 retranslate、不保留当前页；拉起失败保留手动重启提示）；Nuitka 打包版切换语言自动重启修复分两步：v1.116.2 加 `_is_frozen_runtime()` 识别 sys.frozen / `__compiled__`；v1.116.3 修复 Nuitka 打包分支 `QProcess.startDetached` 返回 False，改用 `subprocess.Popen([sys.executable], cwd=exe 目录, creationflags=DETACHED_PROCESS|CREATE_NEW_PROCESS_GROUP, stdin/stdout/stderr=DEVNULL)` 并记录 pid/program/cwd；源码运行仍走 QProcess。v1.116.3 的 `subprocess.Popen([sys.executable])` 在 Nuitka 下仍可能 FileNotFoundError WinError 2（sys.executable 不一定是用户双击的 LibreLions.exe）；v1.0.1 新增 `_restart_executable()`：Windows 优先 `GetModuleFileNameW(None)` 取当前真实 exe，回退 `QCoreApplication.applicationFilePath()` → `sys.argv[0]` → `sys.executable`；Popen 使用真实 exe，workdir=其目录，启动日志记录 restart executable 与 restart target program/cwd。第二实例原生 MessageBoxW 提示保留。n68 CLI/后端日志/许可兜底文案仍中文；英文截图未入 docs。
 - **产品化**：打包：Nuitka 4.4 standalone + portable zip 已验证；Inno Setup 6.7.3 安装包已验证（当前用户/所有用户模式、静默安装/卸载、卸载运行检测、删除 `%LOCALAPPDATA%\LibreLions` 配置询问默认保留、按钮布局）。安装向导仅简体中文 + English（中文语言文件 `packaging/ChineseSimplified.isl`，维护者 Zhenghan Yang/Kira；自定义卸载消息已双语化）；Setup.exe 用 Inno 默认安装图标，向导右上角小图/控制面板卸载项/软件本体/任务栏/标题栏用狮子；安装用 Inno CloseApplications（不再用 AppMutex 重复弹窗），卸载器用共享命名互斥量并在运行时提示 Abort/Retry/Ignore、静默卸载运行中会阻止。发布状态：GitHub 仓库已创建并公开 https://github.com/wmrasw/LibreLions（默认分支 main，已推送 v1.0.1 tag）；CI `.github/workflows/ci.yml` 在 main push/PR 运行语法检查、450 离线检查、i18n、visual（当前通过）；CD `.github/workflows/release.yml` 仅 `v*` tag 触发，Windows runner 构建 Nuitka/portable/Inno installer；`v1.0.1` 是当前 unsigned 稳定版，`v1.0.0` 保留为 preview；安装包未签名，自动更新仍未做。日志只写本地、不上传；官方网页驱动不参与设备锁；Windows 下第二实例用原生 MessageBoxW 提示。若将来发布需保持可替换 Qt/PySide6 库并携带 LGPL 文本。
-- **文档/发布**：[SettingsPage.qml](app/qml/pages/SettingsPage.qml) 的 `githubUrl` 为 `https://github.com/wmrasw/LibreLions`，与已创建仓库一致；仓库已公开、默认分支 main、已推送 v1.0.1 tag。
+- **文档/发布**：[SettingsPage.qml](../app/qml/pages/SettingsPage.qml) 的 `githubUrl` 为 `https://github.com/wmrasw/LibreLions`，与已创建仓库一致；仓库已公开、默认分支 main、已推送 v1.0.1 tag。
 - **设备安全**：恢复出厂会清空配置并可能清除校准；校准不可读/不可备份，误校准只能重校；不要并发操作同一把键盘；不要 restore 未确认的备份。
 
 ## 6. 下一步建议
@@ -86,22 +86,22 @@ python tools/real_device_guard.py :: 只读真机状态守卫（默认高级槽�
 
 | 路径 | 内容 |
 |---|---|
-| [app/main.py](app/main.py) | 入口（404 行）：版本/单实例锁/QTranslator/主题/语言切换自动重启（Nuitka 分支 frozen+Popen、GetModuleFileNameW 解析 exe）/`--selftest`/`--shots`/teardown_qml |
-| [app/backend.py](app/backend.py) | QML ↔ 驱动桥（5843 行；121 @Slot/37 Signal/13 @Property，含 _HidOpWorker 2/2）：canonicalState、多设备门面、feature 守卫、异步 worker、本地 profile/备份策略、legacy n68 接触点 |
-| [app/devices/](app/devices/) | HAL（4554 行）：descriptor/base/registry/nano68_adapter(257)/fake_adapter + features（api 717；nano68 2687，providers 1942/catalogs 483/local_store 97） |
-| [app/qml/](app/qml/) | 24 个 QML / 11999 行：Main 994、11 页 8176、12 组件 2809 |
-| [app/layout.json](app/layout.json) | 68 键物理布局（16×5 单位；底行 SPACE 7u、RAlt/@FN/RCtrl x10/11/12、方向键 x13/14/15） |
-| [app/i18n.py](app/i18n.py) / [app/ui_settings.py](app/ui_settings.py) / [app/theme_bridge.py](app/theme_bridge.py) | i18n 431 行；ui-settings 121 行；强调色桥 88 行 |
-| [app/translations/](app/translations/) | `librelions_en_US.ts`（814 条/4558 行）、`.qm`（99244 字节） |
-| [n68.py](n68.py) | 驱动核心 + CLI（3156 行，仅标准库）：HID/协议/Nano68 会话、按设备锁、家族白名单、dump/restore/factory-reset |
-| [tests/run_tests.py](tests/run_tests.py) / [i18n_check.py](tests/i18n_check.py) / [visual_check.py](tests/visual_check.py) | 6100 行 450 项（含 async failure busy 回归）；157 行 17 项；186 行 44 图/14 对 |
-| [tools/build_i18n.py](tools/build_i18n.py) | 翻译提取/编译（326 行） |
-| [tools/real_device_guard.py](tools/real_device_guard.py) | 只读真机状态守卫（119 行）：baseline/指纹/MT-DKS-TGL/孤儿/monitor 校验，默认不写设备 |
-| [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md) | 多设备/HAL 设计、接口、接入步骤、限制（实验性） |
-| [docs/](docs/) | 44 张 `ui-*.png` 截图 + CC BY 4.0 文本 |
-| [README.md](README.md) / [PROJECT.md](PROJECT.md) | 使用 + 协议摘要；架构与现状（PROJECT 已按 v1.0.1 重写） |
+| [app/main.py](../app/main.py) | 入口（404 行）：版本/单实例锁/QTranslator/主题/语言切换自动重启（Nuitka 分支 frozen+Popen、GetModuleFileNameW 解析 exe）/`--selftest`/`--shots`/teardown_qml |
+| [app/backend.py](../app/backend.py) | QML ↔ 驱动桥（5843 行；121 @Slot/37 Signal/13 @Property，含 _HidOpWorker 2/2）：canonicalState、多设备门面、feature 守卫、异步 worker、本地 profile/备份策略、legacy n68 接触点 |
+| [app/devices/](../app/devices) | HAL（4554 行）：descriptor/base/registry/nano68_adapter(257)/fake_adapter + features（api 717；nano68 2687，providers 1942/catalogs 483/local_store 97） |
+| [app/qml/](../app/qml) | 24 个 QML / 11999 行：Main 994、11 页 8176、12 组件 2809 |
+| [app/layout.json](../app/layout.json) | 68 键物理布局（16×5 单位；底行 SPACE 7u、RAlt/@FN/RCtrl x10/11/12、方向键 x13/14/15） |
+| [app/i18n.py](../app/i18n.py) / [app/ui_settings.py](../app/ui_settings.py) / [app/theme_bridge.py](../app/theme_bridge.py) | i18n 431 行；ui-settings 121 行；强调色桥 88 行 |
+| [app/translations/](../app/translations) | `librelions_en_US.ts`（814 条/4558 行）、`.qm`（99244 字节） |
+| [n68.py](../n68.py) | 驱动核心 + CLI（3156 行，仅标准库）：HID/协议/Nano68 会话、按设备锁、家族白名单、dump/restore/factory-reset |
+| [tests/run_tests.py](../tests/run_tests.py) / [i18n_check.py](../tests/i18n_check.py) / [visual_check.py](../tests/visual_check.py) | 6100 行 450 项（含 async failure busy 回归）；157 行 17 项；186 行 44 图/14 对 |
+| [tools/build_i18n.py](../tools/build_i18n.py) | 翻译提取/编译（326 行） |
+| [tools/real_device_guard.py](../tools/real_device_guard.py) | 只读真机状态守卫（119 行）：baseline/指纹/MT-DKS-TGL/孤儿/monitor 校验，默认不写设备 |
+| [docs/MULTIDEVICE.md](MULTIDEVICE.md) | 多设备/HAL 设计、接口、接入步骤、限制（实验性） |
+| [docs/](.) | 44 张 `ui-*.png` 截图 + CC BY 4.0 文本 |
+| [README.md](../README.md) / [PROJECT.md](PROJECT.md) | 使用 + 协议摘要；架构与现状（PROJECT 已按 v1.0.1 重写） |
 | [AUDIT.md](AUDIT.md) / [ROADMAP.md](ROADMAP.md) / [REPORT.md](REPORT.md) | 审计；路线；逆向记录 |
-| [LICENSE](LICENSE) / [NOTICE](NOTICE) / [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) / [licenses/](licenses/) | Apache-2.0；归属声明；第三方组件；13 份许可证文本（含 LGPL-3.0/GPL 全文与 Inno Setup 构建工具许可） |
+| [LICENSE](../LICENSE) / [NOTICE](../NOTICE) / [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) / [licenses/](../licenses) | Apache-2.0；归属声明；第三方组件；13 份许可证文本（含 LGPL-3.0/GPL 全文与 Inno Setup 构建工具许可） |
 | `backups/` / `captures/` / `archive/` | 本地设备备份/抓包/历史材料，不入库；§3 的备份都在 `backups/` |
 
 ## 8. 新对话开场建议

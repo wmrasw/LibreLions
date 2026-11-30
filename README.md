@@ -33,7 +33,7 @@ LibreLions 是一个**非官方、离线**的 NANO68 本地配置工具，使用
 
 | 改键 | 本地配置 |
 | --- | --- |
-| <img src="docs/ui-config.png" alt="本地配置"> | <img src="docs/ui-settings.png" alt="设置"> |
+| <img src="docs/ui-remap.png" alt="改键"> | <img src="docs/ui-config.png" alt="本地配置"> |
 
 ## 功能
 
@@ -151,7 +151,7 @@ python n68.py restore-all backup.json --apply --yes
 - 日志只写本机，不上传、无遥测；
 - 不提供固件刷写/bootloader 操作。
 
-更多设备状态、基线指纹和真机验证记录见 [HANDOFF.md](HANDOFF.md)。
+更多设备状态、基线指纹和真机验证记录见 [HANDOFF.md](docs/HANDOFF.md)。
 
 ## 构建与测试
 
@@ -190,7 +190,7 @@ build/installer/LibreLions-Setup-<version>.exe
 
 开发前请阅读 [AGENTS.md](AGENTS.md)，其中包含构建/测试、真机安全、架构约束和发布规则。
 
-项目结构、数据流和实现细节见 [PROJECT.md](PROJECT.md)；当前审计与限制见 [AUDIT.md](AUDIT.md)。
+项目结构、数据流和实现细节见 [PROJECT.md](docs/PROJECT.md)；当前审计与限制见 [AUDIT.md](docs/AUDIT.md)。
 
 ## 许可证
 
@@ -214,13 +214,13 @@ PySide6 / Qt 采用 LGPL-3.0 动态链接；PyHuskarUI 为 Apache-2.0；HuskarUI
 
 ## 相关文档
 
-- [HANDOFF.md](HANDOFF.md) — 当前设备状态、真机验证、安全警告
-- [PROJECT.md](PROJECT.md) — 架构、目录与实现细节
-- [AUDIT.md](AUDIT.md) — 当前审计与已知限制
+- [HANDOFF.md](docs/HANDOFF.md) — 当前设备状态、真机验证、安全警告
+- [PROJECT.md](docs/PROJECT.md) — 架构、目录与实现细节
+- [AUDIT.md](docs/AUDIT.md) — 当前审计与已知限制
 - [CHANGELOG.md](CHANGELOG.md) — 版本变更记录
 - [PRIVACY.md](PRIVACY.md) — 隐私政策
-- [ROADMAP.md](ROADMAP.md) — 后续路线
-- [REPORT.md](REPORT.md) — 协议逆向记录
+- [ROADMAP.md](docs/ROADMAP.md) — 后续路线
+- [REPORT.md](docs/REPORT.md) — 协议逆向记录
 - [docs/MULTIDEVICE.md](docs/MULTIDEVICE.md) — 多设备/HAL 设计（实验性）
 - [packaging/README.md](packaging/README.md) — 构建与安装包说明
 - [AGENTS.md](AGENTS.md) — 给开发代理的项目约定
