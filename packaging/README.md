@@ -21,9 +21,21 @@ machine it was installed with:
 winget install --id JRSoftware.InnoSetup -e --silent
 ```
 
-The installer is per-user (`PrivilegesRequired=lowest`), needs no admin/UAC,
-and installs under `{autopf}\LibreLions`. User data under
-`%LOCALAPPDATA%\LibreLions` is deliberately preserved on uninstall.
+The installer offers two standard install modes:
+
+- **Current user** (default): no UAC, installed under the user's Program Files;
+- **All users**: requests elevation via UAC and installs under the system
+  Program Files.
+
+Both modes use a fixed AppId, so a later install upgrades the same entry.
+The app creates a named mutex shared with Inno Setup: both Setup and the
+uninstaller refuse to run while LibreLions is open.
+
+On uninstall the app directory is removed, but the local profile/log/settings
+directory (`%LOCALAPPDATA%\LibreLions`) is kept by default. A normal
+interactive uninstall asks whether to delete that data; a silent uninstall
+always keeps it. The Cancel button is placed on the left so it is not adjacent
+to Next.
 
 Output:
 

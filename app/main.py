@@ -54,6 +54,23 @@ def setup_theme(engine: QQmlApplicationEngine):
 
 _GUI_LOCK = None
 
+# Shared with Inno Setup AppMutex=... so Setup and the uninstaller can detect
+# a running LibreLions process.  The name is intentionally local-session only.
+_APP_MUTEX_NAME = "LibreLions-App-c2fda772-a8bf-5645-82ef-6b6d15b74d1e"
+_APP_MUTEX_HANDLE = None
+
+
+def _hold_app_mutex() -> None:
+    global _APP_MUTEX_HANDLE
+    if sys.platform != "win32" or _APP_MUTEX_HANDLE:
+        return
+    try:
+        handle = ctypes.windll.kernel32.CreateMutexW(None, False, _APP_MUTEX_NAME)
+        if handle:
+            _APP_MUTEX_HANDLE = handle
+    except Exception:  # noqa: BLE001 - best-effort installer detection only
+        pass
+
 
 def _is_frozen_runtime() -> bool:
     """True for PyInstaller/Nuitka-packaged executables.
@@ -105,6 +122,7 @@ def _notify_already_running() -> None:
 
 def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -> int:
     global _GUI_LOCK
+    _hold_app_mutex()
     lock_path = os.path.join(tempfile.gettempdir(), "LibreLions-NANO68.lock")
     _GUI_LOCK = QLockFile(lock_path)
     _GUI_LOCK.setStaleLockTime(30000)

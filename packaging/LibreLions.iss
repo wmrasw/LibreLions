@@ -38,6 +38,8 @@ DefaultDirName={autopf}\LibreLions
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=commandline dialog
+AppMutex=LibreLions-App-c2fda772-a8bf-5645-82ef-6b6d15b74d1e
 OutputDir={#OutputDir}
 OutputBaseFilename=LibreLions-Setup-{#AppVersion}
 SetupIconFile={#SetupIcon}
@@ -78,5 +80,36 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\LibreLions.exe"; WorkingDir: 
 [Run]
 Filename: "{app}\LibreLions.exe"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
-; User data in %LOCALAPPDATA%\LibreLions is intentionally not removed on
-; uninstall: profiles, logs, and settings may be useful after reinstalling.
+; Remove empty directories left after the uninstaller deletes known files.
+[UninstallDelete]
+Type: dirifempty; Name: "{app}\docs"
+Type: dirifempty; Name: "{app}"
+
+[Code]
+// Keep Cancel away from Next: Cancel sits on the far left, Back/Next stay
+// right-aligned, so the primary action and the exit action are not adjacent.
+procedure InitializeWizard();
+begin
+  WizardForm.CancelButton.Left := ScaleX(8);
+end;
+
+// AppMutex (above) makes both Setup and the uninstaller refuse to run while
+// LibreLions is open.  At the end of a normal uninstall, offer to remove the
+// per-user profiles/logs/settings; default is No.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  DataDir: string;
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    if UninstallSilent() then
+      exit;
+    DataDir := ExpandConstant('{localappdata}\LibreLions');
+    if DirExists(DataDir) then
+    begin
+      if MsgBox('Delete LibreLions local profiles, logs, and settings?'#13#10#13#10'Choose No to keep them for a future reinstall.',
+                mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+        DelTree(DataDir, True, True, True);
+    end;
+  end;
+end;
