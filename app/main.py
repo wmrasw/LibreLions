@@ -133,7 +133,7 @@ def run(selftest: bool = False, shots: bool = False, shots_dark: bool = False) -
     app.setApplicationName("LibreLions")
     app.setApplicationDisplayName("LibreLions")
     app.setOrganizationName("LibreLions")
-    app.setApplicationVersion("1.0.0")
+    app.setApplicationVersion("1.0.1")
     icon_path = os.path.join(os.path.dirname(HERE), "assets", "app.ico")
     if os.path.exists(icon_path):
         app.setWindowIcon(QIcon(icon_path))

@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-1.0.0-722ed1">
+  <img alt="version" src="https://img.shields.io/badge/version-1.0.1-722ed1">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4">
   <img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-blue">
   <img alt="status" src="https://img.shields.io/badge/status-pre--release-orange">
@@ -105,7 +105,7 @@ python run_app.py
 - 发布构建：[GitHub Releases](https://github.com/wmrasw/LibreLions/releases)
 - 隐私政策：[PRIVACY.md](PRIVACY.md)
 
-> 当前 `v1.0.0` 是**未签名 preview**。Windows SmartScreen 可能提示未知发布者；请从 GitHub Releases 下载并核对 `SHA256SUMS.txt`，确认来源后再选择“更多信息 → 仍要运行”。
+> 当前 `v1.0.1` 是**未签名稳定版**。Windows SmartScreen 可能提示未知发布者；请从 GitHub Releases 下载并核对 `SHA256SUMS.txt`，确认来源后再选择“更多信息 → 仍要运行”。
 
 ## 使用
 
@@ -203,14 +203,14 @@ PySide6 / Qt 采用 LGPL-3.0 动态链接；PyHuskarUI 为 Apache-2.0；HuskarUI
 
 ## 状态
 
-- 当前版本：**v1.0.0**（首次公开版本；此前的 1.116.x 为内部开发快照）
+- 当前版本：**v1.0.1**（正式稳定版；v1.0.0 为 unsigned preview；更早的 1.116.x 为内部开发快照）
 - 单项真机：NANO68 基础型号已验证
 - 测试：**450 PASS** / i18n **17 PASS** / visual **44 图 14 对 PASS**
 - 安装包：Nuitka + Inno Setup 已验证（中文/English）
 - 干净环境：Windows 10 22H2 VMware VM 安装/启动/卸载正常（未进行直通键盘测试）
 - CI：`main` push / PR 跑代码检查、离线测试和 i18n/visual
 - CD：仅 `v*` tag 触发，构建安装包并创建 Release
-- `v1.0.0` 已作为 unsigned preview 发布
+- `v1.0.1` 为正式稳定版（未签名）；`v1.0.0` 保留为 unsigned preview
 
 ## 相关文档
 

@@ -8,7 +8,7 @@
 #define AppName "LibreLions"
 #endif
 #ifndef AppVersion
-#define AppVersion "1.0.0"
+#define AppVersion "1.0.1"
 #endif
 #ifndef AppPublisher
 #define AppPublisher "LibreLions contributors"

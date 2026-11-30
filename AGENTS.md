@@ -11,7 +11,7 @@ LibreLions is an unofficial, offline Windows configuration tool for the
 MADLIONS NANO68 family (PySide6 + QML + direct Win32 HID). It is not affiliated
 with Madlions and does not distribute vendor firmware or official drivers.
 
-Current release line: **v1.0.0**.
+Current release line: **v1.0.1**.
 
 ## Quick facts
 
@@ -23,7 +23,7 @@ Current release line: **v1.0.0**.
 - Main checks: 450 offline checks, 17 i18n checks, 44 visual images / 14 pairs.
 - Current packaging: Nuitka standalone + portable zip + Inno Setup installer.
 - CI runs on main pushes and pull requests; the release workflow is tag-only.
-- An unsigned v1.0.0 preview is published.
+- v1.0.1 is the current unsigned stable release; v1.0.0 remains an unsigned preview.
 
 ## Repository map
 
@@ -141,7 +141,7 @@ It must end with all PASS. If it does not, stop and report.
 
 ## Documentation rules
 
-- Current version is `v1.0.0`; current test count is `450` in every guarded
+- Current version is `v1.0.1`; current test count is `450` in every guarded
   document. The docs guard checks version, test count, links, and stale
   markers.
 - Keep README user-facing. Move implementation/agent-only details to this
@@ -163,7 +163,7 @@ It must end with all PASS. If it does not, stop and report.
 - CI (`ci.yml`) runs code checks and tests on main/PR; CD (`release.yml`)
   runs only on `v*` tags and creates a DRAFT release. Do not add `main`
   push triggers for release builds.
-- The published v1.0.0 release is an unsigned preview.
+- The published v1.0.1 release is the unsigned stable release.
 
 ## When in doubt
 

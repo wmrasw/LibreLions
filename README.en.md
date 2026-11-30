@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-1.0.0-722ed1">
+  <img alt="version" src="https://img.shields.io/badge/version-1.0.1-722ed1">
   <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11-0078d4">
   <img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-blue">
   <img alt="status" src="https://img.shields.io/badge/status-pre--release-orange">
@@ -66,7 +66,7 @@ Back up a full profile before writing to a Pro/Plus device. Multi-device support
 - Release downloads: [GitHub Releases](https://github.com/wmrasw/LibreLions/releases)
 - Privacy policy: [PRIVACY.md](PRIVACY.md)
 
-> The current `v1.0.0` build is an **unsigned preview**. Windows SmartScreen may warn about an unknown publisher; download only from GitHub Releases, verify `SHA256SUMS.txt`, and use “More info → Run anyway” only after checking the source.
+> The current `v1.0.1` build is an **unsigned stable release**. Windows SmartScreen may warn about an unknown publisher; download only from GitHub Releases, verify `SHA256SUMS.txt`, and use “More info → Run anyway” only after checking the source.
 
 ## Installation
 
@@ -202,7 +202,7 @@ PySide6 / Qt are dynamically linked under LGPL-3.0; PyHuskarUI is Apache-2.0; Hu
 
 ## Status
 
-- Current version: **v1.0.0** (first public release; earlier 1.116.x builds were internal development snapshots)
+- Current version: **v1.0.1** (stable; v1.0.0 remains an unsigned preview; earlier 1.116.x builds were internal development snapshots)
 - Real hardware: NANO68 base verified
 - Tests: **450 PASS** / i18n **17 PASS** / visual **44 images / 14 pairs PASS**
 - Installer: Nuitka + Inno Setup verified (Chinese/English)

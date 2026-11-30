@@ -7,6 +7,15 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+<!--
+Add user-visible changes here while developing.  Before tagging a release,
+move the entries into the new version section so CI can extract them.
+-->
+
+## [1.0.1] - 2026-11-30
+
+Stable patch release. `v1.0.0` remains available as an unsigned preview.
+
 ### Fixed
 
 - Packaged builds now embed the source commit hash, so the About page no
@@ -24,10 +33,12 @@ and this project uses [Semantic Versioning](https://semver.org/).
   uninstaller completed successfully. Keyboard passthrough was not tested in
   the VM, so device functionality was not exercised there.
 
-<!--
-Add user-visible changes here while developing.  Before tagging a release,
-move the entries into the new version section so CI can extract them.
--->
+### Known limitations
+
+- The installer is unsigned; Windows may show an unknown-publisher warning.
+- Only the NANO68 base model is verified on real hardware; Pro/Plus are
+  experimental and undocumented by the project.
+- No firmware flashing or second-device real-hardware validation.
 
 ## [1.0.0] - 2026-11-30
 
@@ -79,11 +90,12 @@ development snapshots and were not publicly released.
 
 - The installer is currently unsigned; Windows may show an unknown-publisher
   warning.
-- GitHub Actions, signing, and a public release are not configured yet.
+- GitHub Actions and a public release were not configured at that time.
 - Only the NANO68 base model is verified on real hardware; Pro/Plus are
   experimental and undocumented by the project.
 - No firmware flashing, second-device real-hardware validation, or
   clean-machine installer test yet.
 
-[Unreleased]: https://github.com/wmrasw/LibreLions/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/wmrasw/LibreLions/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/wmrasw/LibreLions/releases/tag/v1.0.1
 [1.0.0]: https://github.com/wmrasw/LibreLions/releases/tag/v1.0.0

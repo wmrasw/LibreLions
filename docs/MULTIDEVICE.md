@@ -1,4 +1,4 @@
-# 多键盘与硬件抽象层（实验性，v1.0.0；Nuitka + Inno 安装包已验证；GitHub 仓库公开、CI 通过、CD tag-only DRAFT Release；正式发布/自动更新未做）
+# 多键盘与硬件抽象层（实验性，v1.0.1；Nuitka + Inno 安装包已验证；GitHub 仓库公开、CI 通过、CD tag-only DRAFT Release；正式发布/自动更新未做）
 
 > 状态：**实验性**。单台真机 + fake/patched 多设备离线测试已验证；没有第二把实体键盘，真机双设备并发/热插拔时序尚未验证；Pro/Plus 无真机验证。相关入口：README「多设备与硬件抽象层（HAL）」、PROJECT「架构与数据流」。
 >
@@ -108,7 +108,7 @@ HAL 当前统一的是 **discovery / identity / session** 边界：适配器负�
 - 大部分配置写已异步化；仍同步：initial refresh、校准 begin/save/monitor、少量辅助模式切换；完整 dump 的导入/导出/应用由本地配置覆盖（后端 backupAsync/restoreAsync 无 QML 入口）。
 - 仅 Windows；仅 zh_CN/en_US，切换语言自动重启到主页；无固件升级；无设备侧配置档；官方网页驱动不参与设备锁；日志只本地、不上传。
 - 重复 serial 的冲突身份会随设备出现/消失变化，历史共用数据无法拆分；无 serial 设备换口 UID 会变。
-- 产品化：Nuitka 4.4/Python 3.14/PySide6 6.12 standalone + portable zip 已验证；Inno Setup 6.7.3 安装包已验证（当前用户/所有用户、静默安装卸载、运行中卸载检测、配置删除询问默认保留、按钮布局；向导简中+English；安装包未签名）；GitHub 仓库已公开（https://github.com/wmrasw/LibreLions，main + v1.0.0 tag）；CI 当前通过，CD 仅 v* tag 构建并创建 DRAFT Release；安装包未签名；正式发布/自动更新仍未做；v1.0.0 `_restart_executable()` 用 GetModuleFileNameW/applicationFilePath/argv0 解析真实 exe。
+- 产品化：Nuitka 4.4/Python 3.14/PySide6 6.12 standalone + portable zip 已验证；Inno Setup 6.7.3 安装包已验证（当前用户/所有用户、静默安装卸载、运行中卸载检测、配置删除询问默认保留、按钮布局；向导简中+English；安装包未签名）；GitHub 仓库已公开（https://github.com/wmrasw/LibreLions，main + v1.0.1 tag）；CI 当前通过，CD 仅 v* tag 构建并创建 DRAFT Release；安装包未签名；正式发布/自动更新仍未做；v1.0.1 `_restart_executable()` 用 GetModuleFileNameW/applicationFilePath/argv0 解析真实 exe。
 - 当前唯一真机为 2026-11-27 授权恢复出厂后的出厂默认配置；2026-11-29 经用户同意完成一次完整校准（本机 base NANO68，采样 14 键全部 calibrated；校准数据不可读/备份，Pro/Plus/双设备未验证）；完整备份/基线见 HANDOFF §3，未经用户同意不要 restore 旧备份。
 
 ## 11. 测试与验证
