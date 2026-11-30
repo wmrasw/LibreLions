@@ -81,6 +81,8 @@ jobs:
 
       - name: Build standalone and portable zip
         shell: pwsh
+        env:
+          LIBRELIONS_COMMIT: ${{ github.sha }}
         run: python packaging/build_nuitka.py
 
       - name: Build Inno Setup installer

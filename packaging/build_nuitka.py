@@ -13,12 +13,14 @@ comes later.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,6 +32,36 @@ def app_version() -> str:
     text = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
     match = re.search(r'setApplicationVersion\("([^"]+)"\)', text)
     return match.group(1) if match else "0.0.0"
+
+
+def build_commit() -> str:
+    """Short source revision; CI passes the full SHA via LIBRELIONS_COMMIT."""
+    value = os.environ.get("LIBRELIONS_COMMIT", "").strip()
+    if not value:
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                capture_output=True, text=True, timeout=5.0,
+            )
+            if result.returncode == 0:
+                value = (result.stdout or "").strip()
+        except (OSError, subprocess.SubprocessError):
+            value = ""
+    return value[:7] if value else "-"
+
+
+def write_build_info(version: str) -> Path:
+    """Embed version/commit metadata in the standalone package."""
+    info = {
+        "version": version,
+        "commit": build_commit(),
+        "built_at": datetime.now(timezone.utc).isoformat(),
+    }
+    path = ROOT / "build" / "build_info.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n",
+                    encoding="utf-8")
+    return path
 
 
 def zip_portable(source: Path, version: str) -> Path:
@@ -47,6 +79,7 @@ def zip_portable(source: Path, version: str) -> Path:
 def main() -> int:
     version = app_version()
     OUT.mkdir(parents=True, exist_ok=True)
+    build_info = write_build_info(version)
     args = [
         sys.executable, "-m", "nuitka",
         "--mode=standalone",
@@ -59,6 +92,7 @@ def main() -> int:
         "--include-data-dir=app/qml=app/qml",
         "--include-data-file=app/layout.json=app/layout.json",
         "--include-data-dir=app/translations=app/translations",
+        f"--include-data-file={build_info.relative_to(ROOT).as_posix()}=build_info.json",
         "--include-data-dir=assets=assets",
         "--include-data-dir=licenses=licenses",
         "--include-data-file=LICENSE=LICENSE",

@@ -9,6 +9,8 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Packaged builds now embed the source commit hash, so the About page no
+  longer shows `—` for CI/CD builds.
 - Window/taskbar titles now show the current subpage instead of the parent
   page (for example `Performance` instead of `Travel`).
 - English taskbar titles now translate the Software Settings and Keyboard

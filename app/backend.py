@@ -111,6 +111,16 @@ def _commit_hash() -> str:
         return _COMMIT_HASH_CACHE
     value = os.environ.get("LIBRELIONS_COMMIT", "").strip()
     if not value:
+        # Packaged builds have no .git directory.  packaging/build_nuitka.py
+        # embeds this file next to the executable; source checkouts fall back
+        # to git below.
+        try:
+            with open(os.path.join(ROOT, "build_info.json"), "r",
+                      encoding="utf-8") as handle:
+                value = str(json.load(handle).get("commit") or "").strip()
+        except (OSError, ValueError, TypeError):
+            value = ""
+    if not value:
         try:
             result = subprocess.run(
                 ["git", "-C", ROOT, "rev-parse", "--short", "HEAD"],
